@@ -60,14 +60,26 @@ function part(parent,name,type,pos,scale,color){
  const e=new pc.Entity(name);e.addComponent('render',{type,material:material(color)});
  e.setLocalPosition(...pos);e.setLocalScale(...scale);parent.addChild(e);return e;
 }
-part(player,'Torso','capsule',[0,.05,0],[.62,.78,.38],[.08,.48,.72]);
-part(player,'Head','sphere',[0,1.12,0],[.42,.42,.42],[.82,.62,.45]);
-const leftArm=part(player,'LeftArm','cylinder',[-.48,.05,0],[.18,.62,.18],[.08,.48,.72]);
-const rightArm=part(player,'RightArm','cylinder',[.48,.05,0],[.18,.62,.18],[.08,.48,.72]);
-const leftLeg=part(player,'LeftLeg','cylinder',[-.2,-.68,0],[.22,.65,.22],[.12,.14,.19]);
-const rightLeg=part(player,'RightLeg','cylinder',[.2,-.68,0],[.22,.65,.22],[.12,.14,.19]);
-let yaw=0,moveX=0,moveY=0,jumpV=0,grounded=true,token='',socket=null,sendTimer=0,walkTime=0,sprinting=false;
-function updateCamera(){const a=yaw*Math.PI/180;camera.setPosition(player.getPosition().x-Math.sin(a)*9,player.getPosition().y+6,player.getPosition().z+Math.cos(a)*9);camera.lookAt(player.getPosition().x,player.getPosition().y+1,player.getPosition().z)}
+// Stylized but articulated third-person avatar. Replaceable by a rigged GLB later.
+const skin=[0.72,0.49,0.34],shirt=[0.055,0.24,0.38],pants=[0.075,0.09,0.13],shoe=[0.025,0.03,0.04];
+part(player,'Torso','capsule',[0,.02,0],[.66,.82,.40],shirt);
+part(player,'Neck','cylinder',[0,.49,0],[.16,.22,.16],skin);
+part(player,'Head','sphere',[0,.91,0],[.43,.48,.40],skin);
+part(player,'Hair','sphere',[0,1.12,-.035],[.435,.24,.405],[.055,.045,.035]);
+part(player,'LeftEye','sphere',[-.13,.96,.345],[.045,.055,.025],[.025,.02,.018]);
+part(player,'RightEye','sphere',[.13,.96,.345],[.045,.055,.025],[.025,.02,.018]);
+part(player,'Belt','box',[0,-.39,0],[.55,.09,.38],[.16,.12,.07]);
+part(player,'ShirtBadge','box',[-.19,.18,.207],[.10,.12,.025],[0.85,.72,.25]);
+const leftArm=part(player,'LeftArm','capsule',[-.48,.02,0],[.20,.66,.20],shirt);
+const rightArm=part(player,'RightArm','capsule',[.48,.02,0],[.20,.66,.20],shirt);
+part(player,'LeftHand','sphere',[-.48,-.36,0],[.17,.17,.17],skin);
+part(player,'RightHand','sphere',[.48,-.36,0],[.17,.17,.17],skin);
+const leftLeg=part(player,'LeftLeg','capsule',[-.20,-.72,0],[.23,.72,.23],pants);
+const rightLeg=part(player,'RightLeg','capsule',[.20,-.72,0],[.23,.72,.23],pants);
+part(player,'LeftShoe','box',[-.20,-1.08,.08],[.27,.16,.40],shoe);
+part(player,'RightShoe','box',[.20,-1.08,.08],[.27,.16,.40],shoe);
+let yaw=0,moveX=0,moveY=0,jumpV=0,grounded=true,token='',socket=null,sendTimer=0,walkTime=0,sprinting=false,cameraDistance=8.5,cameraPitch=5,idleTime=0;
+function updateCamera(){const a=yaw*Math.PI/180;const target=player.getPosition();const desired=new pc.Vec3(target.x-Math.sin(a)*cameraDistance,target.y+cameraDistance*.48+cameraPitch,target.z+Math.cos(a)*cameraDistance);camera.setPosition(camera.getPosition().lerp(camera.getPosition(),desired,Math.min(1,app.stats.frame.dt*8)));camera.lookAt(target.x,target.y+0.85,target.z)}
 updateCamera();
 const remote=new Map();
 function connectSocket(){socket=new WebSocket('wss://az-life-rp-api.onrender.com/ws?token='+encodeURIComponent(token));socket.onopen=()=>statusEl.textContent='BAKI • SERVERƏ BAĞLANDI';socket.onclose=e=>{statusEl.textContent='BAKI • SERVER BAĞLANTISI KƏSİLDİ';if(e.code===1008){localStorage.removeItem('azlife_token');token='';document.querySelector('#controls').classList.add('hidden');document.querySelector('#right').classList.add('hidden');document.querySelector('#auth').classList.remove('hidden');document.querySelector('#authMsg').textContent='Sessiya bitib. Yenidən daxil ol.'}};socket.onmessage=e=>{let d;try{d=JSON.parse(e.data)}catch{return}if(d.type==='welcome'||d.type==='presence')document.querySelector('#online').textContent='Onlayn: '+d.online;if(d.type==='chat'){const row=document.createElement('div');row.textContent=d.username+': '+d.text;document.querySelector('#messages').append(row)}if(d.type==='player_position'){const p=d.player;if(!p||p.username===document.querySelector('#username').value)return;let ent=remote.get(p.username);if(!ent){ent=box('Player '+p.username,[p.x,p.y,p.z],[.8,1.8,.8],[.95,.65,.2]);remote.set(p.username,ent)}ent.setPosition(p.x,p.y,p.z)}}}
@@ -83,8 +95,13 @@ sprintButton.onpointerup=sprintButton.onpointercancel=()=>{sprinting=false};
 const stick=document.querySelector('#stick'),knob=document.querySelector('#knob');let pointer=null;
 function stickMove(e){const r=stick.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),len=Math.max(1,Math.hypot(dx,dy)),k=Math.min(42,len);moveX=dx/len*Math.min(1,len/42);moveY=dy/len*Math.min(1,len/42);knob.style.transform='translate('+moveX*42+'px,'+moveY*42+'px)'}
 stick.onpointerdown=e=>{pointer=e.pointerId;stick.setPointerCapture(pointer);stickMove(e)};stick.onpointermove=e=>{if(e.pointerId===pointer)stickMove(e)};stick.onpointerup=stick.onpointercancel=()=>{pointer=null;moveX=moveY=0;knob.style.transform='translate(0,0)'};
-canvas.addEventListener('pointermove',e=>{if(e.buttons===1&&e.clientX>innerWidth*.5)yaw-=e.movementX*.25});
-app.on('update',dt=>{if(!document.querySelector('#auth').classList.contains('hidden'))return;const forward=new pc.Vec3(-Math.sin(yaw*Math.PI/180),0,-Math.cos(yaw*Math.PI/180));const right=new pc.Vec3(Math.cos(yaw*Math.PI/180),0,-Math.sin(yaw*Math.PI/180));const v=forward.mulScalar(-moveY).add(right.mulScalar(moveX));if(v.length()>1)v.normalize();const moving=v.length()>.08;if(moving){walkTime+=dt*10;player.setEulerAngles(0,Math.atan2(v.x,v.z)*180/Math.PI,0)}else{walkTime=0}leftArm.setLocalEulerAngles(Math.sin(walkTime)*32,0,0);rightArm.setLocalEulerAngles(-Math.sin(walkTime)*32,0,0);leftLeg.setLocalEulerAngles(-Math.sin(walkTime)*28,0,0);rightLeg.setLocalEulerAngles(Math.sin(walkTime)*28,0,0);const speed=sprinting?11:6.5;const pos=player.getPosition();const nx=pos.x+v.x*speed*dt,nz=pos.z+v.z*speed*dt;
+let lookPointer=null,lastLookX=0;
+canvas.addEventListener('pointerdown',e=>{if(e.clientX>innerWidth*.38){lookPointer=e.pointerId;lastLookX=e.clientX}});
+canvas.addEventListener('pointermove',e=>{if(e.pointerId===lookPointer){yaw-=(e.clientX-lastLookX)*.22;lastLookX=e.clientX}});
+canvas.addEventListener('pointerup',e=>{if(e.pointerId===lookPointer)lookPointer=null});
+canvas.addEventListener('pointercancel',()=>lookPointer=null);
+canvas.addEventListener('wheel',e=>{cameraDistance=Math.max(4,Math.min(13,cameraDistance+e.deltaY*.012))},{passive:true});
+app.on('update',dt=>{if(!document.querySelector('#auth').classList.contains('hidden'))return;const forward=new pc.Vec3(-Math.sin(yaw*Math.PI/180),0,-Math.cos(yaw*Math.PI/180));const right=new pc.Vec3(Math.cos(yaw*Math.PI/180),0,-Math.sin(yaw*Math.PI/180));const v=forward.mulScalar(-moveY).add(right.mulScalar(moveX));if(v.length()>1)v.normalize();const moving=v.length()>.08;if(moving){walkTime+=dt*(sprinting?14:9);player.setEulerAngles(0,Math.atan2(v.x,v.z)*180/Math.PI,0)}else{walkTime=0;idleTime+=dt}const swing=Math.sin(walkTime)*(sprinting?42:27);leftArm.setLocalEulerAngles(swing+(moving?0:Math.sin(idleTime*1.5)*2),0,0);rightArm.setLocalEulerAngles(-swing,0,0);leftLeg.setLocalEulerAngles(-swing*.8,0,0);rightLeg.setLocalEulerAngles(swing*.8,0,0);const speed=sprinting?11:6.5;const pos=player.getPosition();const nx=pos.x+v.x*speed*dt,nz=pos.z+v.z*speed*dt;
  const blocked=(x,z)=>buildingColliders.some(b=>x>.0+b.minX&&x<b.maxX&&z>b.minZ&&z<b.maxZ);
  if(!blocked(nx,pos.z))player.setPosition(nx,pos.y,pos.z);
  if(!blocked(player.getPosition().x,nz))player.setPosition(player.getPosition().x,pos.y,nz);
