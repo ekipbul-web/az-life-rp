@@ -24,6 +24,46 @@ app.use(helmet());
 app.use(cors({ origin: true }));
 app.use(express.json({ limit: '16kb' }));
 
+// Cached OpenStreetMap extract for the Baku playable area.
+// Fetching map data server-side avoids browser CORS restrictions and protects Overpass from every-client requests.
+const BAKU_MAP_BBOX = { south: 40.3585, west: 49.8250, north: 40.3725, east: 49.8450 };
+let bakuMapCache = null;
+let bakuMapCacheAt = 0;
+let bakuMapPending = null;
+app.get('/api/map/baku', async (_req, res) => {
+  res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600');
+  if (bakuMapCache && Date.now() - bakuMapCacheAt < 6 * 60 * 60 * 1000) return res.json(bakuMapCache);
+  try {
+    if (!bakuMapPending) bakuMapPending = (async () => {
+      const b = BAKU_MAP_BBOX;
+      const query = `[out:json][timeout:25];(way["building"](${b.south},${b.west},${b.north},${b.east});way["highway"](${b.south},${b.west},${b.north},${b.east}););out tags geom;`;
+      let lastError;
+      for (const endpoint of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
+        try {
+          const response = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'User-Agent': 'AZLifeRP/0.1 (Baku open map prototype)' },
+            body: 'data=' + encodeURIComponent(query),
+            signal: AbortSignal.timeout(35000)
+          });
+          if (!response.ok) throw new Error('Overpass HTTP ' + response.status);
+          const data = await response.json();
+          if (!Array.isArray(data.elements) || data.elements.length < 20) throw new Error('Map extract is empty or incomplete');
+          bakuMapCache = data;
+          bakuMapCacheAt = Date.now();
+          return data;
+        } catch (error) { lastError = error; console.warn('Baku map source failed:', endpoint, error.message); }
+      }
+      throw lastError || new Error('No map source available');
+    })();
+    const data = await bakuMapPending;
+    res.json(data);
+  } catch (error) {
+    console.error('Baku map request failed:', error.message);
+    res.status(503).json({ error: 'Bakı xəritəsi hazırda əlçatan deyil. Bir az sonra yenidən yoxlayın.' });
+  } finally { bakuMapPending = null; }
+});
+
 app.get('/health', async (_req, res) => {
   try { await pool.query('SELECT 1'); res.json({ ok: true, service: 'az-life-rp' }); }
   catch { res.status(503).json({ ok: false }); }
