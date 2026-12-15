@@ -1,30 +1,60 @@
 # AZ Life RP
 
-Azerbaijan-themed open-world multiplayer roleplay game.
+Azərbaycan mövzulu, Bakı şəhərində keçən mobil multiplayer roleplay prototipi.
 
-## Current milestone: V0.1 — Android prototype
+## Cari vəziyyət
 
-- Engine: Godot 4
-- Target: Android
-- Camera: third-person
-- Initial setting: Baku, Azerbaijan
-- Graphics target: scalable, including low-end Android devices
+**Mərhələ:** erkən PlayCanvas 3D prototipi — hələ tam oyun və ya APK buraxılışı deyil.
 
-## Repository layout
+### Web klienti (`web/`)
+- PlayCanvas Engine 2.7 və Vite.
+- Üçüncü şəxs kamera, toxunma ilə kamera döndərmə və yaxınlaşdırma.
+- Mobil joystick, qaçış və tullanma düymələri.
+- Sadə insanabənzər prototip personaj və animasiya.
+- İlkin sedan avtomobili: minmə/düşmə, sürmə, əyləc, sürət göstəricisi.
+- Bakı OpenStreetMap məlumatlarından yaradılan sadələşdirilmiş yol və bina blokları.
+- Hesab girişi/qeydiyyatı, WebSocket oyunçu mövqeləri və şəhər çatı.
 
-- `game/` — Godot project, scenes, scripts and export settings
-- `.github/workflows/` — automated Android build workflow
+### Server (`server/`)
+- Node.js + Express.
+- PostgreSQL (Neon ilə istifadə oluna bilər).
+- JWT autentifikasiyası, bcrypt parol hash-i.
+- WebSocket mövqe və çat mesajlarının ötürülməsi.
+- Bakı OSM xəritə məlumatı üçün server keşləməsi.
 
-## Build
+### Köhnə prototip
+- `game/` qovluğundakı Godot layihəsi saxlanılır; cari aktiv klient PlayCanvas-dır.
 
-The GitHub Actions workflow **Android APK** validates and exports the Android project. Open the Actions tab, select the workflow, and run it manually. The generated APK is published as a workflow artifact.
+## Lokal build
 
-## Important
+```sh
+cd web
+npm install
+npm run build
+```
 
-This is an early playable foundation, not yet an online multiplayer release. A real persistent multiplayer service, authentication database and proximity voice service will require separate server infrastructure. GitHub Actions builds the APK; it does not host the live game server.
+Build nəticəsi `web/dist/` qovluğuna yazılır. GitHub Actions hər `web/**` dəyişikliyində istehsal build-i yoxlayır və artifact yaradır.
 
-## Development principles
+## Server mühiti
 
-- Keep Android performance in mind.
-- Never commit passwords, signing keys, API tokens or private server credentials.
-- Use GitHub Actions secrets for any future signing credentials.
+Server üçün aşağıdakı mühit dəyişənləri tələb olunur:
+
+- `DATABASE_URL` — PostgreSQL bağlantısı
+- `JWT_SECRET` — ən azı 32 simvolluq təsadüfi gizli açar
+- `PGSSL=true` — PostgreSQL SSL tələb olunursa
+- `PORT` — platformanın təyin etdiyi port
+
+Render konfiqurasiyası `render.yaml` faylındadır. API sağlamlıq yoxlaması `/health`, xəritə endpoint-i `/api/map/baku` ünvanındadır.
+
+## Məhdudiyyətlər
+
+- Bakı xəritəsi hazırda məhdud ərazi üçün sadə 3D blok modelidir; tam şəhər, interyerlər və optimallaşdırılmış real 3D assetlər deyil.
+- Avtomobil sadə prototip geometriyası və arcade idarəetməsidir; real fizika sistemi deyil.
+- Multiplayer mövqe sinxronizasiyası ilkin səviyyədədir; server-authoritative fizika, lag compensation və davamlı dünya hələ yoxdur.
+- Səsli söhbət hazır deyil; serverdə yalnız siqnal ötürməsi üçün ilkin yer saxlanılıb.
+- Android APK paketlənməsi, imzalanma və real cihaz testləri ayrıca mərhələdir.
+- GitHub Actions build artifact-i özü ictimai veb-hostinq deyil.
+
+## Təhlükəsizlik
+
+Heç vaxt parol, JWT secret, Neon bağlantı sirri, imza keystore-u və ya token-i Git-ə əlavə etməyin. Bu dəyərlər hosting platformasının environment variables və GitHub Actions secrets bölməsində saxlanmalıdır.
