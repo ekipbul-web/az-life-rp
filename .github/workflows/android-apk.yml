@@ -108,7 +108,7 @@ jobs:
           mkdir -p game/build .android-ci
           cp "$HOME/.android/debug.keystore" .android-ci/debug.keystore
           test -s "$HOME/.config/godot/editor_settings-4.4.tres"
-          godot --headless --verbose --editor --path game \
+          godot --headless --verbose --path game \
             --export-debug "Android" game/build/AZ-Life-RP.apk
           test -s game/build/AZ-Life-RP.apk
           ls -lh game/build/AZ-Life-RP.apk
