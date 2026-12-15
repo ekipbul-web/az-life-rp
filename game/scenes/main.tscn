@@ -1,0 +1,27 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+
+[node name="AZLifeRP" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-52, -28, 0)
+shadow_enabled = true
+
+[node name="Ground" type="StaticBody3D" parent.]
+
+[node name="GroundMesh" type="MeshInstance3D" parent="Ground"]
+mesh = PlaneMesh.new()
+position = Vector3(0, -0.1, 0)
+scale = Vector3(80, 1, 80)
+
+[node name="GroundCollision" type="CollisionShape3D" parent="Ground"]
+shape = BoxShape3D.new()
+position = Vector3(0, -0.2, 0)
+size = Vector3(80, 0.2, 80)
+
+[node name="Player" type="CharacterBody3D" parent="."]
+position = Vector3(0, 1, 0)
