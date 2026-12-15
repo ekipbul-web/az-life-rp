@@ -11,51 +11,39 @@ const camera=new pc.Entity('Camera');camera.addComponent('camera',{clearColor:ne
 const sun=new pc.Entity('Sun');sun.addComponent('light',{type:'directional',color:new pc.Color(1,0.94,0.8),intensity:1.6});sun.setEulerAngles(45,25,0);app.root.addChild(sun);
 function material(color){const m=new pc.StandardMaterial();m.diffuse=new pc.Color(...color);m.update();return m}
 function box(name,pos,scale,color){const e=new pc.Entity(name);e.addComponent('render',{type:'box',material:material(color)});e.setLocalPosition(...pos);e.setLocalScale(...scale);app.root.addChild(e);return e}
-// Bakı şəhər mərkəzinin OpenStreetMap məlumatları
-const MAP_CENTER={lat:40.3655,lon:49.8350};
-const MAP_BBOX={south:40.3585,west:49.8250,north:40.3725,east:49.8450};
-const toWorld=(lat,lon)=>({x:(lon-MAP_CENTER.lon)*85000,z:-(lat-MAP_CENTER.lat)*111000});
-const mapStatus=(s)=>{mapStatusEl.textContent=s};
+// AZ Life RP: kompakt sosial RP məhəlləsi — kiçik cihazlar üçün yüngül səhnə.
 const buildingColliders=[];
-box('Terrain',[0,-.42,0],[2300,.6,1800],[.27,.34,.29]);
-async function loadBakuMap(){
- mapStatus('BAKI • REAL XƏRİTƏ YÜKLƏNİR');
- const response=await fetch('https://az-life-rp-api.onrender.com/api/map/baku');
- if(!response.ok){const detail=await response.json().catch(()=>({}));throw new Error(detail.error||'Xəritə serveri HTTP '+response.status)}
- const data=await response.json();
- const ways=data.elements||[];
- let roads=0,buildings=0;
- const roadWidths={motorway:13,trunk:11,primary:10,secondary:8,tertiary:7,residential:5,unclassified:4,service:3,living_street:4};
- for(const w of ways){
-  const g=w.geometry||[],t=w.tags||{};if(g.length<2)continue;
-  if(t.highway){
-   const width=roadWidths[t.highway]||((t.highway==='footway'||t.highway==='path')?1.5:3);
-   for(let i=1;i<g.length;i++){
-    const a=toWorld(g[i-1].lat,g[i-1].lon),b=toWorld(g[i].lat,g[i].lon),dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);
-    if(len<.5||len>180)continue;
-    const seg=box('OSM Road',[(a.x+b.x)/2,-.075,(a.z+b.z)/2],[width,.12,len],[.105,.12,.14]);
-    seg.setEulerAngles(0,Math.atan2(dx,dz)*180/Math.PI,0);roads++;
-   }
-  }else if(t.building){
-   const pts=g.map(p=>toWorld(p.lat,p.lon)),xs=pts.map(p=>p.x),zs=pts.map(p=>p.z);
-   const minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs),width=maxX-minX,depth=maxZ-minZ;
-   if(width<2||depth<2||width>110||depth>110)continue;
-   const levels=parseFloat(t['building:levels'])||0,taggedHeight=parseFloat(String(t.height||'').replace(' m',''))||0;
-   const h=Math.max(3,Math.min(85,taggedHeight||levels*3.1||8));
-   const color=(t['building:colour']||t['building:material'])?[0.62,0.58,0.5]:[0.64,0.68,0.69];
-   box('OSM Building',[(minX+maxX)/2,h/2,(minZ+maxZ)/2],[Math.max(2,width),h,Math.max(2,depth)],color);buildingColliders.push({minX:minX-.8,maxX:maxX+.8,minZ:minZ-.8,maxZ:maxZ+.8});buildings++;
-  }
- }
- if(buildings<10||roads<10)throw new Error('Xəritə məlumatı natamam gəldi');
- const landmark=toWorld(40.3598,49.8265);
- for(const [i,h] of [32,25,29].entries()){
-  const tower=box('Flame Towers',[landmark.x+(i-1)*8,h/2,landmark.z],[5,h,6],[0.26,0.43,0.57]);tower.setEulerAngles(0,0,(i-1)*-3);
- }
- mapStatus('BAKI • OPENSTREETMAP | '+buildings+' BİNA • '+roads+' YOL');
+box('Ground',[0,-.42,0],[180,.6,180],[.30,.34,.31]);
+function road(x,z,w,d){box('Street',[x,-.08,z],[w,.16,d],[.12,.14,.16]);}
+road(0,0,180,12);road(0,0,12,180);
+box('Central Plaza',[0,-.02,0],[42,.18,42],[.48,.49,.46]);
+function building(name,x,z,w,d,h,color){
+ const e=box(name,[x,h/2,z],[w,h,d],color);
+ box(name+' roof',[x,h+.08,z],[w+.4,.16,d+.4],[.18,.20,.22]);
+ box(name+' entrance',[x,h*.22,z-d/2-.08],[Math.min(2.2,w*.22),h*.42,.18],[.10,.14,.17]);
+ buildingColliders.push({minX:x-w/2-1,maxX:x+w/2+1,minZ:z-d/2-1,maxZ:z+d/2+1});
+ return e;
 }
-loadBakuMap().catch(err=>{console.error('Bakı xəritəsi yüklənmədi:',err);mapStatus('XƏRİTƏ XƏTASI: '+(err.message||'Şəbəkəni yoxlayın'))});
+building('POLİS BÖLMƏSİ',-30,-22,24,20,9,[.28,.38,.48]);
+building('ŞƏHƏR XƏSTƏXANASI',30,-22,25,20,10,[.72,.72,.68]);
+building('MARKET',-30,25,22,18,7,[.55,.48,.34]);
+building('KAFE',30,25,20,18,7,[.48,.34,.25]);
+building('YAŞAYIŞ EVİ',-58,0,18,28,12,[.58,.55,.49]);
+building('YAŞAYIŞ EVİ',58,0,18,28,12,[.58,.55,.49]);
+for(let i=-2;i<=2;i++){
+ box('Plaza bench',[i*7,.35,13],[4,.7,1.1],[.30,.20,.12]);
+ box('Street lamp',[i*17,3.2,-13],[.18,6.4,.18],[.12,.13,.14]);
+ box('Lamp glow',[i*17,6.25,-13],[1.1,.18,.5],[.95,.78,.43]);
+}
+for(let i=0;i<8;i++){
+ const x=(i%4)*13-19,z=Math.floor(i/4)*-13+6;
+ const trunk=box('Tree trunk',[x,2,z],[.65,4,.65],[.30,.19,.10]);
+ const crown=new pc.Entity('Tree crown');crown.addComponent('render',{type:'sphere',material:material([.13,.32,.19])});crown.setPosition(x,5,z);crown.setLocalScale(4.2,4.6,4.2);app.root.addChild(crown);
+}
+const mapStatus=(s)=>{mapStatusEl.textContent=s};
+mapStatus('AZ LIFE RP • SOSİAL MƏHƏLLƏ');
 // İnsanabənzər sadə oyunçu: baş, gövdə, qollar və ayaqlar
-const player=new pc.Entity('Player');player.setPosition(0,1,0);app.root.addChild(player);
+const player=new pc.Entity('Player');player.setPosition(0,1,8);app.root.addChild(player);
 function part(parent,name,type,pos,scale,color){
  const e=new pc.Entity(name);e.addComponent('render',{type,material:material(color)});
  e.setLocalPosition(...pos);e.setLocalScale(...scale);parent.addChild(e);return e;
@@ -79,7 +67,7 @@ const rightLeg=part(player,'RightLeg','capsule',[.20,-.72,0],[.23,.72,.23],pants
 part(player,'LeftShoe','box',[-.20,-1.08,-.08],[.27,.16,.40],shoe);
 part(player,'RightShoe','box',[.20,-1.08,-.08],[.27,.16,.40],shoe);
 // İlk idarəolunan avtomobil prototipi
-const car=new pc.Entity('Baku Sedan');app.root.addChild(car);car.setPosition(4,0,0);
+const car=new pc.Entity('Baku Sedan');app.root.addChild(car);car.setPosition(8,0,8);
 const carBody=part(car,'Sedan Body','box',[0,.72,0],[2.05,.72,4.1],[.08,.30,.48]);
 part(car,'Sedan Cabin','box',[0,1.30,.18],[1.72,.72,1.95],[.12,.20,.27]);
 part(car,'Front Glass','box',[0,1.34,-.83],[1.62,.48,.06],[.10,.17,.20]);
@@ -92,7 +80,7 @@ const driveButton=document.querySelector('#driveToggle'),speedEl=document.queryS
 brakeButton.onpointerdown=e=>{e.preventDefault();braking=true;brakeButton.setPointerCapture(e.pointerId)};
 brakeButton.onpointerup=brakeButton.onpointercancel=()=>{braking=false};
 driveButton.onclick=()=>{if(!driving){const p=player.getPosition(),c=car.getPosition();if(Math.hypot(p.x-c.x,p.z-c.z)>7){speedEl.textContent='Maşına yaxınlaş';return}driving=true;carSpeed=0;carYaw=car.getEulerAngles().y;yaw=carYaw;player.enabled=false;brakeButton.classList.remove('hidden');driveButton.textContent='MAŞINDAN DÜŞ'}else{driving=false;carSpeed=0;braking=false;brakeButton.classList.add('hidden');const c=car.getPosition(),a=carYaw*Math.PI/180;player.enabled=true;player.setPosition(c.x+Math.cos(a)*1.8,1,c.z+Math.sin(a)*1.8);driveButton.textContent='MAŞINA MİN';speedEl.textContent='0 km/s'} };
-let yaw=0,moveX=0,moveY=0,jumpV=0,grounded=true,token='',socket=null,sendTimer=0,walkTime=0,sprinting=false,cameraDistance=8.5,cameraPitch=5,idleTime=0;
+let yaw=0,moveX=0,moveY=0,jumpV=0,grounded=true,token='',socket=null,sendTimer=0,walkTime=0,sprinting=false,cameraDistance=7.5,cameraPitch=5,idleTime=0;
 function updateCamera(){const a=yaw*Math.PI/180;const target=player.getPosition();const desired=new pc.Vec3(target.x-Math.sin(a)*cameraDistance,target.y+cameraDistance*.48+cameraPitch,target.z+Math.cos(a)*cameraDistance);camera.setPosition(desired);camera.lookAt(target.x,target.y+0.85,target.z)}
 updateCamera();
 const remote=new Map(),remoteTargets=new Map();
@@ -115,7 +103,15 @@ canvas.addEventListener('pointermove',e=>{if(e.pointerId===lookPointer){yaw-=(e.
 canvas.addEventListener('pointerup',e=>{if(e.pointerId===lookPointer)lookPointer=null});
 canvas.addEventListener('pointercancel',()=>lookPointer=null);
 canvas.addEventListener('wheel',e=>{cameraDistance=Math.max(4,Math.min(13,cameraDistance+e.deltaY*.012))},{passive:true});
-app.on('update',dt=>{for(const [name,ent] of remote){const target=remoteTargets.get(name);if(target){const p=ent.getPosition(),blend=Math.min(1,dt*10);ent.setPosition(p.x+(target.x-p.x)*blend,p.y+(target.y-p.y)*blend,p.z+(target.z-p.z)*blend)}}if(!document.querySelector('#auth').classList.contains('hidden'))return;if(driving){const throttle=-moveY;const maxSpeed=sprinting?22:13;carSpeed+=throttle*dt*12;carSpeed=Math.max(-6,Math.min(maxSpeed,carSpeed));if(braking)carSpeed*=Math.pow(.012,dt);else if(Math.abs(throttle)<.05)carSpeed*=Math.pow(.08,dt);carYaw+=moveX*dt*85*(Math.abs(carSpeed)/13);yaw=carYaw;car.setEulerAngles(0,carYaw,0);const a=carYaw*Math.PI/180;const cp=car.getPosition();const nx=cp.x-Math.sin(a)*carSpeed*dt,nz=cp.z-Math.cos(a)*carSpeed*dt;const carBlocked=(x,z)=>buildingColliders.some(b=>x+1.35>b.minX&&x-1.35<b.maxX&&z+2.35>b.minZ&&z-2.35<b.maxZ);if(Math.abs(nx)<1100&&Math.abs(nz)<850&&!carBlocked(nx,nz))car.setPosition(nx,0,nz);else carSpeed=0;player.setPosition(car.getPosition().x,1,car.getPosition().z);for(const w of wheels)w.rotateLocal(0,0,carSpeed*dt*90);speedEl.textContent=Math.round(Math.abs(carSpeed)*3.6)+' km/s';updateCamera();if(socket?.readyState===1){sendTimer+=dt;if(sendTimer>.15){sendTimer=0;const p=car.getPosition();socket.send(JSON.stringify({type:'position',position:{x:p.x,y:0,z:p.z}}))}}return;}const forward=new pc.Vec3(-Math.sin(yaw*Math.PI/180),0,-Math.cos(yaw*Math.PI/180));const right=new pc.Vec3(Math.cos(yaw*Math.PI/180),0,-Math.sin(yaw*Math.PI/180));const v=forward.mulScalar(-moveY).add(right.mulScalar(moveX));if(v.length()>1)v.normalize();const moving=v.length()>.08;if(moving){walkTime+=dt*(sprinting?14:9);player.setEulerAngles(0,Math.atan2(v.x,v.z)*180/Math.PI,0)}else{walkTime=0;idleTime+=dt}const swing=Math.sin(walkTime)*(sprinting?42:27);leftArm.setLocalEulerAngles(swing+(moving?0:Math.sin(idleTime*1.5)*2),0,0);rightArm.setLocalEulerAngles(-swing,0,0);leftLeg.setLocalEulerAngles(-swing*.8,0,0);rightLeg.setLocalEulerAngles(swing*.8,0,0);const speed=sprinting?11:6.5;const pos=player.getPosition();const nx=pos.x+v.x*speed*dt,nz=pos.z+v.z*speed*dt;
+// Sadə peşə seçimi və gündəlik tapşırıq dövrəsi (hesab məlumatından ayrıdır).
+let cash=Number(localStorage.getItem('azlife_cash')||1250), activeJob=localStorage.getItem('azlife_job')||'İşsiz', taskProgress=0;
+const cashEl=document.querySelector('#cashValue'),jobEl=document.querySelector('#jobValue'),taskEl=document.querySelector('#taskValue');
+function refreshCareer(){cashEl.textContent=cash.toLocaleString('az-AZ')+' ₼';jobEl.textContent=activeJob;taskEl.textContent=taskProgress+'/3'}
+document.querySelectorAll('[data-job]').forEach(btn=>btn.onclick=()=>{activeJob=btn.dataset.job;localStorage.setItem('azlife_job',activeJob);taskProgress=0;refreshCareer();document.querySelector('#jobsPanel').classList.add('hidden')});
+document.querySelector('#jobsToggle').onclick=()=>document.querySelector('#jobsPanel').classList.toggle('hidden');
+document.querySelector('#taskComplete').onclick=()=>{if(activeJob==='İşsiz'){taskEl.textContent='Əvvəl peşə seç';return}taskProgress++;if(taskProgress>=3){cash+=250;localStorage.setItem('azlife_cash',String(cash));taskProgress=0;document.querySelector('#taskNotice').textContent='Tapşırıq tamamlandı: +250 ₼';}else document.querySelector('#taskNotice').textContent='Tapşırıq irəliləyişi';refreshCareer()};
+refreshCareer();
+app.on('update',dt=>{for(const [name,ent] of remote){const target=remoteTargets.get(name);if(target){const p=ent.getPosition(),blend=Math.min(1,dt*10);ent.setPosition(p.x+(target.x-p.x)*blend,p.y+(target.y-p.y)*blend,p.z+(target.z-p.z)*blend)}}if(!document.querySelector('#auth').classList.contains('hidden'))return;if(driving){const throttle=-moveY;const maxSpeed=sprinting?22:13;carSpeed+=throttle*dt*12;carSpeed=Math.max(-6,Math.min(maxSpeed,carSpeed));if(braking)carSpeed*=Math.pow(.012,dt);else if(Math.abs(throttle)<.05)carSpeed*=Math.pow(.08,dt);carYaw+=moveX*dt*85*(Math.abs(carSpeed)/13);yaw=carYaw;car.setEulerAngles(0,carYaw,0);const a=carYaw*Math.PI/180;const cp=car.getPosition();const nx=cp.x-Math.sin(a)*carSpeed*dt,nz=cp.z-Math.cos(a)*carSpeed*dt;const carBlocked=(x,z)=>buildingColliders.some(b=>x+1.35>b.minX&&x-1.35<b.maxX&&z+2.35>b.minZ&&z-2.35<b.maxZ);if(Math.abs(nx)<82&&Math.abs(nz)<82&&!carBlocked(nx,nz))car.setPosition(nx,0,nz);else carSpeed=0;player.setPosition(car.getPosition().x,1,car.getPosition().z);for(const w of wheels)w.rotateLocal(0,0,carSpeed*dt*90);speedEl.textContent=Math.round(Math.abs(carSpeed)*3.6)+' km/s';updateCamera();if(socket?.readyState===1){sendTimer+=dt;if(sendTimer>.15){sendTimer=0;const p=car.getPosition();socket.send(JSON.stringify({type:'position',position:{x:p.x,y:0,z:p.z}}))}}return;}const forward=new pc.Vec3(-Math.sin(yaw*Math.PI/180),0,-Math.cos(yaw*Math.PI/180));const right=new pc.Vec3(Math.cos(yaw*Math.PI/180),0,-Math.sin(yaw*Math.PI/180));const v=forward.mulScalar(-moveY).add(right.mulScalar(moveX));if(v.length()>1)v.normalize();const moving=v.length()>.08;if(moving){walkTime+=dt*(sprinting?14:9);player.setEulerAngles(0,Math.atan2(v.x,v.z)*180/Math.PI,0)}else{walkTime=0;idleTime+=dt}const swing=Math.sin(walkTime)*(sprinting?42:27);leftArm.setLocalEulerAngles(swing+(moving?0:Math.sin(idleTime*1.5)*2),0,0);rightArm.setLocalEulerAngles(-swing,0,0);leftLeg.setLocalEulerAngles(-swing*.8,0,0);rightLeg.setLocalEulerAngles(swing*.8,0,0);const speed=sprinting?11:6.5;const pos=player.getPosition();const nx=pos.x+v.x*speed*dt,nz=pos.z+v.z*speed*dt;
  const blocked=(x,z)=>buildingColliders.some(b=>x>.0+b.minX&&x<b.maxX&&z>b.minZ&&z<b.maxZ);
  if(!blocked(nx,pos.z))player.setPosition(nx,pos.y,pos.z);
  if(!blocked(player.getPosition().x,nz))player.setPosition(player.getPosition().x,pos.y,nz);
