@@ -16,6 +16,7 @@ const MAP_CENTER={lat:40.3655,lon:49.8350};
 const MAP_BBOX={south:40.3585,west:49.8250,north:40.3725,east:49.8450};
 const toWorld=(lat,lon)=>({x:(lon-MAP_CENTER.lon)*85000,z:-(lat-MAP_CENTER.lat)*111000});
 const mapStatus=(s)=>{mapStatusEl.textContent=s};
+const buildingColliders=[];
 box('Terrain',[0,-.42,0],[2300,.6,1800],[.27,.34,.29]);
 async function loadBakuMap(){
  mapStatus('BAKI • REAL XƏRİTƏ YÜKLƏNİR');
@@ -42,7 +43,7 @@ async function loadBakuMap(){
    const levels=parseFloat(t['building:levels'])||0,taggedHeight=parseFloat(String(t.height||'').replace(' m',''))||0;
    const h=Math.max(3,Math.min(85,taggedHeight||levels*3.1||8));
    const color=(t['building:colour']||t['building:material'])?[0.62,0.58,0.5]:[0.64,0.68,0.69];
-   box('OSM Building',[(minX+maxX)/2,h/2,(minZ+maxZ)/2],[Math.max(2,width),h,Math.max(2,depth)],color);buildings++;
+   box('OSM Building',[(minX+maxX)/2,h/2,(minZ+maxZ)/2],[Math.max(2,width),h,Math.max(2,depth)],color);buildingColliders.push({minX:minX-.8,maxX:maxX+.8,minZ:minZ-.8,maxZ:maxZ+.8});buildings++;
   }
  }
  if(buildings<10||roads<10)throw new Error('Xəritə məlumatı natamam gəldi');
@@ -65,7 +66,7 @@ const leftArm=part(player,'LeftArm','cylinder',[-.48,.05,0],[.18,.62,.18],[.08,.
 const rightArm=part(player,'RightArm','cylinder',[.48,.05,0],[.18,.62,.18],[.08,.48,.72]);
 const leftLeg=part(player,'LeftLeg','cylinder',[-.2,-.68,0],[.22,.65,.22],[.12,.14,.19]);
 const rightLeg=part(player,'RightLeg','cylinder',[.2,-.68,0],[.22,.65,.22],[.12,.14,.19]);
-let yaw=0,moveX=0,moveY=0,jumpV=0,grounded=true,token='',socket=null,sendTimer=0,walkTime=0;
+let yaw=0,moveX=0,moveY=0,jumpV=0,grounded=true,token='',socket=null,sendTimer=0,walkTime=0,sprinting=false;
 function updateCamera(){const a=yaw*Math.PI/180;camera.setPosition(player.getPosition().x-Math.sin(a)*9,player.getPosition().y+6,player.getPosition().z+Math.cos(a)*9);camera.lookAt(player.getPosition().x,player.getPosition().y+1,player.getPosition().z)}
 updateCamera();
 const remote=new Map();
@@ -76,10 +77,17 @@ document.querySelector('#logout').onclick=()=>{localStorage.removeItem('azlife_t
 document.querySelector('#chatToggle').onclick=()=>document.querySelector('#chat').classList.toggle('hidden');
 document.querySelector('#chatForm').onsubmit=e=>{e.preventDefault();const input=document.querySelector('#chatInput');if(input.value.trim()&&socket?.readyState===1)socket.send(JSON.stringify({type:'chat',text:input.value.trim()}));input.value=''};
 document.querySelector('#jump').onclick=()=>{if(grounded){jumpV=7;grounded=false}};
+const sprintButton=document.querySelector('#sprint');
+sprintButton.onpointerdown=e=>{e.preventDefault();sprinting=true;sprintButton.setPointerCapture(e.pointerId)};
+sprintButton.onpointerup=sprintButton.onpointercancel=()=>{sprinting=false};
 const stick=document.querySelector('#stick'),knob=document.querySelector('#knob');let pointer=null;
 function stickMove(e){const r=stick.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),len=Math.max(1,Math.hypot(dx,dy)),k=Math.min(42,len);moveX=dx/len*Math.min(1,len/42);moveY=dy/len*Math.min(1,len/42);knob.style.transform='translate('+moveX*42+'px,'+moveY*42+'px)'}
 stick.onpointerdown=e=>{pointer=e.pointerId;stick.setPointerCapture(pointer);stickMove(e)};stick.onpointermove=e=>{if(e.pointerId===pointer)stickMove(e)};stick.onpointerup=stick.onpointercancel=()=>{pointer=null;moveX=moveY=0;knob.style.transform='translate(0,0)'};
 canvas.addEventListener('pointermove',e=>{if(e.buttons===1&&e.clientX>innerWidth*.5)yaw-=e.movementX*.25});
-app.on('update',dt=>{if(!document.querySelector('#auth').classList.contains('hidden'))return;const forward=new pc.Vec3(-Math.sin(yaw*Math.PI/180),0,-Math.cos(yaw*Math.PI/180));const right=new pc.Vec3(Math.cos(yaw*Math.PI/180),0,-Math.sin(yaw*Math.PI/180));const v=forward.mulScalar(-moveY).add(right.mulScalar(moveX));if(v.length()>1)v.normalize();const moving=v.length()>.08;if(moving){walkTime+=dt*10;player.setEulerAngles(0,Math.atan2(v.x,v.z)*180/Math.PI,0)}else{walkTime=0}leftArm.setLocalEulerAngles(Math.sin(walkTime)*32,0,0);rightArm.setLocalEulerAngles(-Math.sin(walkTime)*32,0,0);leftLeg.setLocalEulerAngles(-Math.sin(walkTime)*28,0,0);rightLeg.setLocalEulerAngles(Math.sin(walkTime)*28,0,0);player.translate(v.x*7*dt,jumpV*dt,v.z*7*dt);if(!grounded){jumpV-=18*dt;if(player.getPosition().y<=1){player.setPosition(player.getPosition().x,1,player.getPosition().z);jumpV=0;grounded=true}}yaw+=0;updateCamera();if(socket?.readyState===1){sendTimer+=dt;if(sendTimer>.15){sendTimer=0;const p=player.getPosition();socket.send(JSON.stringify({type:'position',position:{x:p.x,y:p.y,z:p.z}}))}}});
+app.on('update',dt=>{if(!document.querySelector('#auth').classList.contains('hidden'))return;const forward=new pc.Vec3(-Math.sin(yaw*Math.PI/180),0,-Math.cos(yaw*Math.PI/180));const right=new pc.Vec3(Math.cos(yaw*Math.PI/180),0,-Math.sin(yaw*Math.PI/180));const v=forward.mulScalar(-moveY).add(right.mulScalar(moveX));if(v.length()>1)v.normalize();const moving=v.length()>.08;if(moving){walkTime+=dt*10;player.setEulerAngles(0,Math.atan2(v.x,v.z)*180/Math.PI,0)}else{walkTime=0}leftArm.setLocalEulerAngles(Math.sin(walkTime)*32,0,0);rightArm.setLocalEulerAngles(-Math.sin(walkTime)*32,0,0);leftLeg.setLocalEulerAngles(-Math.sin(walkTime)*28,0,0);rightLeg.setLocalEulerAngles(Math.sin(walkTime)*28,0,0);const speed=sprinting?11:6.5;const pos=player.getPosition();const nx=pos.x+v.x*speed*dt,nz=pos.z+v.z*speed*dt;
+ const blocked=(x,z)=>buildingColliders.some(b=>x>.0+b.minX&&x<b.maxX&&z>b.minZ&&z<b.maxZ);
+ if(!blocked(nx,pos.z))player.setPosition(nx,pos.y,pos.z);
+ if(!blocked(player.getPosition().x,nz))player.setPosition(player.getPosition().x,pos.y,nz);
+ player.translate(0,jumpV*dt,0);if(!grounded){jumpV-=18*dt;if(player.getPosition().y<=1){player.setPosition(player.getPosition().x,1,player.getPosition().z);jumpV=0;grounded=true}}yaw+=0;updateCamera();if(socket?.readyState===1){sendTimer+=dt;if(sendTimer>.15){sendTimer=0;const p=player.getPosition();socket.send(JSON.stringify({type:'position',position:{x:p.x,y:p.y,z:p.z}}))}}});
 window.addEventListener('resize',()=>app.resizeCanvas());
 if(localStorage.getItem('azlife_token')){statusEl.textContent='YENİDƏN GİRİŞ TƏLƏB OLUNUR';}
