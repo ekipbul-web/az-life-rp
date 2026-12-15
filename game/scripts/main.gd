@@ -52,6 +52,14 @@ func _build_city() -> void:
 	ground_mat.albedo_color = Color("#b6b2a3")
 	ground.material_override = ground_mat
 	add_child(ground)
+	var ground_body := StaticBody3D.new()
+	var ground_collision := CollisionShape3D.new()
+	var ground_shape := BoxShape3D.new()
+	ground_shape.size = Vector3(CITY_SIZE, 0.2, CITY_SIZE)
+	ground_collision.shape = ground_shape
+	ground_collision.position.y = -0.1
+	ground_body.add_child(ground_collision)
+	add_child(ground_body)
 
 	_add_box(Vector3(0, 0.025, 0), Vector3(18, 0.05, CITY_SIZE), Color("#34383b"))
 	_add_box(Vector3(0, 0.06, 0), Vector3(0.35, 0.04, CITY_SIZE), Color("#e5d6a5"))
