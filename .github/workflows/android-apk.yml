@@ -36,7 +36,7 @@ jobs:
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;23.2.8568313" "cmake;3.10.2.4988404"
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "cmdline-tools;latest" "ndk;23.2.8568313" "cmake;3.10.2.4988404"
 
       - name: Install Godot 4.4.1 and export templates
         shell: bash
@@ -78,7 +78,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p game/build
-          godot --headless --verbose --path game --export-debug "Android" game/build/AZ-Life-RP.apk
+          godot --headless --verbose --editor --path game --export-debug "Android" game/build/AZ-Life-RP.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
