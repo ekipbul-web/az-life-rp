@@ -1,0 +1,26 @@
+name: AZ Life RP - Backend Validation
+on:
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - ".github/workflows/backend-check.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install backend dependencies
+        working-directory: server
+        run: npm install
+      - name: Check JavaScript syntax
+        run: |
+          node --check server/src/server.js
+      - name: Validate database schema file exists
+        run: test -s server/db/schema.sql
