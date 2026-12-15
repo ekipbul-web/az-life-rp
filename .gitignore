@@ -1,0 +1,15 @@
+# Godot generated files
+.godot/
+.import/
+.export/
+*.translation
+
+# Build outputs
+game/build/
+*.apk
+*.aab
+
+# Signing credentials
+*.keystore
+*.jks
+.env
