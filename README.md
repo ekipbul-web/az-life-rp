@@ -1,6 +1,6 @@
 # AZ Life RP
 
-Azərbaycan mövzulu, Bakı şəhərində keçən mobil multiplayer roleplay prototipi.
+Azərbaycan mövzulu, kiçik sosial şəhər məhəlləsində keçən mobil multiplayer roleplay prototipi.
 
 ## Cari vəziyyət
 
@@ -12,7 +12,8 @@ Azərbaycan mövzulu, Bakı şəhərində keçən mobil multiplayer roleplay pro
 - Mobil joystick, qaçış və tullanma düymələri.
 - Sadə insanabənzər prototip personaj və animasiya.
 - İlkin sedan avtomobili: minmə/düşmə, sürmə, əyləc, sürət göstəricisi.
-- Bakı OpenStreetMap məlumatlarından yaradılan sadələşdirilmiş yol və bina blokları.
+- Kompakt sosial məhəllə: polis bölməsi, xəstəxana, market, kafe, yaşayış binaları və mərkəzi meydan.
+- İlkin peşə seçimi (polis, həkim, taksi, market işçisi, mexanik), lokal tapşırıq irəliləyişi və oyun daxili pul göstəricisi.
 - Hesab girişi/qeydiyyatı, WebSocket oyunçu mövqeləri və şəhər çatı.
 
 ### Server (`server/`)
@@ -48,9 +49,9 @@ Render konfiqurasiyası `render.yaml` faylındadır. API sağlamlıq yoxlaması 
 
 ## Məhdudiyyətlər
 
-- Bakı xəritəsi hazırda məhdud ərazi üçün sadə 3D blok modelidir; tam şəhər, interyerlər və optimallaşdırılmış real 3D assetlər deyil.
+- Şəhər hazırda kompakt 3D blok modelidir; binaların interyerləri, peşələr üzrə real server tapşırıqları və tam 3D assetlər hələ hazırlanmalıdır.
 - Avtomobil sadə prototip geometriyası və arcade idarəetməsidir; real fizika sistemi deyil.
-- Multiplayer mövqe sinxronizasiyası ilkin səviyyədədir; server-authoritative fizika, lag compensation və davamlı dünya hələ yoxdur.
+- Peşə seçimi və pul göstəricisi hazırda klient prototipidir; serverdə saxlanmır. Multiplayer mövqe sinxronizasiyası ilkin səviyyədədir; server-authoritative fizika, lag compensation və davamlı dünya hələ yoxdur.
 - Səsli söhbət hazır deyil; serverdə yalnız siqnal ötürməsi üçün ilkin yer saxlanılıb.
 - Android APK paketlənməsi, imzalanma və real cihaz testləri ayrıca mərhələdir.
 - GitHub Actions build artifact-i özü ictimai veb-hostinq deyil.
