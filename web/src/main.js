@@ -24,12 +24,12 @@ function building(name,x,z,w,d,h,color){
  buildingColliders.push({minX:x-w/2-1,maxX:x+w/2+1,minZ:z-d/2-1,maxZ:z+d/2+1});
  return e;
 }
-building('POLİS BÖLMƏSİ',-30,-22,24,20,9,[.28,.38,.48]);
-building('ŞƏHƏR XƏSTƏXANASI',30,-22,25,20,10,[.72,.72,.68]);
-building('MARKET',-30,25,22,18,7,[.55,.48,.34]);
-building('KAFE',30,25,20,18,7,[.48,.34,.25]);
-building('YAŞAYIŞ EVİ',-58,0,18,28,12,[.58,.55,.49]);
-building('YAŞAYIŞ EVİ',58,0,18,28,12,[.58,.55,.49]);
+building('POLİS BÖLMƏSİ',-19,-18,18,16,8,[.28,.38,.48]);
+building('ŞƏHƏR XƏSTƏXANASI',19,-18,18,16,9,[.72,.72,.68]);
+building('MARKET',-19,20,17,14,6,[.55,.48,.34]);
+building('KAFE',19,20,16,14,6,[.48,.34,.25]);
+building('YAŞAYIŞ EVİ',-42,0,15,24,10,[.58,.55,.49]);
+building('YAŞAYIŞ EVİ',42,0,15,24,10,[.58,.55,.49]);
 for(let i=-2;i<=2;i++){
  box('Plaza bench',[i*7,.35,13],[4,.7,1.1],[.30,.20,.12]);
  box('Street lamp',[i*17,3.2,-13],[.18,6.4,.18],[.12,.13,.14]);
@@ -80,8 +80,8 @@ const driveButton=document.querySelector('#driveToggle'),speedEl=document.queryS
 brakeButton.onpointerdown=e=>{e.preventDefault();braking=true;brakeButton.setPointerCapture(e.pointerId)};
 brakeButton.onpointerup=brakeButton.onpointercancel=()=>{braking=false};
 driveButton.onclick=()=>{if(!driving){const p=player.getPosition(),c=car.getPosition();if(Math.hypot(p.x-c.x,p.z-c.z)>7){speedEl.textContent='Maşına yaxınlaş';return}driving=true;carSpeed=0;carYaw=car.getEulerAngles().y;yaw=carYaw;player.enabled=false;brakeButton.classList.remove('hidden');driveButton.textContent='MAŞINDAN DÜŞ'}else{driving=false;carSpeed=0;braking=false;brakeButton.classList.add('hidden');const c=car.getPosition(),a=carYaw*Math.PI/180;player.enabled=true;player.setPosition(c.x+Math.cos(a)*1.8,1,c.z+Math.sin(a)*1.8);driveButton.textContent='MAŞINA MİN';speedEl.textContent='0 km/s'} };
-let yaw=0,moveX=0,moveY=0,jumpV=0,grounded=true,token='',socket=null,sendTimer=0,walkTime=0,sprinting=false,cameraDistance=7.5,cameraPitch=5,idleTime=0;
-function updateCamera(){const a=yaw*Math.PI/180;const target=player.getPosition();const desired=new pc.Vec3(target.x-Math.sin(a)*cameraDistance,target.y+cameraDistance*.48+cameraPitch,target.z+Math.cos(a)*cameraDistance);camera.setPosition(desired);camera.lookAt(target.x,target.y+0.85,target.z)}
+let yaw=0,moveX=0,moveY=0,jumpV=0,grounded=true,token='',socket=null,sendTimer=0,walkTime=0,sprinting=false,cameraDistance=6.5,cameraPitch=0,idleTime=0;
+function updateCamera(){const a=yaw*Math.PI/180;const target=player.getPosition();const desired=new pc.Vec3(target.x-Math.sin(a)*cameraDistance,target.y+3.0+cameraPitch,target.z+Math.cos(a)*cameraDistance);camera.setPosition(desired);camera.lookAt(target.x,target.y+1.0,target.z)}
 updateCamera();
 const remote=new Map(),remoteTargets=new Map();
 function connectSocket(){socket=new WebSocket('wss://az-life-rp-api.onrender.com/ws?token='+encodeURIComponent(token));socket.onopen=()=>statusEl.textContent='BAKI • SERVERƏ BAĞLANDI';socket.onclose=e=>{statusEl.textContent='BAKI • SERVER BAĞLANTISI KƏSİLDİ';if(e.code===1008){localStorage.removeItem('azlife_token');token='';document.querySelector('#controls').classList.add('hidden');document.querySelector('#right').classList.add('hidden');document.querySelector('#auth').classList.remove('hidden');document.querySelector('#authMsg').textContent='Sessiya bitib. Yenidən daxil ol.'}};socket.onmessage=e=>{let d;try{d=JSON.parse(e.data)}catch{return}if(d.type==='welcome'||d.type==='presence')document.querySelector('#online').textContent='Onlayn: '+d.online;if(d.type==='chat'){const row=document.createElement('div');row.textContent=d.username+': '+d.text;document.querySelector('#messages').append(row)}if(d.type==='player_position'){const p=d.player;if(!p||p.username===document.querySelector('#username').value)return;let ent=remote.get(p.username);if(!ent){ent=box('Player '+p.username,[p.x,p.y,p.z],[.8,1.8,.8],[.95,.65,.2]);remote.set(p.username,ent)}remoteTargets.set(p.username,{x:Number(p.x)||0,y:Number(p.y)||0,z:Number(p.z)||0})}}}
@@ -102,7 +102,7 @@ canvas.addEventListener('pointerdown',e=>{if(e.clientX>innerWidth*.38){lookPoint
 canvas.addEventListener('pointermove',e=>{if(e.pointerId===lookPointer){yaw-=(e.clientX-lastLookX)*.22;lastLookX=e.clientX}});
 canvas.addEventListener('pointerup',e=>{if(e.pointerId===lookPointer)lookPointer=null});
 canvas.addEventListener('pointercancel',()=>lookPointer=null);
-canvas.addEventListener('wheel',e=>{cameraDistance=Math.max(4,Math.min(13,cameraDistance+e.deltaY*.012))},{passive:true});
+canvas.addEventListener('wheel',e=>{cameraDistance=Math.max(4.5,Math.min(9,cameraDistance+e.deltaY*.012))},{passive:true});
 // Sadə peşə seçimi və gündəlik tapşırıq dövrəsi (hesab məlumatından ayrıdır).
 let cash=Number(localStorage.getItem('azlife_cash')||1250), activeJob=localStorage.getItem('azlife_job')||'İşsiz', taskProgress=0;
 const cashEl=document.querySelector('#cashValue'),jobEl=document.querySelector('#jobValue'),taskEl=document.querySelector('#taskValue');
