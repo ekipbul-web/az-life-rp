@@ -10,8 +10,17 @@ var player: CharacterBody3D
 var camera: Camera3D
 var hud_label: Label
 var move_input := Vector2.ZERO
+var auth_user: LineEdit
+var auth_pass: LineEdit
+var auth_status: Label
+var chat_log: RichTextLabel
+var chat_entry: LineEdit
+var position_send_timer := 0.0
 
 func _ready() -> void:
+	Network.auth_result.connect(_on_auth_result)
+	Network.chat_received.connect(_on_chat_received)
+	Network.connection_changed.connect(_on_connection_changed)
 	_setup_environment()
 	_build_city()
 	_setup_player()
@@ -149,6 +158,8 @@ func _build_hud() -> void:
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(root)
+	_build_account_ui(root)
+	_build_chat_ui(root)
 
 	var top := PanelContainer.new()
 	top.position = Vector2(18, 16)
@@ -209,3 +220,109 @@ func _set_move_direction(direction: Vector2, pressed: bool) -> void:
 		move_input = Vector2.ZERO
 	if player and player.has_method("set_mobile_input"):
 		player.set_mobile_input(move_input)
+
+
+func _build_account_ui(root: Control) -> void:
+	var panel := PanelContainer.new()
+	panel.position = Vector2(18, 98)
+	panel.custom_minimum_size = Vector2(285, 205)
+	root.add_child(panel)
+	var box := VBoxContainer.new()
+	panel.add_child(box)
+	var title := Label.new()
+	title.text = "HESAB / ACCOUNT"
+	title.add_theme_font_size_override("font_size", 18)
+	box.add_child(title)
+	auth_user = LineEdit.new()
+	auth_user.placeholder_text = "İstifadəçi adı"
+	auth_user.max_length = 24
+	box.add_child(auth_user)
+	auth_pass = LineEdit.new()
+	auth_pass.placeholder_text = "Şifrə (ən azı 8 simvol)"
+	auth_pass.secret = true
+	auth_pass.max_length = 72
+	box.add_child(auth_pass)
+	var buttons := HBoxContainer.new()
+	box.add_child(buttons)
+	var login_button := Button.new()
+	login_button.text = "Daxil ol"
+	login_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	login_button.pressed.connect(_on_login_pressed)
+	buttons.add_child(login_button)
+	var register_button := Button.new()
+	register_button.text = "Qeydiyyat"
+	register_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	register_button.pressed.connect(_on_register_pressed)
+	buttons.add_child(register_button)
+	auth_status = Label.new()
+	auth_status.text = "Onlayn oynamaq üçün hesabına daxil ol."
+	auth_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(auth_status)
+
+func _build_chat_ui(root: Control) -> void:
+	var panel := PanelContainer.new()
+	panel.anchor_left = 0.0
+	panel.anchor_top = 1.0
+	panel.anchor_right = 0.0
+	panel.anchor_bottom = 1.0
+	panel.offset_left = 16
+	panel.offset_top = -190
+	panel.offset_right = 300
+	panel.offset_bottom = -118
+	root.add_child(panel)
+	var box := VBoxContainer.new()
+	panel.add_child(box)
+	var heading := Label.new()
+	heading.text = "ŞƏHƏR ÇATI"
+	box.add_child(heading)
+	chat_log = RichTextLabel.new()
+	chat_log.custom_minimum_size = Vector2(260, 76)
+	chat_log.scroll_following = true
+	box.add_child(chat_log)
+	var row := HBoxContainer.new()
+	box.add_child(row)
+	chat_entry = LineEdit.new()
+	chat_entry.placeholder_text = "Mesaj yaz..."
+	chat_entry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chat_entry.text_submitted.connect(_on_chat_submitted)
+	row.add_child(chat_entry)
+	var send_button := Button.new()
+	send_button.text = "Göndər"
+	send_button.pressed.connect(func(): _on_chat_submitted(chat_entry.text))
+	row.add_child(send_button)
+
+func _on_login_pressed() -> void:
+	Network.login(auth_user.text, auth_pass.text)
+	auth_status.text = "Giriş yoxlanılır..."
+
+func _on_register_pressed() -> void:
+	Network.register_account(auth_user.text, auth_pass.text)
+	auth_status.text = "Qeydiyyat yaradılır..."
+
+func _on_auth_result(success: bool, message: String, _username: String) -> void:
+	if is_instance_valid(auth_status):
+		auth_status.text = message
+		if success:
+			auth_status.add_theme_color_override("font_color", Color("#7fe0a0"))
+
+func _on_connection_changed(connected: bool, online: int) -> void:
+	if is_instance_valid(hud_label):
+		hud_label.text = ("Onlayn: " + str(online)) if connected else "Serverə qoşulma gözlənilir..."
+
+func _on_chat_submitted(message: String) -> void:
+	if message.strip_edges().is_empty():
+		return
+	Network.send_chat(message)
+	chat_entry.clear()
+
+func _on_chat_received(sender: String, message: String) -> void:
+	if is_instance_valid(chat_log):
+		chat_log.append_text("[b]" + sender + ":[/b] " + message.c_escape() + "\\n")
+
+func _process(delta: float) -> void:
+	if player == null or Network.token.is_empty():
+		return
+	position_send_timer += delta
+	if position_send_timer >= 0.15:
+		position_send_timer = 0.0
+		Network.send_position(player.global_position)
