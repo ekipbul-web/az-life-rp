@@ -12,10 +12,54 @@ function material(color){const m=new pc.StandardMaterial();m.diffuse=new pc.Colo
 function box(name,pos,scale,color){const e=new pc.Entity(name);e.addComponent('render',{type:'box',material:material(color)});e.setLocalPosition(...pos);e.setLocalScale(...scale);app.root.addChild(e);return e}
 box('Ground',[0,-.3,0],[180,.5,180],[.24,.34,.29]);
 for(let i=-5;i<=5;i++){box('RoadX',[0,-.02,i*12],[180,.08,5],[.12,.14,.16]);box('RoadZ',[i*12,-.01,0],[5,.08,180],[.12,.14,.16]);}
-for(let x=-4;x<=4;x++)for(let z=-4;z<=4;z++){if(Math.abs(x)%2===0&&Math.abs(z)%2===0)continue;const h=5+((x*x+z*z)%5)*2;box('BakuBuilding',[x*15,h/2,z*15],[8,h,8],((x+z)%3===0)?[.72,.68,.58]:[.48,.55,.62]);}
+for(let x=-4;x<=4;x++)for(let z=-4;z<=4;z++){
+ if(Math.abs(x)%2===0&&Math.abs(z)%2===0)continue;
+ const h=7+((x*x+z*z)%6)*2, px=x*15, pz=z*15;
+ const facade=((x+z)%3===0)?[.72,.68,.58]:[.48,.55,.62];
+ box('BakuBuilding',[px,h/2,pz],[8,h,8],facade);
+ // Binanın küçə tərəfinə pəncərələr
+ for(let level=1;level<h-1;level+=2.4)for(let col=-1;col<=1;col++){
+  box('WindowFront',[px+col*2.1,level,pz-4.06],[1.15,.9,.08],[.12,.25,.34]);
+  box('WindowSide',[px+4.06,level,pz+col*2.1],[.08,.9,1.15],[.12,.25,.34]);
+ }
+ box('BuildingRoof',[px,h+.12,pz],[8.25,.24,8.25],[.32,.37,.42]);
+}
+// Səkilər, ağaclar və küçə işıqları
+for(let x=-4;x<=4;x++)for(let z=-4;z<=4;z++){
+ const px=x*15,pz=z*15;
+ if(Math.abs(x)%2===0&&Math.abs(z)%2===0){
+  box('Sidewalk',[px,-.02,pz],[9,.16,9],[.48,.49,.47]);
+  const trunk=box('TreeTrunk',[px+3,.9,pz+3],[.45,1.8,.45],[.32,.2,.1]);
+  const crown=new pc.Entity('TreeCrown');crown.addComponent('render',{type:'sphere',material:material([.12,.38,.2])});crown.setPosition(px+3,2.4,pz+3);crown.setLocalScale(2.2,2.5,2.2);app.root.addChild(crown);
+ }
+}
+for(let i=-4;i<=4;i++){
+ const z=i*24;
+ const pole=box('StreetLampPole',[7,2.5,z],[.16,5,.16],[.18,.2,.22]);
+ box('StreetLampHead',[7,5,z-0.7],[.9,.18,.35],[.95,.82,.48]);
+ box('RoadMarking',[0,.035,z+6],[.7,.04,3],[.82,.82,.72]);
+}
+// Sadə avtomobillər
+for(const [x,z,color] of [[-5,-18,[.7,.12,.1]],[5,30,[.12,.3,.7]],[18,-6,[.8,.75,.55]],[-18,42,[.15,.55,.42]]]){
+ box('CarBody',[x,.65,z],[2.1,.8,4],[...color]);
+ box('CarRoof',[x,1.25,z-.25],[1.65,.55,2],[.15,.2,.24]);
+ for(const wx of [-1,1])for(const wz of [-1.25,1.25]){
+  const wheel=new pc.Entity('CarWheel');wheel.addComponent('render',{type:'cylinder',material:material([.06,.06,.07])});wheel.setPosition(x+wx,.35,z+wz);wheel.setLocalScale(.42,.35,.42);app.root.addChild(wheel);
+ }
+}
 box('FlameTowerA',[-12,15,-48],[5,30,5],[.25,.42,.58]);box('FlameTowerB',[-5,12,-48],[5,24,5],[.28,.46,.62]);box('FlameTowerC',[-19,10,-48],[5,20,5],[.28,.46,.62]);
-const player=box('Player',[0,1,0],[1,2,1],[.12,.8,.65]);
-const head=new pc.Entity('Head');head.addComponent('render',{type:'sphere',material:material([.85,.66,.5])});head.setLocalPosition(0,1.25,0);head.setLocalScale(.55,.55,.55);player.addChild(head);
+// İnsanabənzər sadə oyunçu: baş, gövdə, qollar və ayaqlar
+const player=new pc.Entity('Player');player.setPosition(0,1,0);app.root.addChild(player);
+function part(parent,name,type,pos,scale,color){
+ const e=new pc.Entity(name);e.addComponent('render',{type,material:material(color)});
+ e.setLocalPosition(...pos);e.setLocalScale(...scale);parent.addChild(e);return e;
+}
+part(player,'Torso','capsule',[0,.05,0],[.62,.78,.38],[.08,.48,.72]);
+part(player,'Head','sphere',[0,1.12,0],[.42,.42,.42],[.82,.62,.45]);
+part(player,'LeftArm','cylinder',[-.48,.05,0],[.18,.62,.18],[.08,.48,.72]);
+part(player,'RightArm','cylinder',[.48,.05,0],[.18,.62,.18],[.08,.48,.72]);
+part(player,'LeftLeg','cylinder',[-.2,-.68,0],[.22,.65,.22],[.12,.14,.19]);
+part(player,'RightLeg','cylinder',[.2,-.68,0],[.22,.65,.22],[.12,.14,.19]);
 let yaw=0,moveX=0,moveY=0,jumpV=0,grounded=true,token='',socket=null,sendTimer=0;
 function updateCamera(){const a=yaw*Math.PI/180;camera.setPosition(player.getPosition().x-Math.sin(a)*9,player.getPosition().y+6,player.getPosition().z+Math.cos(a)*9);camera.lookAt(player.getPosition().x,player.getPosition().y+1,player.getPosition().z)}
 updateCamera();
