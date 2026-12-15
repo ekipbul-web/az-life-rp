@@ -21,7 +21,7 @@ console.log('Database schema is ready.');
 const app = express();
 app.disable('x-powered-by');
 app.use(helmet());
-app.use(cors({ origin: (process.env.ALLOWED_ORIGINS || '').split(',').filter(Boolean) }));
+app.use(cors({ origin: true }));
 app.use(express.json({ limit: '16kb' }));
 
 app.get('/health', async (_req, res) => {
