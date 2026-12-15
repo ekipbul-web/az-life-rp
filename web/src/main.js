@@ -2,6 +2,7 @@ import * as pc from 'playcanvas';
 
 const canvas=document.querySelector('#game');
 const statusEl=document.querySelector('#status');
+const mapStatusEl=document.querySelector('#mapStatus');
 const app=new pc.Application(canvas,{mouse:new pc.Mouse(canvas),touch:new pc.TouchDevice(canvas),graphicsDeviceOptions:{antialias:true,alpha:false,preserveDrawingBuffer:false}});
 app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);app.setCanvasResolution(pc.RESOLUTION_AUTO);app.start();
 app.scene.ambientLight=new pc.Color(0.55,0.58,0.62);
@@ -14,14 +15,25 @@ function box(name,pos,scale,color){const e=new pc.Entity(name);e.addComponent('r
 const MAP_CENTER={lat:40.3655,lon:49.8350};
 const MAP_BBOX={south:40.3585,west:49.8250,north:40.3725,east:49.8450};
 const toWorld=(lat,lon)=>({x:(lon-MAP_CENTER.lon)*85000,z:-(lat-MAP_CENTER.lat)*111000});
-const mapStatus=(s)=>{statusEl.textContent=s};
+const mapStatus=(s)=>{mapStatusEl.textContent=s};
 box('Terrain',[0,-.42,0],[2300,.6,1800],[.27,.34,.29]);
 async function loadBakuMap(){
  mapStatus('BAKI • REAL XƏRİTƏ YÜKLƏNİR');
  const q='[out:json][timeout:25];(way["building"]('+MAP_BBOX.south+','+MAP_BBOX.west+','+MAP_BBOX.north+','+MAP_BBOX.east+');way["highway"]('+MAP_BBOX.south+','+MAP_BBOX.west+','+MAP_BBOX.north+','+MAP_BBOX.east+'););out tags geom;';
- const response=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:'data='+encodeURIComponent(q)});
- if(!response.ok)throw new Error('OpenStreetMap xidməti cavab vermədi ('+response.status+')');
- const data=await response.json(),ways=data.elements||[];
+ let data=null,lastError=null;
+ for(const endpoint of ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter']){
+  try{
+   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),35000);
+   const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:'data='+encodeURIComponent(q),signal:controller.signal});
+   clearTimeout(timeout);
+   if(!response.ok)throw new Error('HTTP '+response.status);
+   const result=await response.json();
+   if(!Array.isArray(result.elements)||result.elements.length===0)throw new Error('Xəritə məlumatı boşdur');
+   data=result;break;
+  }catch(err){lastError=err;console.warn('OSM endpoint uğursuz:',endpoint,err)}
+ }
+ if(!data)throw new Error('Hər iki xəritə serveri əlçatmazdır: '+(lastError?.message||'naməlum xəta'));
+ const ways=data.elements||[];
  let roads=0,buildings=0;
  const roadWidths={motorway:13,trunk:11,primary:10,secondary:8,tertiary:7,residential:5,unclassified:4,service:3,living_street:4};
  for(const w of ways){
@@ -51,7 +63,7 @@ async function loadBakuMap(){
  }
  mapStatus('BAKI • OPENSTREETMAP | '+buildings+' BİNA • '+roads+' YOL');
 }
-loadBakuMap().catch(err=>{console.error(err);mapStatus('BAKI • XƏRİTƏ YÜKLƏNMƏDİ — ŞƏBƏKƏNİ YOXLAYIN')});
+loadBakuMap().catch(err=>{console.error('Bakı xəritəsi yüklənmədi:',err);mapStatus('XƏRİTƏ XƏTASI: '+(err.message||'Şəbəkəni yoxlayın'))});
 // İnsanabənzər sadə oyunçu: baş, gövdə, qollar və ayaqlar
 const player=new pc.Entity('Player');player.setPosition(0,1,0);app.root.addChild(player);
 function part(parent,name,type,pos,scale,color){
