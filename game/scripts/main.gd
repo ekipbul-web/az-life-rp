@@ -21,24 +21,17 @@ func _ready() -> void:
 	Network.auth_result.connect(_on_auth_result)
 	Network.chat_received.connect(_on_chat_received)
 	Network.connection_changed.connect(_on_connection_changed)
+	_build_hud()
 	_setup_environment()
 	_build_city()
 	_setup_player()
-	_build_hud()
 	print("AZ Life RP: world initialized")
 
 func _setup_environment() -> void:
 	var world := WorldEnvironment.new()
 	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color("#2874a8")
-	sky_mat.sky_horizon_color = Color("#a8d5e8")
-	sky_mat.ground_bottom_color = Color("#263b32")
-	sky_mat.ground_horizon_color = Color("#8ba59a")
-	sky.sky_material = sky_mat
-	env.sky = sky
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("#83b9d5")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#b8c9d8")
 	env.ambient_light_energy = 0.7
@@ -49,7 +42,7 @@ func _setup_environment() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, -28, 0)
 	sun.light_energy = 1.15
-	sun.shadow_enabled = true
+	sun.shadow_enabled = false
 	add_child(sun)
 
 func _build_city() -> void:
@@ -144,10 +137,10 @@ func _setup_player() -> void:
 
 	camera = Camera3D.new()
 	camera.name = "PlayerCamera"
-	camera.position = Vector3(0, 5.0, 9.0)
+	camera.position = player.global_position + Vector3(0, 6.0, 11.0)
+	add_child(camera)
+	camera.look_at(player.global_position + Vector3(0, 1.0, 0), Vector3.UP)
 	camera.current = true
-	player.add_child(camera)
-	camera.look_at(Vector3(0, 1.0, 0), Vector3.UP)
 	camera.make_current()
 
 func _build_hud() -> void:
@@ -320,6 +313,10 @@ func _on_chat_received(sender: String, message: String) -> void:
 		chat_log.append_text("[b]" + sender + ":[/b] " + message.c_escape() + "\\n")
 
 func _process(delta: float) -> void:
+	if player != null and is_instance_valid(camera):
+		var target := player.global_position + Vector3(0, 6.0, 11.0)
+		camera.global_position = camera.global_position.lerp(target, min(1.0, delta * 5.0))
+		camera.look_at(player.global_position + Vector3(0, 1.0, 0), Vector3.UP)
 	if player == null or Network.token.is_empty():
 		return
 	position_send_timer += delta
