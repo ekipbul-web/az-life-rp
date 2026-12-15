@@ -19,20 +19,9 @@ const mapStatus=(s)=>{mapStatusEl.textContent=s};
 box('Terrain',[0,-.42,0],[2300,.6,1800],[.27,.34,.29]);
 async function loadBakuMap(){
  mapStatus('BAKI • REAL XƏRİTƏ YÜKLƏNİR');
- const q='[out:json][timeout:25];(way["building"]('+MAP_BBOX.south+','+MAP_BBOX.west+','+MAP_BBOX.north+','+MAP_BBOX.east+');way["highway"]('+MAP_BBOX.south+','+MAP_BBOX.west+','+MAP_BBOX.north+','+MAP_BBOX.east+'););out tags geom;';
- let data=null,lastError=null;
- for(const endpoint of ['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter']){
-  try{
-   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),35000);
-   const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:'data='+encodeURIComponent(q),signal:controller.signal});
-   clearTimeout(timeout);
-   if(!response.ok)throw new Error('HTTP '+response.status);
-   const result=await response.json();
-   if(!Array.isArray(result.elements)||result.elements.length===0)throw new Error('Xəritə məlumatı boşdur');
-   data=result;break;
-  }catch(err){lastError=err;console.warn('OSM endpoint uğursuz:',endpoint,err)}
- }
- if(!data)throw new Error('Hər iki xəritə serveri əlçatmazdır: '+(lastError?.message||'naməlum xəta'));
+ const response=await fetch('https://az-life-rp-api.onrender.com/api/map/baku');
+ if(!response.ok){const detail=await response.json().catch(()=>({}));throw new Error(detail.error||'Xəritə serveri HTTP '+response.status)}
+ const data=await response.json();
  const ways=data.elements||[];
  let roads=0,buildings=0;
  const roadWidths={motorway:13,trunk:11,primary:10,secondary:8,tertiary:7,residential:5,unclassified:4,service:3,living_street:4};
