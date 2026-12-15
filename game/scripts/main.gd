@@ -71,7 +71,7 @@ func _build_city() -> void:
 			var z := -100.0 + float(i) * 25.0
 			var width := 9.0 + float((i * 7) % 5)
 			var height := 12.0 + float((i * 13) % 38)
-			var x := side * (19.0 + width * 0.5)
+			var x: float = float(side) * (19.0 + width * 0.5)
 			var color: Color = BUILDING_COLORS[i % BUILDING_COLORS.size()]
 			_add_box(Vector3(x, height * 0.5, z), Vector3(width, height, 13), color)
 			_add_box(Vector3(x, height + 0.35, z), Vector3(width + 0.25, 0.7, 13.25), color.darkened(0.18))
