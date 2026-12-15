@@ -10,44 +10,48 @@ const camera=new pc.Entity('Camera');camera.addComponent('camera',{clearColor:ne
 const sun=new pc.Entity('Sun');sun.addComponent('light',{type:'directional',color:new pc.Color(1,0.94,0.8),intensity:1.6});sun.setEulerAngles(45,25,0);app.root.addChild(sun);
 function material(color){const m=new pc.StandardMaterial();m.diffuse=new pc.Color(...color);m.update();return m}
 function box(name,pos,scale,color){const e=new pc.Entity(name);e.addComponent('render',{type:'box',material:material(color)});e.setLocalPosition(...pos);e.setLocalScale(...scale);app.root.addChild(e);return e}
-box('Ground',[0,-.3,0],[180,.5,180],[.24,.34,.29]);
-for(let i=-5;i<=5;i++){box('RoadX',[0,-.02,i*12],[180,.08,5],[.12,.14,.16]);box('RoadZ',[i*12,-.01,0],[5,.08,180],[.12,.14,.16]);}
-for(let x=-4;x<=4;x++)for(let z=-4;z<=4;z++){
- if(Math.abs(x)%2===0&&Math.abs(z)%2===0)continue;
- const h=7+((x*x+z*z)%6)*2, px=x*15, pz=z*15;
- const facade=((x+z)%3===0)?[.72,.68,.58]:[.48,.55,.62];
- box('BakuBuilding',[px,h/2,pz],[8,h,8],facade);
- // Binanın küçə tərəfinə pəncərələr
- for(let level=1;level<h-1;level+=2.4)for(let col=-1;col<=1;col++){
-  box('WindowFront',[px+col*2.1,level,pz-4.06],[1.15,.9,.08],[.12,.25,.34]);
-  box('WindowSide',[px+4.06,level,pz+col*2.1],[.08,.9,1.15],[.12,.25,.34]);
+// Bakı şəhər mərkəzinin OpenStreetMap məlumatları
+const MAP_CENTER={lat:40.3655,lon:49.8350};
+const MAP_BBOX={south:40.3585,west:49.8250,north:40.3725,east:49.8450};
+const toWorld=(lat,lon)=>({x:(lon-MAP_CENTER.lon)*85000,z:-(lat-MAP_CENTER.lat)*111000});
+const mapStatus=(s)=>{statusEl.textContent=s};
+box('Terrain',[0,-.42,0],[2300,.6,1800],[.27,.34,.29]);
+async function loadBakuMap(){
+ mapStatus('BAKI • REAL XƏRİTƏ YÜKLƏNİR');
+ const q='[out:json][timeout:25];(way["building"]('+MAP_BBOX.south+','+MAP_BBOX.west+','+MAP_BBOX.north+','+MAP_BBOX.east+');way["highway"]('+MAP_BBOX.south+','+MAP_BBOX.west+','+MAP_BBOX.north+','+MAP_BBOX.east+'););out tags geom;';
+ const response=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8'},body:'data='+encodeURIComponent(q)});
+ if(!response.ok)throw new Error('OpenStreetMap xidməti cavab vermədi ('+response.status+')');
+ const data=await response.json(),ways=data.elements||[];
+ let roads=0,buildings=0;
+ const roadWidths={motorway:13,trunk:11,primary:10,secondary:8,tertiary:7,residential:5,unclassified:4,service:3,living_street:4};
+ for(const w of ways){
+  const g=w.geometry||[],t=w.tags||{};if(g.length<2)continue;
+  if(t.highway){
+   const width=roadWidths[t.highway]||((t.highway==='footway'||t.highway==='path')?1.5:3);
+   for(let i=1;i<g.length;i++){
+    const a=toWorld(g[i-1].lat,g[i-1].lon),b=toWorld(g[i].lat,g[i].lon),dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);
+    if(len<.5||len>180)continue;
+    const seg=box('OSM Road',[(a.x+b.x)/2,-.075,(a.z+b.z)/2],[width,.12,len],[.105,.12,.14]);
+    seg.setEulerAngles(0,Math.atan2(dx,dz)*180/Math.PI,0);roads++;
+   }
+  }else if(t.building){
+   const pts=g.map(p=>toWorld(p.lat,p.lon)),xs=pts.map(p=>p.x),zs=pts.map(p=>p.z);
+   const minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs),width=maxX-minX,depth=maxZ-minZ;
+   if(width<2||depth<2||width>110||depth>110)continue;
+   const levels=parseFloat(t['building:levels'])||0,taggedHeight=parseFloat(String(t.height||'').replace(' m',''))||0;
+   const h=Math.max(3,Math.min(85,taggedHeight||levels*3.1||8));
+   const color=(t['building:colour']||t['building:material'])?[0.62,0.58,0.5]:[0.64,0.68,0.69];
+   box('OSM Building',[(minX+maxX)/2,h/2,(minZ+maxZ)/2],[Math.max(2,width),h,Math.max(2,depth)],color);buildings++;
+  }
  }
- box('BuildingRoof',[px,h+.12,pz],[8.25,.24,8.25],[.32,.37,.42]);
-}
-// Səkilər, ağaclar və küçə işıqları
-for(let x=-4;x<=4;x++)for(let z=-4;z<=4;z++){
- const px=x*15,pz=z*15;
- if(Math.abs(x)%2===0&&Math.abs(z)%2===0){
-  box('Sidewalk',[px,-.02,pz],[9,.16,9],[.48,.49,.47]);
-  const trunk=box('TreeTrunk',[px+3,.9,pz+3],[.45,1.8,.45],[.32,.2,.1]);
-  const crown=new pc.Entity('TreeCrown');crown.addComponent('render',{type:'sphere',material:material([.12,.38,.2])});crown.setPosition(px+3,2.4,pz+3);crown.setLocalScale(2.2,2.5,2.2);app.root.addChild(crown);
+ if(buildings<10||roads<10)throw new Error('Xəritə məlumatı natamam gəldi');
+ const landmark=toWorld(40.3598,49.8265);
+ for(const [i,h] of [32,25,29].entries()){
+  const tower=box('Flame Towers',[landmark.x+(i-1)*8,h/2,landmark.z],[5,h,6],[0.26,0.43,0.57]);tower.setEulerAngles(0,0,(i-1)*-3);
  }
+ mapStatus('BAKI • OPENSTREETMAP | '+buildings+' BİNA • '+roads+' YOL');
 }
-for(let i=-4;i<=4;i++){
- const z=i*24;
- const pole=box('StreetLampPole',[7,2.5,z],[.16,5,.16],[.18,.2,.22]);
- box('StreetLampHead',[7,5,z-0.7],[.9,.18,.35],[.95,.82,.48]);
- box('RoadMarking',[0,.035,z+6],[.7,.04,3],[.82,.82,.72]);
-}
-// Sadə avtomobillər
-for(const [x,z,color] of [[-5,-18,[.7,.12,.1]],[5,30,[.12,.3,.7]],[18,-6,[.8,.75,.55]],[-18,42,[.15,.55,.42]]]){
- box('CarBody',[x,.65,z],[2.1,.8,4],[...color]);
- box('CarRoof',[x,1.25,z-.25],[1.65,.55,2],[.15,.2,.24]);
- for(const wx of [-1,1])for(const wz of [-1.25,1.25]){
-  const wheel=new pc.Entity('CarWheel');wheel.addComponent('render',{type:'cylinder',material:material([.06,.06,.07])});wheel.setPosition(x+wx,.35,z+wz);wheel.setLocalScale(.42,.35,.42);app.root.addChild(wheel);
- }
-}
-box('FlameTowerA',[-12,15,-48],[5,30,5],[.25,.42,.58]);box('FlameTowerB',[-5,12,-48],[5,24,5],[.28,.46,.62]);box('FlameTowerC',[-19,10,-48],[5,20,5],[.28,.46,.62]);
+loadBakuMap().catch(err=>{console.error(err);mapStatus('BAKI • XƏRİTƏ YÜKLƏNMƏDİ — ŞƏBƏKƏNİ YOXLAYIN')});
 // İnsanabənzər sadə oyunçu: baş, gövdə, qollar və ayaqlar
 const player=new pc.Entity('Player');player.setPosition(0,1,0);app.root.addChild(player);
 function part(parent,name,type,pos,scale,color){
@@ -56,11 +60,11 @@ function part(parent,name,type,pos,scale,color){
 }
 part(player,'Torso','capsule',[0,.05,0],[.62,.78,.38],[.08,.48,.72]);
 part(player,'Head','sphere',[0,1.12,0],[.42,.42,.42],[.82,.62,.45]);
-part(player,'LeftArm','cylinder',[-.48,.05,0],[.18,.62,.18],[.08,.48,.72]);
-part(player,'RightArm','cylinder',[.48,.05,0],[.18,.62,.18],[.08,.48,.72]);
-part(player,'LeftLeg','cylinder',[-.2,-.68,0],[.22,.65,.22],[.12,.14,.19]);
-part(player,'RightLeg','cylinder',[.2,-.68,0],[.22,.65,.22],[.12,.14,.19]);
-let yaw=0,moveX=0,moveY=0,jumpV=0,grounded=true,token='',socket=null,sendTimer=0;
+const leftArm=part(player,'LeftArm','cylinder',[-.48,.05,0],[.18,.62,.18],[.08,.48,.72]);
+const rightArm=part(player,'RightArm','cylinder',[.48,.05,0],[.18,.62,.18],[.08,.48,.72]);
+const leftLeg=part(player,'LeftLeg','cylinder',[-.2,-.68,0],[.22,.65,.22],[.12,.14,.19]);
+const rightLeg=part(player,'RightLeg','cylinder',[.2,-.68,0],[.22,.65,.22],[.12,.14,.19]);
+let yaw=0,moveX=0,moveY=0,jumpV=0,grounded=true,token='',socket=null,sendTimer=0,walkTime=0;
 function updateCamera(){const a=yaw*Math.PI/180;camera.setPosition(player.getPosition().x-Math.sin(a)*9,player.getPosition().y+6,player.getPosition().z+Math.cos(a)*9);camera.lookAt(player.getPosition().x,player.getPosition().y+1,player.getPosition().z)}
 updateCamera();
 const remote=new Map();
@@ -75,6 +79,6 @@ const stick=document.querySelector('#stick'),knob=document.querySelector('#knob'
 function stickMove(e){const r=stick.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),len=Math.max(1,Math.hypot(dx,dy)),k=Math.min(42,len);moveX=dx/len*Math.min(1,len/42);moveY=dy/len*Math.min(1,len/42);knob.style.transform='translate('+moveX*42+'px,'+moveY*42+'px)'}
 stick.onpointerdown=e=>{pointer=e.pointerId;stick.setPointerCapture(pointer);stickMove(e)};stick.onpointermove=e=>{if(e.pointerId===pointer)stickMove(e)};stick.onpointerup=stick.onpointercancel=()=>{pointer=null;moveX=moveY=0;knob.style.transform='translate(0,0)'};
 canvas.addEventListener('pointermove',e=>{if(e.buttons===1&&e.clientX>innerWidth*.5)yaw-=e.movementX*.25});
-app.on('update',dt=>{if(!document.querySelector('#auth').classList.contains('hidden'))return;const forward=new pc.Vec3(-Math.sin(yaw*Math.PI/180),0,-Math.cos(yaw*Math.PI/180));const right=new pc.Vec3(Math.cos(yaw*Math.PI/180),0,-Math.sin(yaw*Math.PI/180));const v=forward.mulScalar(-moveY).add(right.mulScalar(moveX));if(v.length()>1)v.normalize();player.translate(v.x*7*dt,jumpV*dt,v.z*7*dt);if(!grounded){jumpV-=18*dt;if(player.getPosition().y<=1){player.setPosition(player.getPosition().x,1,player.getPosition().z);jumpV=0;grounded=true}}yaw+=0;updateCamera();if(socket?.readyState===1){sendTimer+=dt;if(sendTimer>.15){sendTimer=0;const p=player.getPosition();socket.send(JSON.stringify({type:'position',position:{x:p.x,y:p.y,z:p.z}}))}}});
+app.on('update',dt=>{if(!document.querySelector('#auth').classList.contains('hidden'))return;const forward=new pc.Vec3(-Math.sin(yaw*Math.PI/180),0,-Math.cos(yaw*Math.PI/180));const right=new pc.Vec3(Math.cos(yaw*Math.PI/180),0,-Math.sin(yaw*Math.PI/180));const v=forward.mulScalar(-moveY).add(right.mulScalar(moveX));if(v.length()>1)v.normalize();const moving=v.length()>.08;if(moving){walkTime+=dt*10;player.setEulerAngles(0,Math.atan2(v.x,v.z)*180/Math.PI,0)}else{walkTime=0}leftArm.setLocalEulerAngles(Math.sin(walkTime)*32,0,0);rightArm.setLocalEulerAngles(-Math.sin(walkTime)*32,0,0);leftLeg.setLocalEulerAngles(-Math.sin(walkTime)*28,0,0);rightLeg.setLocalEulerAngles(Math.sin(walkTime)*28,0,0);player.translate(v.x*7*dt,jumpV*dt,v.z*7*dt);if(!grounded){jumpV-=18*dt;if(player.getPosition().y<=1){player.setPosition(player.getPosition().x,1,player.getPosition().z);jumpV=0;grounded=true}}yaw+=0;updateCamera();if(socket?.readyState===1){sendTimer+=dt;if(sendTimer>.15){sendTimer=0;const p=player.getPosition();socket.send(JSON.stringify({type:'position',position:{x:p.x,y:p.y,z:p.z}}))}}});
 window.addEventListener('resize',()=>app.resizeCanvas());
 if(localStorage.getItem('azlife_token')){statusEl.textContent='YENİDƏN GİRİŞ TƏLƏB OLUNUR';}
