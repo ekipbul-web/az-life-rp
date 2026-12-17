@@ -376,7 +376,6 @@ async function loadVehicleModel(definition) {
     const container = await SceneLoader.LoadAssetContainerAsync('/assets/', definition.file, scene);
     container.addAllToScene();
     const visualRoot = new TransformNode(definition.id + ' visual root', scene);
-    visualRoot.parent = car;
     for (const node of container.rootNodes) node.parent = visualRoot;
     visualRoot.computeWorldMatrix(true);
     const modelMeshes = container.meshes.filter(mesh => mesh.getTotalVertices && mesh.getTotalVertices() > 0);
@@ -395,6 +394,7 @@ async function loadVehicleModel(definition) {
     const scale = 4.35 / Math.max(size.x, size.z, 0.001);
     visualRoot.scaling.setAll(scale);
     visualRoot.position.set(-((min.x + max.x) / 2) * scale, -min.y * scale, -((min.z + max.z) / 2) * scale);
+    visualRoot.parent = car;
     const wheelNodes = [...container.transformNodes, ...container.meshes]
       .filter(node => /wheel|tire|tyre|rim|disk/i.test(node.name || '') && node !== visualRoot);
     loadedVehicleModels.set(definition.id, { root: visualRoot, container, wheelNodes });
