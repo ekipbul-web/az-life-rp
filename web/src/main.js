@@ -215,6 +215,48 @@ function animateEmote(entity, dt) {
 }
 const avatar = makeAvatar('Local player', new Vector3(0, 0, 8));
 const player = avatar.root;
+
+const npcRoster = [
+  { name: 'Rəşad', role: 'Polis əməkdaşı', x: -20, z: -30, tint: [0.12, 0.20, 0.32], span: 2.1 },
+  { name: 'Aysel', role: 'Xəstəxana qeydiyyatçısı', x: 20, z: -30, tint: [0.18, 0.38, 0.34], span: 1.8 },
+  { name: 'Murad', role: 'Market işçisi', x: -20, z: 10, tint: [0.52, 0.25, 0.10], span: 2.0 },
+  { name: 'Nigar', role: 'Kafe işçisi', x: 20, z: 10, tint: [0.42, 0.16, 0.22], span: 1.7 },
+  { name: 'Elvin', role: 'Mexanik', x: 44, z: 22, tint: [0.20, 0.28, 0.38], span: 2.0 },
+  { name: 'Kamran', role: 'Yanacaqdoldurma işçisi', x: -44, z: 22, tint: [0.34, 0.30, 0.12], span: 1.8 }
+];
+const cityNpcs = npcRoster.map((data, index) => {
+  const entity = makeAvatar('NPC ' + data.name, new Vector3(data.x, 0, data.z), true);
+  entity.torso.material = mat('NPC outfit ' + data.name, data.tint);
+  entity.originX = data.x; entity.originZ = data.z; entity.span = data.span;
+  entity.phase = index * 1.7; entity.direction = index % 2 ? -1 : 1;
+  entity.displayName = data.name; entity.role = data.role;
+  return entity;
+});
+let nearbyNpc = null;
+const interactButton = document.querySelector('#interact');
+function findNearbyNpc() {
+  const position = driving ? car.position : player.position;
+  let closest = null, closestDistance = 4.2;
+  for (const npc of cityNpcs) {
+    const distance = Vector3.Distance(position, npc.root.position);
+    if (distance < closestDistance) { closest = npc; closestDistance = distance; }
+  }
+  nearbyNpc = closest;
+  interactButton.classList.toggle('hidden', !nearbyNpc || driving);
+  if (nearbyNpc && !driving) interactButton.textContent = 'DANIŞ: ' + nearbyNpc.displayName.toLocaleUpperCase('az-AZ');
+}
+interactButton.onclick = () => {
+  if (!nearbyNpc || driving) return;
+  const lines = {
+    'Polis əməkdaşı': 'Salam! Şəhərdə qaydalara əməl et. Şübhəli hadisə görsən, polis bölməsinə yaxınlaş.',
+    'Xəstəxana qeydiyyatçısı': 'Xoş gəlmisən! Tibbi yardım üçün xəstəxananın girişinə yaxınlaş.',
+    'Market işçisi': 'Salam! Marketdə gündəlik ehtiyaclarını qarşılaya bilərsən. Uğurlu alış-verişlər!',
+    'Kafe işçisi': 'Buyur, xoş gəlmisən! Bir az dincəl, şəhər həyatının dadını çıxar.',
+    'Mexanik': 'Maşında problem var? Avtoservisə gəl, avtomobilinə baxaq.',
+    'Yanacaqdoldurma işçisi': 'Salam! Yanacaq doldurmaq üçün məntəqənin nişanlanmış sahəsinə yaxınlaş.'
+  };
+  document.querySelector('#taskNotice').textContent = nearbyNpc.displayName + ': ' + lines[nearbyNpc.role];
+};
 const camera = new ArcRotateCamera('Follow camera', Math.PI / 2, 1.12, 7.5, new Vector3(0, 1, 8), scene);
 camera.lowerRadiusLimit = 4.5; camera.upperRadiusLimit = 10; camera.lowerBetaLimit = 0.75; camera.upperBetaLimit = 1.42;
 camera.panningSensibility = 0; camera.wheelPrecision = 45; camera.attachControl(canvas, true);
@@ -508,7 +550,17 @@ function updateDayNight(dt) {
 engine.runRenderLoop(() => {
   const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
   updateDayNight(dt);
-  mapTick += dt; if (mapTick > 0.12) { mapTick = 0; drawMinimap(); }
+  mapTick += dt; if (mapTick > 0.12) { mapTick = 0; drawMinimap(); findNearbyNpc(); }
+  for (const npc of cityNpcs) {
+    npc.phase += dt * 0.75 * npc.direction;
+    if (Math.abs(npc.phase) > npc.span) npc.direction *= -1;
+    npc.root.position.x = npc.originX + npc.phase;
+    npc.root.position.z = npc.originZ + Math.sin(npc.phase * 1.3) * 0.12;
+    npc.root.rotation.y = npc.direction > 0 ? Math.PI / 2 : -Math.PI / 2;
+    const step = Math.sin(npc.phase * 4) * 0.24;
+    npc.leftArm.rotation.x = step; npc.rightArm.rotation.x = -step;
+    npc.leftLeg.rotation.x = -step * 0.8; npc.rightLeg.rotation.x = step * 0.8;
+  }
   for (const [name, ent] of remote) {
     const target = remoteTargets.get(name);
     if (target) Vector3.LerpToRef(ent.root.position, target, Math.min(1, dt * 9), ent.root.position);
