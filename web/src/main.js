@@ -194,8 +194,7 @@ function animateEmote(entity, dt) {
   if (!entity.emoteTime || entity.emoteTime <= 0) {
     entity.emoteTime = 0;
     entity.torso.rotation.x = 0; entity.rightArm.rotation.z = 0; entity.leftArm.rotation.z = 0;
-    entity.leftArm.rotation.x = 0; entity.rightArm.rotation.x = 0;
-    entity.leftLeg.rotation.x = 0; entity.rightLeg.rotation.x = 0; return false;
+    return false;
   }
   entity.emoteTime -= dt;
   const t = performance.now() / 260;
@@ -511,6 +510,13 @@ engine.runRenderLoop(() => {
   for (const [name, ent] of remote) {
     const target = remoteTargets.get(name);
     if (target) Vector3.LerpToRef(ent.root.position, target, Math.min(1, dt * 9), ent.root.position);
+    const previous = ent.lastAnimPosition || ent.root.position;
+    const distance = Vector3.Distance(ent.root.position, previous);
+    ent.walkTime = (ent.walkTime || 0) + (distance > 0.001 ? dt * 10 : 0);
+    const gait = distance > 0.001 ? Math.sin(ent.walkTime) * 0.34 : 0;
+    ent.leftArm.rotation.x = gait; ent.rightArm.rotation.x = -gait;
+    ent.leftLeg.rotation.x = -gait * 0.8; ent.rightLeg.rotation.x = gait * 0.8;
+    ent.lastAnimPosition = ent.root.position.clone();
     animateEmote(ent, dt);
   }
   if (!document.querySelector('#auth').classList.contains('hidden')) { scene.render(); return; }
