@@ -225,13 +225,24 @@ async function auth(path) {
     token = d.token; localStorage.setItem('azlife_token', token);
     document.querySelector('#auth').classList.add('hidden'); document.querySelector('#controls').classList.remove('hidden');
     document.querySelector('#right').classList.remove('hidden'); document.querySelector('#appearancePanel').classList.remove('hidden');
-    await loadProfile(); connectSocket();
+    await loadProfile(); loadFriends(); connectSocket();
   } catch (e) { msg.textContent = e.message; }
 }
 document.querySelector('#login').onclick = () => auth('login');
 document.querySelector('#register').onclick = () => auth('register');
 document.querySelector('#logout').onclick = () => { localStorage.removeItem('azlife_token'); token = ''; socket?.close(); location.reload(); };
-document.querySelector('#chatToggle').onclick = () => document.querySelector('#chat').classList.toggle('hidden');
+document.querySelector('#chatToggle').onclick = () => {
+  const chat = document.querySelector('#chat'); chat.classList.toggle('hidden');
+  if (!chat.classList.contains('hidden')) loadFriends();
+};
+document.querySelector('#addFriend').onclick = async () => {
+  const input = document.querySelector('#friendName'), username = input.value.trim();
+  if (!username) return;
+  try {
+    const result = await apiRequest('/api/friends/request', 'POST', { username });
+    document.querySelector('#taskNotice').textContent = result.message; input.value = ''; loadFriends();
+  } catch (error) { document.querySelector('#taskNotice').textContent = error.message; }
+};
 document.querySelector('#chatForm').onsubmit = e => {
   e.preventDefault(); const input = document.querySelector('#chatInput');
   if (input.value.trim() && socket?.readyState === 1) socket.send(JSON.stringify({ type: 'chat', text: input.value.trim() }));
@@ -282,6 +293,29 @@ async function apiRequest(path, method = 'GET', body = null) {
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'Əməliyyat uğursuz oldu.');
   return data;
+}
+async function loadFriends() {
+  const list = document.querySelector('#friendList');
+  if (!list || !token) return;
+  try {
+    const data = await apiRequest('/api/friends');
+    list.replaceChildren();
+    for (const username of data.friends) {
+      const row = document.createElement('div'); row.textContent = '● ' + username; list.append(row);
+    }
+    for (const username of data.incoming) {
+      const row = document.createElement('div'); row.textContent = 'Sorğu: ' + username + ' ';
+      const accept = document.createElement('button'); accept.type = 'button'; accept.textContent = 'QƏBUL ET';
+      accept.onclick = async () => {
+        try { await apiRequest('/api/friends/accept', 'POST', { username }); await loadFriends(); }
+        catch (error) { row.textContent = error.message; }
+      };
+      row.append(accept); list.append(row);
+    }
+    if (!data.friends.length && !data.incoming.length) {
+      const empty = document.createElement('div'); empty.textContent = 'Hələ dost yoxdur.'; list.append(empty);
+    }
+  } catch (error) { list.textContent = error.message; }
 }
 async function loadProfile() {
   try { const data = await apiRequest('/api/profile'); profile = data.profile; renderProfile(); }
@@ -406,5 +440,5 @@ if (savedToken) {
   token = savedToken; document.querySelector('#auth').classList.add('hidden');
   document.querySelector('#controls').classList.remove('hidden'); document.querySelector('#right').classList.remove('hidden');
   document.querySelector('#appearancePanel').classList.remove('hidden');
-  statusEl.textContent = 'SESSİYA BƏRPA EDİLİR...'; loadProfile(); connectSocket();
+  statusEl.textContent = 'SESSİYA BƏRPA EDİLİR...'; loadProfile(); loadFriends(); connectSocket();
 }
