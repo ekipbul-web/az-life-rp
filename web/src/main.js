@@ -453,15 +453,66 @@ document.querySelector('#wave').onclick = () => sendEmote('wave');
 const sprintButton = document.querySelector('#sprint');
 sprintButton.onpointerdown = e => { e.preventDefault(); sprinting = true; sprintButton.setPointerCapture(e.pointerId); };
 sprintButton.onpointerup = sprintButton.onpointercancel = () => { sprinting = false; };
-const stick = document.querySelector('#stick'), knob = document.querySelector('#knob'); let pointer = null;
-function stickMove(e) {
-  const r = stick.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2), len = Math.max(1, Math.hypot(dx, dy));
-  moveX = dx / len * Math.min(1, len / 42); moveY = dy / len * Math.min(1, len / 42);
-  knob.style.transform = 'translate(' + moveX * 42 + 'px,' + moveY * 42 + 'px)';
+const stick = document.querySelector('#stick');
+const knob = document.querySelector('#knob');
+let stickPointerId = null;
+
+function resetStick() {
+  moveX = 0;
+  moveY = 0;
+  stickPointerId = null;
+  knob.style.transform = 'translate(-50%, -50%) translate3d(0, 0, 0)';
 }
-stick.onpointerdown = e => { pointer = e.pointerId; stick.setPointerCapture(pointer); stickMove(e); };
-stick.onpointermove = e => { if (e.pointerId === pointer) stickMove(e); };
-stick.onpointerup = stick.onpointercancel = () => { pointer = null; moveX = moveY = 0; knob.style.transform = 'translate(0,0)'; };
+
+function updateStick(e) {
+  const rect = stick.getBoundingClientRect();
+  const knobSize = knob.getBoundingClientRect().width || 46;
+  const radius = Math.max(1, Math.min(rect.width, rect.height) / 2 - knobSize / 2 - 4);
+  const centerX = rect.left + rect.width / 2;
+  const centerY = rect.top + rect.height / 2;
+  const dx = e.clientX - centerX;
+  const dy = e.clientY - centerY;
+  const distance = Math.hypot(dx, dy);
+  const clampedDistance = Math.min(distance, radius);
+  const deadZone = 0.08;
+  const rawAmount = clampedDistance / radius;
+  const amount = rawAmount <= deadZone ? 0 : (rawAmount - deadZone) / (1 - deadZone);
+  const directionX = distance > 0 ? dx / distance : 0;
+  const directionY = distance > 0 ? dy / distance : 0;
+
+  moveX = directionX * amount;
+  moveY = directionY * amount;
+  knob.style.transform =
+    'translate(-50%, -50%) translate3d(' +
+    directionX * clampedDistance + 'px,' +
+    directionY * clampedDistance + 'px,0)';
+}
+
+stick.addEventListener('pointerdown', e => {
+  if (stickPointerId !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  e.preventDefault();
+  stickPointerId = e.pointerId;
+  try { stick.setPointerCapture(e.pointerId); } catch {}
+  updateStick(e);
+});
+stick.addEventListener('pointermove', e => {
+  if (e.pointerId !== stickPointerId) return;
+  e.preventDefault();
+  updateStick(e);
+});
+stick.addEventListener('pointerup', e => {
+  if (e.pointerId === stickPointerId) resetStick();
+});
+stick.addEventListener('pointercancel', e => {
+  if (e.pointerId === stickPointerId) resetStick();
+});
+stick.addEventListener('lostpointercapture', e => {
+  if (e.pointerId === stickPointerId) resetStick();
+});
+window.addEventListener('blur', resetStick);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) resetStick();
+});
 
 
 let profile = { cash: 1250, bank: 0, job: 'İşsiz', taskProgress: 0, home: null, vehicle: null, fuel: 100, hair: 'Qara', outfit: 'Şəhər geyimi' };
