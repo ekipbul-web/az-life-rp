@@ -38,3 +38,5 @@ CREATE TABLE IF NOT EXISTS player_friends (
   CHECK (requester_id <> addressee_id)
 );
 CREATE INDEX IF NOT EXISTS player_friends_addressee_idx ON player_friends(addressee_id, status);
+
+ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS fuel SMALLINT NOT NULL DEFAULT 100 CHECK (fuel BETWEEN 0 AND 100);
