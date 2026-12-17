@@ -270,6 +270,10 @@ wss.on('connection', (ws, req) => {
       if (!values.every(Number.isFinite) || values.some(v => Math.abs(v) > 10000)) return;
       [player.x, player.y, player.z] = values;
       broadcast({ type: 'player_position', player }, ws);
+    } else if (msg.type === 'emote') {
+      const emote = String(msg.emote || '');
+      if (!['dance','sit','wave'].includes(emote)) return;
+      broadcast({ type: 'player_emote', username: player.username, emote }, ws);
     } else if (msg.type === 'voice_signal') {
       // Signaling relay only: clients still need a WebRTC-capable voice implementation.
       const target = [...clients.entries()].find(([, value]) => value.username === msg.to);
