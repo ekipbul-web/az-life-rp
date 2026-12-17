@@ -30,7 +30,7 @@ Azərbaycan mövzulu, kiçik sosial şəhər məhəlləsində keçən mobil mult
 - Polis, həkim, taksi, market işçisi və mexanik peşələri.
 - Tapşırıq irəliləyişi yalnız uyğun iş yerinə yaxın olduqda artır; hər 3 tapşırıq üçün 250 ₼ mükafat.
 - Banka pul yatırma və bankdan pul çıxarma.
-- 3,500 ₼-ə Bakı Sedan almaq və 1,200 ₼-ə mərkəz mənzili kirayələmək.
+- 3,500 ₼-ə Bakı Sedan almaq, yanacağın sərfiyyatı və 300 ₼-ə yanacaqdoldurma məntəqəsində doldurmaq; 1,200 ₼-ə mərkəz mənzili kirayələmək.
 - Saç və geyim seçimlərinin profilə yazılması.
 
 ## Lokal web build
