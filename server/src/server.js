@@ -98,6 +98,103 @@ app.post('/api/auth/login', async (req, res) => {
   } catch (error) { console.error('login failed', error.message); res.status(500).json({ error: 'Giriş mümkün olmadı.' }); }
 });
 
+
+function requireAuth(req, res, next) {
+  const header = String(req.headers.authorization || '');
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  try {
+    req.player = jwt.verify(token, JWT_SECRET, { issuer: 'az-life-rp' });
+    next();
+  } catch { res.status(401).json({ error: 'Sessiya etibarsızdır. Yenidən daxil olun.' }); }
+}
+const JOBS = ['Polis', 'Həkim', 'Taksi', 'Market işçisi', 'Mexanik'];
+async function ensureProfile(playerId) {
+  await pool.query('INSERT INTO player_profiles(player_id) VALUES($1) ON CONFLICT(player_id) DO NOTHING', [playerId]);
+}
+function profilePayload(row) {
+  return { cash: row.cash, bank: row.bank, job: row.job, taskProgress: row.task_progress, home: row.home, vehicle: row.vehicle, hair: row.hair, outfit: row.outfit };
+}
+app.get('/api/profile', requireAuth, async (req, res) => {
+  try {
+    await ensureProfile(req.player.sub);
+    const result = await pool.query('SELECT cash,bank,job,task_progress,home,vehicle,hair,outfit FROM player_profiles WHERE player_id=$1', [req.player.sub]);
+    res.json({ profile: profilePayload(result.rows[0]) });
+  } catch (error) { console.error('profile failed', error.message); res.status(500).json({ error: 'Profil yüklənmədi.' }); }
+});
+app.patch('/api/profile/job', requireAuth, async (req, res) => {
+  const job = String(req.body?.job || '');
+  if (!JOBS.includes(job)) return res.status(400).json({ error: 'Bu peşə mövcud deyil.' });
+  try {
+    await ensureProfile(req.player.sub);
+    const r = await pool.query('UPDATE player_profiles SET job=$2,task_progress=0,updated_at=NOW() WHERE player_id=$1 RETURNING cash,bank,job,task_progress,home,vehicle,hair,outfit', [req.player.sub, job]);
+    res.json({ profile: profilePayload(r.rows[0]) });
+  } catch (error) { console.error('job update failed', error.message); res.status(500).json({ error: 'Peşə dəyişdirilmədi.' }); }
+});
+app.post('/api/profile/task', requireAuth, async (req, res) => {
+  try {
+    await ensureProfile(req.player.sub);
+    const current = await pool.query('SELECT job FROM player_profiles WHERE player_id=$1', [req.player.sub]);
+    if (!current.rows[0] || current.rows[0].job === 'İşsiz') return res.status(400).json({ error: 'Əvvəl peşə seçin.' });
+    const r = await pool.query(`UPDATE player_profiles SET
+      cash = cash + CASE WHEN task_progress = 2 THEN 250 ELSE 0 END,
+      task_progress = CASE WHEN task_progress = 2 THEN 0 ELSE task_progress + 1 END,
+      updated_at=NOW()
+      WHERE player_id=$1 RETURNING cash,bank,job,task_progress,home,vehicle,hair,outfit`, [req.player.sub]);
+    res.json({ profile: profilePayload(r.rows[0]), rewarded: r.rows[0].task_progress === 0 });
+  } catch (error) { console.error('task failed', error.message); res.status(500).json({ error: 'Tapşırıq qeydə alınmadı.' }); }
+});
+app.post('/api/profile/vehicle/buy', requireAuth, async (req, res) => {
+  try {
+    await ensureProfile(req.player.sub);
+    const r = await pool.query(`UPDATE player_profiles SET cash=cash-3500,vehicle='Bakı Sedan',updated_at=NOW()
+      WHERE player_id=$1 AND cash>=3500 AND vehicle IS NULL
+      RETURNING cash,bank,job,task_progress,home,vehicle,hair,outfit`, [req.player.sub]);
+    if (!r.rowCount) {
+      const check = await pool.query('SELECT cash,vehicle FROM player_profiles WHERE player_id=$1', [req.player.sub]);
+      return res.status(409).json({ error: check.rows[0].vehicle ? 'Artıq qarajında avtomobil var.' : 'Avtomobil üçün 3,500 ₼ lazımdır.' });
+    }
+    res.json({ profile: profilePayload(r.rows[0]) });
+  } catch (error) { console.error('vehicle purchase failed', error.message); res.status(500).json({ error: 'Avtomobil alınmadı.' }); }
+});
+app.post('/api/profile/home/rent', requireAuth, async (req, res) => {
+  try {
+    await ensureProfile(req.player.sub);
+    const r = await pool.query(`UPDATE player_profiles SET cash=cash-1200,home='Mərkəz mənzili',updated_at=NOW()
+      WHERE player_id=$1 AND cash>=1200 AND home IS NULL
+      RETURNING cash,bank,job,task_progress,home,vehicle,hair,outfit`, [req.player.sub]);
+    if (!r.rowCount) {
+      const check = await pool.query('SELECT cash,home FROM player_profiles WHERE player_id=$1', [req.player.sub]);
+      return res.status(409).json({ error: check.rows[0].home ? 'Artıq kirayə evin var.' : 'Kirayə üçün 1,200 ₼ lazımdır.' });
+    }
+    res.json({ profile: profilePayload(r.rows[0]) });
+  } catch (error) { console.error('home rent failed', error.message); res.status(500).json({ error: 'Ev kirayələnmədi.' }); }
+});
+app.post('/api/profile/bank', requireAuth, async (req, res) => {
+  const amount = Number(req.body?.amount);
+  const action = String(req.body?.action || '');
+  if (!Number.isSafeInteger(amount) || amount < 1 || amount > 50000 || !['deposit','withdraw'].includes(action))
+    return res.status(400).json({ error: 'Məbləğ 1-50,000 ₼ arası olmalıdır.' });
+  try {
+    await ensureProfile(req.player.sub);
+    const sql = action === 'deposit'
+      ? 'UPDATE player_profiles SET cash=cash-$2,bank=bank+$2,updated_at=NOW() WHERE player_id=$1 AND cash >= $2 RETURNING cash,bank,job,task_progress,home,vehicle,hair,outfit'
+      : 'UPDATE player_profiles SET cash=cash+$2,bank=bank-$2,updated_at=NOW() WHERE player_id=$1 AND bank >= $2 RETURNING cash,bank,job,task_progress,home,vehicle,hair,outfit';
+    const r = await pool.query(sql, [req.player.sub, amount]);
+    if (!r.rowCount) return res.status(409).json({ error: action === 'deposit' ? 'Nağd pulun kifayət etmir.' : 'Bank balansın kifayət etmir.' });
+    res.json({ profile: profilePayload(r.rows[0]) });
+  } catch (error) { console.error('bank operation failed', error.message); res.status(500).json({ error: 'Bank əməliyyatı alınmadı.' }); }
+});
+app.patch('/api/profile/appearance', requireAuth, async (req, res) => {
+  const hair = ['Qara','Qəhvəyi','Sarışın'].includes(req.body?.hair) ? req.body.hair : null;
+  const outfit = ['Şəhər geyimi','Klassik','Sport'].includes(req.body?.outfit) ? req.body.outfit : null;
+  if (!hair && !outfit) return res.status(400).json({ error: 'Görünüş seçimi düzgün deyil.' });
+  try {
+    await ensureProfile(req.player.sub);
+    const r = await pool.query('UPDATE player_profiles SET hair=COALESCE($2,hair),outfit=COALESCE($3,outfit),updated_at=NOW() WHERE player_id=$1 RETURNING cash,bank,job,task_progress,home,vehicle,hair,outfit', [req.player.sub,hair,outfit]);
+    res.json({ profile: profilePayload(r.rows[0]) });
+  } catch (error) { console.error('appearance update failed', error.message); res.status(500).json({ error: 'Görünüş yadda saxlanmadı.' }); }
+});
+
 const server = createServer(app);
 const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
 const clients = new Map();
