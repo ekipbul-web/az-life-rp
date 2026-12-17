@@ -195,6 +195,44 @@ app.patch('/api/profile/appearance', requireAuth, async (req, res) => {
   } catch (error) { console.error('appearance update failed', error.message); res.status(500).json({ error: 'Görünüş yadda saxlanmadı.' }); }
 });
 
+
+app.get('/api/friends', requireAuth, async (req, res) => {
+  try {
+    const [friends, incoming] = await Promise.all([
+      pool.query(`SELECT p.username FROM player_friends f JOIN players p ON p.id =
+        CASE WHEN f.requester_id=$1 THEN f.addressee_id ELSE f.requester_id END
+        WHERE (f.requester_id=$1 OR f.addressee_id=$1) AND f.status='accepted' ORDER BY p.username`, [req.player.sub]),
+      pool.query(`SELECT p.username FROM player_friends f JOIN players p ON p.id=f.requester_id
+        WHERE f.addressee_id=$1 AND f.status='pending' ORDER BY f.created_at DESC`, [req.player.sub])
+    ]);
+    res.json({ friends: friends.rows.map(r => r.username), incoming: incoming.rows.map(r => r.username) });
+  } catch (error) { console.error('friends list failed', error.message); res.status(500).json({ error: 'Dost siyahısı yüklənmədi.' }); }
+});
+app.post('/api/friends/request', requireAuth, async (req, res) => {
+  const username = String(req.body?.username || '').trim();
+  if (!/^[A-Za-z0-9_]{3,24}$/.test(username) || username.toLowerCase() === String(req.player.username).toLowerCase())
+    return res.status(400).json({ error: 'Düzgün dost istifadəçi adı yazın.' });
+  try {
+    const target = await pool.query('SELECT id FROM players WHERE lower(username)=lower($1)', [username]);
+    if (!target.rowCount) return res.status(404).json({ error: 'Bu oyunçu tapılmadı.' });
+    const targetId = String(target.rows[0].id);
+    const exists = await pool.query('SELECT status FROM player_friends WHERE (requester_id=$1 AND addressee_id=$2) OR (requester_id=$2 AND addressee_id=$1)', [req.player.sub,targetId]);
+    if (exists.rowCount) return res.status(409).json({ error: exists.rows[0].status === 'accepted' ? 'Bu oyunçu artıq dostundur.' : 'Dostluq sorğusu artıq mövcuddur.' });
+    await pool.query('INSERT INTO player_friends(requester_id,addressee_id) VALUES($1,$2)', [req.player.sub,targetId]);
+    res.status(201).json({ ok: true, message: 'Dostluq sorğusu göndərildi.' });
+  } catch (error) { console.error('friend request failed', error.message); res.status(500).json({ error: 'Dostluq sorğusu göndərilmədi.' }); }
+});
+app.post('/api/friends/accept', requireAuth, async (req, res) => {
+  const username = String(req.body?.username || '').trim();
+  try {
+    const r = await pool.query(`UPDATE player_friends f SET status='accepted'
+      FROM players p WHERE f.requester_id=p.id AND f.addressee_id=$1 AND lower(p.username)=lower($2)
+      AND f.status='pending' RETURNING f.requester_id`, [req.player.sub,username]);
+    if (!r.rowCount) return res.status(404).json({ error: 'Gözləyən dostluq sorğusu tapılmadı.' });
+    res.json({ ok: true, message: 'Artıq dostsunuz.' });
+  } catch (error) { console.error('friend accept failed', error.message); res.status(500).json({ error: 'Sorğu qəbul edilmədi.' }); }
+});
+
 const server = createServer(app);
 const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
 const clients = new Map();
