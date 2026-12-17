@@ -223,7 +223,8 @@ async function auth(path) {
     const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Sorğu uğursuz oldu');
     token = d.token; localStorage.setItem('azlife_token', token);
     document.querySelector('#auth').classList.add('hidden'); document.querySelector('#controls').classList.remove('hidden');
-    document.querySelector('#right').classList.remove('hidden'); connectSocket();
+    document.querySelector('#right').classList.remove('hidden'); document.querySelector('#appearancePanel').classList.remove('hidden');
+    await loadProfile(); connectSocket();
   } catch (e) { msg.textContent = e.message; }
 }
 document.querySelector('#login').onclick = () => auth('login');
@@ -249,23 +250,65 @@ stick.onpointerdown = e => { pointer = e.pointerId; stick.setPointerCapture(poin
 stick.onpointermove = e => { if (e.pointerId === pointer) stickMove(e); };
 stick.onpointerup = stick.onpointercancel = () => { pointer = null; moveX = moveY = 0; knob.style.transform = 'translate(0,0)'; };
 
-let cash = Number(localStorage.getItem('azlife_cash') || 1250);
-let activeJob = localStorage.getItem('azlife_job') || 'İşsiz', taskProgress = 0;
-const cashEl = document.querySelector('#cashValue'), jobEl = document.querySelector('#jobValue'), taskEl = document.querySelector('#taskValue');
-function refreshCareer() { cashEl.textContent = cash.toLocaleString('az-AZ') + ' ₼'; jobEl.textContent = activeJob; taskEl.textContent = taskProgress + '/3'; }
-document.querySelectorAll('[data-job]').forEach(btn => btn.onclick = () => {
-  activeJob = btn.dataset.job; localStorage.setItem('azlife_job', activeJob); taskProgress = 0; refreshCareer();
+
+let profile = { cash: 1250, bank: 0, job: 'İşsiz', taskProgress: 0, home: null, vehicle: null, hair: 'Qara', outfit: 'Şəhər geyimi' };
+const cashEl = document.querySelector('#cashValue'), bankEl = document.querySelector('#bankValue');
+const jobEl = document.querySelector('#jobValue'), taskEl = document.querySelector('#taskValue');
+function renderProfile() {
+  cashEl.textContent = Number(profile.cash).toLocaleString('az-AZ') + ' ₼';
+  bankEl.textContent = Number(profile.bank).toLocaleString('az-AZ') + ' ₼';
+  jobEl.textContent = profile.job; taskEl.textContent = profile.taskProgress + '/3';
+  document.querySelector('#homeValue').textContent = profile.home || 'Yoxdur';
+  document.querySelector('#vehicleValue').textContent = profile.vehicle || 'Boş';
+  document.querySelector('#hairSelect').value = profile.hair;
+  document.querySelector('#outfitSelect').value = profile.outfit;
+  document.querySelector('#buyVehicle').disabled = !!profile.vehicle;
+  document.querySelector('#rentHome').disabled = !!profile.home;
+}
+async function apiRequest(path, method = 'GET', body = null) {
+  const response = await fetch('https://az-life-rp-api.onrender.com' + path, {
+    method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Əməliyyat uğursuz oldu.');
+  return data;
+}
+async function loadProfile() {
+  try { const data = await apiRequest('/api/profile'); profile = data.profile; renderProfile(); }
+  catch (error) { document.querySelector('#taskNotice').textContent = error.message; }
+}
+async function profileAction(path, method = 'POST', body = null, success = '') {
+  const notice = document.querySelector('#taskNotice');
+  try {
+    const data = await apiRequest(path, method, body);
+    profile = data.profile; renderProfile();
+    notice.textContent = success || 'Məlumat yadda saxlanıldı.';
+  } catch (error) { notice.textContent = error.message; }
+}
+document.querySelectorAll('[data-job]').forEach(btn => btn.onclick = async () => {
+  await profileAction('/api/profile/job', 'PATCH', { job: btn.dataset.job }, 'Peşən seçildi: ' + btn.dataset.job);
   document.querySelector('#jobsPanel').classList.add('hidden');
 });
 document.querySelector('#jobsToggle').onclick = () => document.querySelector('#jobsPanel').classList.toggle('hidden');
-document.querySelector('#taskComplete').onclick = () => {
-  if (activeJob === 'İşsiz') { document.querySelector('#taskNotice').textContent = 'Əvvəl peşə seç.'; return; }
-  taskProgress++;
-  if (taskProgress >= 3) { cash += 250; localStorage.setItem('azlife_cash', String(cash)); taskProgress = 0; document.querySelector('#taskNotice').textContent = 'Tapşırıq tamamlandı: +250 ₼'; }
-  else document.querySelector('#taskNotice').textContent = 'Tapşırıq irəliləyişi';
-  refreshCareer();
+document.querySelector('#taskComplete').onclick = async () => {
+  if (profile.job === 'İşsiz') { document.querySelector('#taskNotice').textContent = 'Əvvəl peşə seç.'; return; }
+  await profileAction('/api/profile/task', 'POST', null, 'Tapşırıq qeydə alındı. 3 tapşırıqdan sonra +250 ₼!');
 };
-refreshCareer();
+document.querySelector('#buyVehicle').onclick = () => profileAction('/api/profile/vehicle/buy', 'POST', null, 'Bakı Sedan qarajına əlavə edildi!');
+document.querySelector('#rentHome').onclick = () => profileAction('/api/profile/home/rent', 'POST', null, 'Mərkəz mənzili kirayələndi!');
+document.querySelector('#bankToggle').onclick = () => document.querySelector('#bankPanel').classList.toggle('hidden');
+async function bankAction(action) {
+  const raw = window.prompt(action === 'deposit' ? 'Banka yatırılacaq məbləğ (₼):' : 'Çıxarılacaq məbləğ (₼):');
+  if (raw === null) return;
+  const amount = Number(raw);
+  await profileAction('/api/profile/bank', 'POST', { action, amount }, 'Bank əməliyyatı tamamlandı.');
+}
+document.querySelector('#depositMoney').onclick = () => bankAction('deposit');
+document.querySelector('#withdrawMoney').onclick = () => bankAction('withdraw');
+document.querySelector('#hairSelect').onchange = e => profileAction('/api/profile/appearance', 'PATCH', { hair: e.target.value });
+document.querySelector('#outfitSelect').onchange = e => profileAction('/api/profile/appearance', 'PATCH', { outfit: e.target.value });
+renderProfile();
 
 engine.runRenderLoop(() => {
   const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
@@ -324,5 +367,6 @@ const savedToken = localStorage.getItem('azlife_token');
 if (savedToken) {
   token = savedToken; document.querySelector('#auth').classList.add('hidden');
   document.querySelector('#controls').classList.remove('hidden'); document.querySelector('#right').classList.remove('hidden');
-  statusEl.textContent = 'SESSİYA BƏRPA EDİLİR...'; connectSocket();
+  document.querySelector('#appearancePanel').classList.remove('hidden');
+  statusEl.textContent = 'SESSİYA BƏRPA EDİLİR...'; loadProfile(); connectSocket();
 }
