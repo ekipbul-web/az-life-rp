@@ -142,14 +142,14 @@ function makeAvatar(name, position, isRemote = false) {
   const shirt = isRemote ? mat(name + ' shirt', [0.68, 0.39, 0.12]) : materials.shirt;
   const torso = box(name + ' torso', 0, 1.18, 0, 0.72, 0.86, 0.42, shirt, root);
   sphere(name + ' head', 0, 1.88, 0, 0.43, 0.48, 0.40, materials.skin, root);
-  sphere(name + ' hair', 0, 2.09, 0.02, 0.44, 0.23, 0.41, materials.roof, root);
+  const hair = sphere(name + ' hair', 0, 2.09, 0.02, 0.44, 0.23, 0.41, materials.roof, root);
   const leftArm = box(name + ' left arm', -0.49, 1.18, 0, 0.22, 0.70, 0.23, shirt, root);
   const rightArm = box(name + ' right arm', 0.49, 1.18, 0, 0.22, 0.70, 0.23, shirt, root);
   const leftLeg = box(name + ' left leg', -0.20, 0.43, 0, 0.25, 0.78, 0.28, materials.pants, root);
   const rightLeg = box(name + ' right leg', 0.20, 0.43, 0, 0.25, 0.78, 0.28, materials.pants, root);
   box(name + ' left shoe', -0.20, 0.10, -0.08, 0.30, 0.17, 0.43, materials.shoes, root);
   box(name + ' right shoe', 0.20, 0.10, -0.08, 0.30, 0.17, 0.43, materials.shoes, root);
-  return { root, leftArm, rightArm, leftLeg, rightLeg };
+  return { root, torso, hair, leftArm, rightArm, leftLeg, rightLeg };
 }
 const avatar = makeAvatar('Local player', new Vector3(0, 0, 8));
 const player = avatar.root;
@@ -179,6 +179,7 @@ brakeButton.onpointerdown = e => { e.preventDefault(); braking = true; brakeButt
 brakeButton.onpointerup = brakeButton.onpointercancel = () => { braking = false; };
 driveButton.onclick = () => {
   if (!driving) {
+    if (!profile.vehicle) { speedEl.textContent = 'Əvvəl sedan al'; return; }
     if (Vector3.Distance(player.position, car.position) > 7) { speedEl.textContent = 'Maşına yaxınlaş'; return; }
     driving = true; carSpeed = 0; carYaw = car.rotation.y; player.setEnabled(false);
     brakeButton.classList.remove('hidden'); driveButton.textContent = 'MAŞINDAN DÜŞ';
@@ -254,6 +255,13 @@ stick.onpointerup = stick.onpointercancel = () => { pointer = null; moveX = move
 let profile = { cash: 1250, bank: 0, job: 'İşsiz', taskProgress: 0, home: null, vehicle: null, hair: 'Qara', outfit: 'Şəhər geyimi' };
 const cashEl = document.querySelector('#cashValue'), bankEl = document.querySelector('#bankValue');
 const jobEl = document.querySelector('#jobValue'), taskEl = document.querySelector('#taskValue');
+function applyAppearance() {
+  if (!avatar?.hair || !avatar?.torso) return;
+  const hairColors = { 'Qara': [0.035,0.03,0.028], 'Qəhvəyi': [0.22,0.11,0.055], 'Sarışın': [0.72,0.58,0.28] };
+  const outfitColors = { 'Şəhər geyimi': [0.055,0.20,0.31], 'Klassik': [0.24,0.25,0.29], 'Sport': [0.10,0.38,0.27] };
+  avatar.hair.material = mat('Player hair ' + profile.hair, hairColors[profile.hair] || hairColors.Qara);
+  avatar.torso.material = mat('Player outfit ' + profile.outfit, outfitColors[profile.outfit] || outfitColors['Şəhər geyimi']);
+}
 function renderProfile() {
   cashEl.textContent = Number(profile.cash).toLocaleString('az-AZ') + ' ₼';
   bankEl.textContent = Number(profile.bank).toLocaleString('az-AZ') + ' ₼';
@@ -262,6 +270,7 @@ function renderProfile() {
   document.querySelector('#vehicleValue').textContent = profile.vehicle || 'Boş';
   document.querySelector('#hairSelect').value = profile.hair;
   document.querySelector('#outfitSelect').value = profile.outfit;
+  applyAppearance();
   document.querySelector('#buyVehicle').disabled = !!profile.vehicle;
   document.querySelector('#rentHome').disabled = !!profile.home;
 }
@@ -310,8 +319,37 @@ document.querySelector('#hairSelect').onchange = e => profileAction('/api/profil
 document.querySelector('#outfitSelect').onchange = e => profileAction('/api/profile/appearance', 'PATCH', { outfit: e.target.value });
 renderProfile();
 
+let dayClock = 0, mapTick = 0;
+const mapCanvas = document.querySelector('#minimap'), mapCtx = mapCanvas.getContext('2d');
+function drawMinimap() {
+  if (!mapCtx) return;
+  const w = mapCanvas.width, h = mapCanvas.height;
+  mapCtx.clearRect(0, 0, w, h);
+  mapCtx.fillStyle = '#142a32'; mapCtx.fillRect(0, 0, w, h);
+  mapCtx.strokeStyle = '#91a9a0'; mapCtx.lineWidth = 9;
+  mapCtx.beginPath(); mapCtx.moveTo(w/2, 0); mapCtx.lineTo(w/2, h); mapCtx.moveTo(0,h/2); mapCtx.lineTo(w,h/2); mapCtx.stroke();
+  mapCtx.strokeStyle = '#d5c9a6'; mapCtx.lineWidth = 1.5;
+  for (const [x,y] of [[28,28],[100,28],[28,100],[100,100]]) { mapCtx.strokeRect(x-9,y-8,18,16); }
+  const p = driving ? car.position : player.position;
+  const px = Math.max(5,Math.min(w-5,w/2+p.x*0.55)), py = Math.max(5,Math.min(h-5,h/2+p.z*0.55));
+  mapCtx.fillStyle = '#70e0c0'; mapCtx.beginPath(); mapCtx.arc(px,py,4.5,0,Math.PI*2); mapCtx.fill();
+  mapCtx.strokeStyle = '#eafff9'; mapCtx.lineWidth = 1.5; mapCtx.stroke();
+}
+function updateDayNight(dt) {
+  dayClock = (dayClock + dt / 150) % 1;
+  const sunHeight = Math.sin(dayClock * Math.PI * 2 - Math.PI / 2);
+  const daylight = Math.max(0.12, (sunHeight + 0.18) / 1.18);
+  sun.intensity = 0.22 + daylight * 1.2;
+  hemi.intensity = 0.28 + daylight * 0.58;
+  const night = 1 - daylight;
+  scene.clearColor = new Color4(0.055 + daylight*0.42, 0.085 + daylight*0.56, 0.14 + daylight*0.55, 1);
+  scene.fogColor = new Color3(0.07 + daylight*0.41, 0.11 + daylight*0.51, 0.17 + daylight*0.49);
+  sun.direction = new Vector3(-0.5, -Math.max(0.12, sunHeight), 0.35);
+}
 engine.runRenderLoop(() => {
   const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
+  updateDayNight(dt);
+  mapTick += dt; if (mapTick > 0.12) { mapTick = 0; drawMinimap(); }
   for (const [name, ent] of remote) {
     const target = remoteTargets.get(name);
     if (target) Vector3.LerpToRef(ent.root.position, target, Math.min(1, dt * 9), ent.root.position);
