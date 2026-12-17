@@ -156,9 +156,10 @@ function playEmote(entity, kind) {
 }
 function animateEmote(entity, dt) {
   if (!entity.emoteTime || entity.emoteTime <= 0) {
-    entity.emoteTime = 0; entity.root.position.y = 0;
-    entity.torso.rotation.x = 0; entity.rightArm.rotation.z = 0;
-    entity.leftArm.rotation.z = 0; return false;
+    entity.emoteTime = 0;
+    entity.torso.rotation.x = 0; entity.rightArm.rotation.z = 0; entity.leftArm.rotation.z = 0;
+    entity.leftArm.rotation.x = 0; entity.rightArm.rotation.x = 0;
+    entity.leftLeg.rotation.x = 0; entity.rightLeg.rotation.x = 0; return false;
   }
   entity.emoteTime -= dt;
   const t = performance.now() / 260;
