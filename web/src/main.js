@@ -1,3 +1,4 @@
+import '@babylonjs/loaders/glTF';
 import {
   Engine, Scene, Vector3, Color3, Color4, HemisphericLight, DirectionalLight,
   MeshBuilder, StandardMaterial, TransformNode, ArcRotateCamera, SceneLoader, ShadowGenerator, PointLight
@@ -358,6 +359,82 @@ for (const x of [-1, 1]) for (const z of [-1.35, 1.35]) {
   wheels.push({ pivot, roll: wheel, front: z < 0 });
 }
 car.getChildMeshes().forEach(mesh => shadowGenerator.addShadowCaster(mesh));
+
+// BMW GLB qarajı: əsas fizika mövcud avtomobil kökündə qalır, vizual model dəyişir.
+const proceduralCarMeshes = car.getChildMeshes().slice();
+const vehicleCatalog = [
+  { id: 'bmw1', name: 'BMW Sport Sedan', file: 'bmw_1.glb' },
+  { id: 'bmw3', name: 'BMW Coupe', file: 'bmw_3.glb' }
+];
+const loadedVehicleModels = new Map();
+let selectedVehicleId = 'bmw1';
+let selectedVehicleName = 'BMW Sport Sedan';
+let activeVehicleWheels = [];
+
+async function loadVehicleModel(definition) {
+  try {
+    const container = await SceneLoader.LoadAssetContainerAsync('/assets/', definition.file, scene);
+    container.addAllToScene();
+    const visualRoot = new TransformNode(definition.id + ' visual root', scene);
+    visualRoot.parent = car;
+    for (const node of container.rootNodes) node.parent = visualRoot;
+    visualRoot.computeWorldMatrix(true);
+    const modelMeshes = container.meshes.filter(mesh => mesh.getTotalVertices && mesh.getTotalVertices() > 0);
+    if (!modelMeshes.length) throw new Error('Modeldə görünən mesh tapılmadı');
+    let min = new Vector3(Infinity, Infinity, Infinity);
+    let max = new Vector3(-Infinity, -Infinity, -Infinity);
+    for (const mesh of modelMeshes) {
+      mesh.computeWorldMatrix(true);
+      const bounds = mesh.getBoundingInfo().boundingBox;
+      min = Vector3.Minimize(min, bounds.minimumWorld);
+      max = Vector3.Maximize(max, bounds.maximumWorld);
+      mesh.receiveShadows = true;
+      shadowGenerator.addShadowCaster(mesh);
+    }
+    const size = max.subtract(min);
+    const scale = 4.35 / Math.max(size.x, size.z, 0.001);
+    visualRoot.scaling.setAll(scale);
+    visualRoot.position.set(-((min.x + max.x) / 2) * scale, -min.y * scale, -((min.z + max.z) / 2) * scale);
+    const wheelNodes = [...container.transformNodes, ...container.meshes]
+      .filter(node => /wheel|tire|tyre|rim|disk/i.test(node.name || '') && node !== visualRoot);
+    loadedVehicleModels.set(definition.id, { root: visualRoot, container, wheelNodes });
+    visualRoot.setEnabled(false);
+    const button = document.querySelector('#select-' + definition.id);
+    if (button) { button.disabled = false; button.textContent = definition.name; }
+    return true;
+  } catch (error) {
+    console.warn('Vehicle model could not be loaded:', definition.file, error);
+    const button = document.querySelector('#select-' + definition.id);
+    if (button) { button.disabled = true; button.textContent = definition.name + ' · yüklənmədi'; }
+    return false;
+  }
+}
+function selectVehicleModel(id) {
+  const chosen = vehicleCatalog.find(item => item.id === id);
+  if (!chosen) return;
+  if (id !== 'default' && !loadedVehicleModels.has(id)) {
+    const notice = document.querySelector('#vehicleNotice');
+    if (notice) notice.textContent = 'Model hələ yüklənir. Bir az gözlə.';
+    return;
+  }
+  for (const model of loadedVehicleModels.values()) model.root.setEnabled(false);
+  const selected = loadedVehicleModels.get(id);
+  proceduralCarMeshes.forEach(mesh => mesh.setEnabled(id === 'default'));
+  if (selected) selected.root.setEnabled(true);
+  selectedVehicleId = id;
+  selectedVehicleName = id === 'default' ? 'Bakı Sedan' : chosen.name;
+  activeVehicleWheels = selected ? selected.wheelNodes : [];
+  const label = document.querySelector('#selectedVehicleLabel');
+  const notice = document.querySelector('#vehicleNotice');
+  if (label) label.textContent = selectedVehicleName;
+  if (notice) notice.textContent = selectedVehicleName + ' seçildi. İdarə etməyə hazırsan.';
+  document.querySelectorAll('[data-vehicle]').forEach(button => button.classList.toggle('active', button.dataset.vehicle === id));
+}
+document.querySelector('#select-default')?.addEventListener('click', () => selectVehicleModel('default'));
+document.querySelector('#select-bmw1')?.addEventListener('click', () => selectVehicleModel('bmw1'));
+document.querySelector('#select-bmw3')?.addEventListener('click', () => selectVehicleModel('bmw3'));
+Promise.all(vehicleCatalog.map(loadVehicleModel)).then(() => selectVehicleModel(selectedVehicleId));
+
 let driving = false, carSpeed = 0, carYaw = 0, braking = false, fuelTimer = 0;
 let moveX = 0, moveY = 0, jumpV = 0, grounded = true, sprinting = false;
 let token = '', socket = null, sendTimer = 0, walkTime = 0, yaw = 0;
@@ -691,13 +768,17 @@ engine.runRenderLoop(() => {
     carYaw += steering * dt * 1.5 * (Math.abs(carSpeed) / 13);
     car.rotation.y = carYaw;
     wheels.forEach(w => { if (w.front) w.pivot.rotation.y = steering * 0.42; });
+    for (const wheelNode of activeVehicleWheels) {
+      wheelNode.rotation.x += carSpeed * dt * 0.55;
+      if (/front/i.test(wheelNode.name || '')) wheelNode.rotation.y = steering * 0.28;
+    }
     carBody.position.y = 0.78 + Math.sin(performance.now() / 95) * Math.min(0.018, Math.abs(carSpeed) * 0.0008);
     const nx = car.position.x - Math.sin(carYaw) * carSpeed * dt, nz = car.position.z - Math.cos(carYaw) * carSpeed * dt;
     const blocked = colliders.some(b => nx + 1.3 > b.minX && nx - 1.3 < b.maxX && nz + 2.3 > b.minZ && nz - 2.3 < b.maxZ);
     if (Math.abs(nx) < 82 && Math.abs(nz) < 82 && !blocked) { car.position.x = nx; car.position.z = nz; } else carSpeed = 0;
     player.position.copyFrom(car.position); camera.target.copyFrom(player.position);
     wheels.forEach(w => w.roll.rotate(Vector3.Right(), carSpeed * dt * 2));
-    speedEl.textContent = Math.round(Math.abs(carSpeed) * 3.6) + ' km/s · ' + profile.fuel + '%';
+    speedEl.textContent = selectedVehicleName + ' · ' + Math.round(Math.abs(carSpeed) * 3.6) + ' km/s · ' + profile.fuel + '%';
   } else {
     const a = camera.alpha;
     const forward = new Vector3(-Math.cos(a), 0, -Math.sin(a));
