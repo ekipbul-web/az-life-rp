@@ -17,7 +17,8 @@ Azərbaycan mövzulu, kiçik sosial şəhər məhəlləsində keçən mobil mult
 - Minimap və mobil ölçülərə uyğun şüşə HUD.
 - Personaj üçün saç rəngi və geyim seçimi.
 - Rəqs, oturma və salamlaşma emote-ları; digər oyunçulara WebSocket ilə ötürülür.
-- Sedan prototipi, sürmə, əyləc və sürət göstəricisi.
+- Sedan prototipi, ön təkər sükanı, dönmə zamanı təkər hərəkəti, əyləc stop işıqları və sürət göstəricisi.
+- Polis, xəstəxana, market, kafe, avtoservis və yanacaqdoldurma məntəqəsində hərəkət edən NPC-lər; yaxınlaşaraq mobil düymə ilə dialoq açmaq və NPC-ləri minimapda görmək.
 
 ### Sosial və multiplayer
 - Hesab qeydiyyatı/girişi, JWT sessiyası və real vaxt oyunçu mövqeləri.
