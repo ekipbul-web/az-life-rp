@@ -222,7 +222,9 @@ function playEmote(entity, kind) {
 function animateEmote(entity, dt) {
   if (!entity.emoteTime || entity.emoteTime <= 0) {
     entity.emoteTime = 0;
-    entity.torso.rotation.x = 0; entity.rightArm.rotation.z = 0; entity.leftArm.rotation.z = 0;
+    entity.torso.rotation.set(0, 0, 0);
+    entity.leftArm.rotation.set(0, 0, 0); entity.rightArm.rotation.set(0, 0, 0);
+    entity.leftLeg.rotation.set(0, 0, 0); entity.rightLeg.rotation.set(0, 0, 0);
     return false;
   }
   entity.emoteTime -= dt;
