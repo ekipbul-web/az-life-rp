@@ -1,6 +1,6 @@
 import {
   Engine, Scene, Vector3, Color3, Color4, HemisphericLight, DirectionalLight,
-  MeshBuilder, StandardMaterial, TransformNode, ArcRotateCamera, SceneLoader, ShadowGenerator
+  MeshBuilder, StandardMaterial, TransformNode, ArcRotateCamera, SceneLoader, ShadowGenerator, PointLight
 } from '@babylonjs/core';
 
 const canvas = document.querySelector('#game');
@@ -93,11 +93,17 @@ building('AVTOSERVİS', 44, 32, 18, 14, 7, materials.market);
 building('YANACAQ MƏNTƏQƏSİ', -44, 32, 18, 14, 6, materials.market);
 building('YAŞAYIŞ EVİ', -44, 0, 15, 24, 10, materials.house);
 building('YAŞAYIŞ EVİ', 44, 0, 15, 24, 10, materials.house);
+const streetLights = [];
+const lampGlow = mat('Warm street lamp glow', [1, 0.72, 0.38], 0.35);
+lampGlow.emissiveColor = new Color3(0.95, 0.52, 0.18);
 for (let i = -2; i <= 2; i++) {
   box('Bench seat', i * 7, 0.42, 13, 4, 0.22, 1.05, materials.trunk);
   box('Bench back', i * 7, 0.95, 13.45, 4, 0.85, 0.18, materials.trunk);
   cylinder('Lamp post', i * 17, 3, -14, 0.16, 6, materials.roof);
-  sphere('Lamp', i * 17, 6.1, -14, 0.34, 0.24, 0.34, materials.white);
+  sphere('Lamp', i * 17, 6.1, -14, 0.34, 0.24, 0.34, lampGlow);
+  const streetLight = new PointLight('Street light ' + i, new Vector3(i * 17, 5.8, -14), scene);
+  streetLight.diffuse = new Color3(1, 0.72, 0.43); streetLight.range = 21; streetLight.intensity = 0;
+  streetLights.push(streetLight);
 }
 for (let i = 0; i < 10; i++) {
   const x = (i % 5) * 13 - 26, z = Math.floor(i / 5) * 23 - 11;
@@ -490,6 +496,8 @@ function updateDayNight(dt) {
   sun.intensity = 0.22 + daylight * 1.2;
   hemi.intensity = 0.28 + daylight * 0.58;
   const night = 1 - daylight;
+  streetLights.forEach(light => { light.intensity = night * 0.9; });
+  lampGlow.emissiveColor = new Color3(0.95 * night, 0.52 * night, 0.18 * night);
   scene.clearColor = new Color4(0.055 + daylight*0.42, 0.085 + daylight*0.56, 0.14 + daylight*0.55, 1);
   scene.fogColor = new Color3(0.07 + daylight*0.41, 0.11 + daylight*0.51, 0.17 + daylight*0.49);
   sun.direction = new Vector3(-0.5, -Math.max(0.12, sunHeight), 0.35);
