@@ -151,6 +151,32 @@ function makeAvatar(name, position, isRemote = false) {
   box(name + ' right shoe', 0.20, 0.10, -0.08, 0.30, 0.17, 0.43, materials.shoes, root);
   return { root, torso, hair, leftArm, rightArm, leftLeg, rightLeg };
 }
+function playEmote(entity, kind) {
+  entity.emote = kind; entity.emoteTime = 4;
+}
+function animateEmote(entity, dt) {
+  if (!entity.emoteTime || entity.emoteTime <= 0) {
+    entity.emoteTime = 0; entity.root.position.y = 0;
+    entity.torso.rotation.x = 0; entity.rightArm.rotation.z = 0;
+    entity.leftArm.rotation.z = 0; return false;
+  }
+  entity.emoteTime -= dt;
+  const t = performance.now() / 260;
+  if (entity.emote === 'dance') {
+    entity.leftArm.rotation.z = Math.sin(t) * 1.15;
+    entity.rightArm.rotation.z = -Math.sin(t) * 1.15;
+    entity.leftLeg.rotation.x = Math.sin(t) * 0.65;
+    entity.rightLeg.rotation.x = -Math.sin(t) * 0.65;
+    entity.torso.rotation.x = Math.sin(t * 2) * 0.08;
+  } else if (entity.emote === 'sit') {
+    entity.leftLeg.rotation.x = -1.05; entity.rightLeg.rotation.x = -1.05;
+    entity.leftArm.rotation.x = -0.35; entity.rightArm.rotation.x = -0.35;
+    entity.torso.rotation.x = -0.12;
+  } else if (entity.emote === 'wave') {
+    entity.rightArm.rotation.z = -1.25 + Math.sin(t * 2) * 0.22;
+  }
+  return true;
+}
 const avatar = makeAvatar('Local player', new Vector3(0, 0, 8));
 const player = avatar.root;
 const camera = new ArcRotateCamera('Follow camera', Math.PI / 2, 1.12, 7.5, new Vector3(0, 1, 8), scene);
@@ -206,6 +232,9 @@ function connectSocket() {
     let d; try { d = JSON.parse(e.data); } catch { return; }
     if (d.type === 'welcome' || d.type === 'presence') document.querySelector('#online').textContent = 'Onlayn: ' + d.online;
     if (d.type === 'chat') { const row = document.createElement('div'); row.textContent = d.username + ': ' + d.text; document.querySelector('#messages').append(row); }
+    if (d.type === 'player_emote') {
+      const target = remote.get(d.username); if (target) playEmote(target, d.emote);
+    }
     if (d.type === 'player_position') {
       const p = d.player; if (!p || p.username === document.querySelector('#username').value) return;
       if (!remote.has(p.username)) remote.set(p.username, makeAvatar('Player ' + p.username, new Vector3(p.x, 0, p.z), true));
@@ -249,6 +278,14 @@ document.querySelector('#chatForm').onsubmit = e => {
   input.value = '';
 };
 document.querySelector('#jump').onclick = () => { if (grounded && !driving) { jumpV = 7; grounded = false; } };
+function sendEmote(kind) {
+  if (driving) return;
+  playEmote(avatar, kind);
+  if (socket?.readyState === 1) socket.send(JSON.stringify({ type: 'emote', emote: kind }));
+}
+document.querySelector('#dance').onclick = () => sendEmote('dance');
+document.querySelector('#sit').onclick = () => sendEmote('sit');
+document.querySelector('#wave').onclick = () => sendEmote('wave');
 const sprintButton = document.querySelector('#sprint');
 sprintButton.onpointerdown = e => { e.preventDefault(); sprinting = true; sprintButton.setPointerCapture(e.pointerId); };
 sprintButton.onpointerup = sprintButton.onpointercancel = () => { sprinting = false; };
@@ -387,6 +424,7 @@ engine.runRenderLoop(() => {
   for (const [name, ent] of remote) {
     const target = remoteTargets.get(name);
     if (target) Vector3.LerpToRef(ent.root.position, target, Math.min(1, dt * 9), ent.root.position);
+    animateEmote(ent, dt);
   }
   if (!document.querySelector('#auth').classList.contains('hidden')) { scene.render(); return; }
   if (driving) {
@@ -415,6 +453,7 @@ engine.runRenderLoop(() => {
     const swing = Math.sin(walkTime) * (sprinting ? 0.62 : 0.38);
     avatar.leftArm.rotation.x = swing; avatar.rightArm.rotation.x = -swing;
     avatar.leftLeg.rotation.x = -swing * 0.8; avatar.rightLeg.rotation.x = swing * 0.8;
+    const emoteActive = animateEmote(avatar, dt);
     const speed = sprinting ? 8.5 : 5.2;
     const nx = player.position.x + velocity.x * speed * dt, nz = player.position.z + velocity.z * speed * dt;
     const blocked = (x, z) => colliders.some(b => x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ);
