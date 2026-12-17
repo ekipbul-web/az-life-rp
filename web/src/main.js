@@ -226,6 +226,7 @@ const carTrim = mat('Satin chrome trim', [0.56, 0.63, 0.66], 0.22);
 const carGlass = mat('Tinted blue glass', [0.035, 0.105, 0.15], 0.18);
 const lampMat = mat('LED headlight', [0.82, 0.91, 1.0], 0.18); lampMat.emissiveColor = new Color3(0.42, 0.52, 0.62);
 const tailMat = mat('Red tail lamp', [0.55, 0.025, 0.035], 0.2); tailMat.emissiveColor = new Color3(0.2, 0.008, 0.012);
+const brakeLampMat = mat('Brake lamp glow', [0.8, 0.035, 0.025], 0.2); brakeLampMat.emissiveColor = new Color3(0.025, 0.002, 0.001);
 box('Car lower chassis', 0, 0.52, 0, 1.94, 0.34, 4.28, materials.rubber, car);
 const carBody = box('Car sculpted body', 0, 0.78, 0, 2.02, 0.64, 4.15, carPaint, car);
 box('Car hood', 0, 1.04, -1.25, 1.88, 0.12, 1.35, carPaint, car);
@@ -249,6 +250,7 @@ box('Rear bumper', 0, 0.49, 2.13, 2.0, 0.20, 0.16, carTrim, car);
 for (const x of [-0.68, 0.68]) {
   box('LED headlight', x, 0.92, -2.105, 0.48, 0.19, 0.06, lampMat, car);
   box('Rear light', x, 0.94, 2.105, 0.42, 0.20, 0.06, tailMat, car);
+  box('Rear brake light', x, 0.82, 2.11, 0.28, 0.055, 0.065, brakeLampMat, car);
   box('Fog lamp', x * 1.22, 0.55, -2.13, 0.18, 0.10, 0.045, lampMat, car);
 }
 box('Front license plate', 0, 0.57, -2.22, 0.56, 0.16, 0.025, materials.white, car);
@@ -533,6 +535,7 @@ engine.runRenderLoop(() => {
       }
     }
     if (braking) carSpeed *= Math.pow(0.012, dt); else if (Math.abs(throttle) < 0.05) carSpeed *= Math.pow(0.08, dt);
+    brakeLampMat.emissiveColor = braking ? new Color3(0.95, 0.025, 0.008) : new Color3(0.025, 0.002, 0.001);
     const steering = moveX * Math.min(1, Math.abs(carSpeed) / 5);
     carYaw += steering * dt * 1.5 * (Math.abs(carSpeed) / 13);
     car.rotation.y = carYaw;
