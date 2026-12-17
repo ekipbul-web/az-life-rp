@@ -228,7 +228,7 @@ const carGlass = mat('Tinted blue glass', [0.035, 0.105, 0.15], 0.18);
 const lampMat = mat('LED headlight', [0.82, 0.91, 1.0], 0.18); lampMat.emissiveColor = new Color3(0.42, 0.52, 0.62);
 const tailMat = mat('Red tail lamp', [0.55, 0.025, 0.035], 0.2); tailMat.emissiveColor = new Color3(0.2, 0.008, 0.012);
 box('Car lower chassis', 0, 0.52, 0, 1.94, 0.34, 4.28, materials.rubber, car);
-box('Car sculpted body', 0, 0.78, 0, 2.02, 0.64, 4.15, carPaint, car);
+const carBody = box('Car sculpted body', 0, 0.78, 0, 2.02, 0.64, 4.15, carPaint, car);
 box('Car hood', 0, 1.04, -1.25, 1.88, 0.12, 1.35, carPaint, car);
 box('Car trunk', 0, 1.02, 1.48, 1.84, 0.13, 0.85, carPaint, car);
 box('Car cabin', 0, 1.48, 0.12, 1.68, 0.82, 1.92, carGlass, car);
@@ -256,19 +256,21 @@ box('Front license plate', 0, 0.57, -2.22, 0.56, 0.16, 0.025, materials.white, c
 box('Rear license plate', 0, 0.57, 2.22, 0.56, 0.16, 0.025, materials.white, car);
 const wheels = [];
 for (const x of [-1, 1]) for (const z of [-1.35, 1.35]) {
-  const wheel = cylinder('Alloy tyre', x, 0.43, z, 0.74, 0.24, materials.rubber, car);
-  wheel.rotation.z = Math.PI / 2; wheels.push(wheel);
-  const rim = cylinder('Alloy rim', x * 1.012, 0.43, z, 0.43, 0.255, carTrim, car);
+  const pivot = new TransformNode('Wheel steering pivot', scene);
+  pivot.position.set(x, 0, z); pivot.parent = car;
+  const wheel = cylinder('Alloy tyre', 0, 0.43, 0, 0.74, 0.24, materials.rubber, pivot);
+  wheel.rotation.z = Math.PI / 2;
+  const rim = cylinder('Alloy rim', 0.012, 0.43, 0, 0.43, 0.255, carTrim, pivot);
   rim.rotation.z = Math.PI / 2;
-  const hub = cylinder('Wheel hub', x * 1.02, 0.43, z, 0.18, 0.265, materials.roof, car);
+  const hub = cylinder('Wheel hub', 0.02, 0.43, 0, 0.18, 0.265, materials.roof, pivot);
   hub.rotation.z = Math.PI / 2;
   for (let spoke = 0; spoke < 5; spoke++) {
     const angle = spoke * Math.PI * 2 / 5;
-    const spokeMesh = box('Alloy spoke', x * 1.025, 0.43 + Math.sin(angle) * 0.13, z + Math.cos(angle) * 0.13, 0.055, 0.055, 0.25, carTrim, car);
+    const spokeMesh = box('Alloy spoke', 0.025, 0.43 + Math.sin(angle) * 0.13, Math.cos(angle) * 0.13, 0.055, 0.055, 0.25, carTrim, pivot);
     spokeMesh.rotation.x = angle;
   }
+  wheels.push({ pivot, roll: wheel, front: z < 0 });
 }
-
 car.getChildMeshes().forEach(mesh => shadowGenerator.addShadowCaster(mesh));
 let driving = false, carSpeed = 0, carYaw = 0, braking = false, fuelTimer = 0;
 let moveX = 0, moveY = 0, jumpV = 0, grounded = true, sprinting = false;
@@ -525,13 +527,17 @@ engine.runRenderLoop(() => {
       }
     }
     if (braking) carSpeed *= Math.pow(0.012, dt); else if (Math.abs(throttle) < 0.05) carSpeed *= Math.pow(0.08, dt);
-    carYaw += moveX * dt * 1.5 * (Math.abs(carSpeed) / 13);
+    const steering = moveX * Math.min(1, Math.abs(carSpeed) / 5);
+    carYaw += steering * dt * 1.5 * (Math.abs(carSpeed) / 13);
     car.rotation.y = carYaw;
+    wheels.forEach(w => { if (w.front) w.pivot.rotation.y = steering * 0.42; });
+    carBody.rotation.z = -steering * Math.min(0.09, Math.abs(carSpeed) * 0.006);
+    carBody.position.y = 0.78 + Math.sin(performance.now() / 95) * Math.min(0.018, Math.abs(carSpeed) * 0.0008);
     const nx = car.position.x - Math.sin(carYaw) * carSpeed * dt, nz = car.position.z - Math.cos(carYaw) * carSpeed * dt;
     const blocked = colliders.some(b => nx + 1.3 > b.minX && nx - 1.3 < b.maxX && nz + 2.3 > b.minZ && nz - 2.3 < b.maxZ);
     if (Math.abs(nx) < 82 && Math.abs(nz) < 82 && !blocked) { car.position.x = nx; car.position.z = nz; } else carSpeed = 0;
     player.position.copyFrom(car.position); camera.target.copyFrom(player.position);
-    wheels.forEach(w => w.rotate(Vector3.Right(), carSpeed * dt * 2));
+    wheels.forEach(w => w.roll.rotate(Vector3.Right(), carSpeed * dt * 2));
     speedEl.textContent = Math.round(Math.abs(carSpeed) * 3.6) + ' km/s · ' + profile.fuel + '%';
   } else {
     const a = camera.alpha;
