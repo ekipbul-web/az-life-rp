@@ -6,6 +6,27 @@ import {
 const canvas = document.querySelector('#game');
 const statusEl = document.querySelector('#status');
 const mapStatusEl = document.querySelector('#mapStatus');
+const gameMenu = document.querySelector('#gameMenu');
+const menuToggle = document.querySelector('#menuToggle');
+function setGameMenu(open) {
+  gameMenu.classList.toggle('hidden', !open);
+  menuToggle.setAttribute('aria-expanded', String(open));
+  menuToggle.textContent = open ? '✕ BAĞLA' : '☰ MENYU';
+}
+menuToggle.onclick = () => setGameMenu(gameMenu.classList.contains('hidden'));
+document.querySelector('#menuClose').onclick = () => setGameMenu(false);
+document.querySelectorAll('[data-tab]').forEach(tab => tab.onclick = () => {
+  document.querySelectorAll('[data-tab]').forEach(item => item.classList.toggle('active', item === tab));
+  document.querySelectorAll('.menu-section').forEach(section => section.classList.toggle('hidden', section.id !== tab.dataset.tab));
+});
+const actionToggle = document.querySelector('#actionToggle');
+const actionButtons = document.querySelector('.actions');
+actionToggle.onclick = () => {
+  const open = actionButtons.classList.toggle('hidden') === false;
+  actionToggle.setAttribute('aria-expanded', String(open));
+  actionToggle.textContent = open ? 'BAĞLA' : 'AKSİYA';
+};
+
 const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true, antialias: true });
 const scene = new Scene(engine);
 scene.clearColor = new Color4(0.48, 0.68, 0.79, 1);
@@ -155,9 +176,12 @@ function makeAvatar(name, position, isRemote = false) {
   torso.position.set(0, 1.28, 0); torso.material = shirt; torso.parent = root;
   const collar = cylinder(name + ' collar', 0, 1.83, 0, 0.28, 0.16, materials.roof, root);
   const neck = cylinder(name + ' neck', 0, 1.82, 0, 0.22, 0.25, skin, root);
-  const head = sphere(name + ' head', 0, 2.08, 0.015, 0.37, 0.44, 0.35, skin, root);
-  const hair = sphere(name + ' hair', 0, 2.29, 0.005, 0.385, 0.23, 0.37, hairMaterial, root);
-  sphere(name + ' fringe', 0, 2.20, 0.30, 0.29, 0.12, 0.12, hairMaterial, root);
+  const head = sphere(name + ' head', 0, 2.10, 0.015, 0.325, 0.405, 0.315, skin, root);
+  const hair = sphere(name + ' hair', 0, 2.34, -0.005, 0.34, 0.19, 0.33, hairMaterial, root);
+  sphere(name + ' fringe', 0, 2.24, 0.265, 0.25, 0.085, 0.10, hairMaterial, root);
+  sphere(name + ' nose', 0, 2.045, 0.325, 0.065, 0.09, 0.075, skin, root);
+  const mouthMat = mat(name + ' mouth', [0.24, 0.075, 0.06], 0.55);
+  sphere(name + ' mouth', 0, 1.94, 0.306, 0.09, 0.018, 0.018, mouthMat, root);
   const eyeMat = mat(name + ' eyes', [0.025, 0.035, 0.04], 0.35);
   for (const side of [-1, 1]) {
     sphere(name + ' eye', side * 0.13, 2.10, 0.335, 0.045, 0.055, 0.025, eyeMat, root);
@@ -165,11 +189,12 @@ function makeAvatar(name, position, isRemote = false) {
   }
   const arm = (side, label) => {
     const pivot = new TransformNode(name + ' ' + label + ' pivot', scene);
-    pivot.position.set(side * 0.39, 1.68, 0); pivot.parent = root;
-    const upper = MeshBuilder.CreateCapsule(name + ' ' + label + ' sleeve', { height: 0.72, radius: 0.135, tessellation: 12 }, scene);
-    upper.position.y = -0.34; upper.material = shirt; upper.parent = pivot;
-    const cuff = cylinder(name + ' ' + label + ' cuff', 0, -0.67, 0, 0.25, 0.12, materials.roof, pivot);
-    const hand = sphere(name + ' ' + label + ' hand', 0, -0.79, 0.015, 0.12, 0.14, 0.12, skin, pivot);
+    pivot.position.set(side * 0.37, 1.67, 0); pivot.parent = root;
+    const upper = MeshBuilder.CreateCapsule(name + ' ' + label + ' upper sleeve', { height: 0.46, radius: 0.135, tessellation: 16, subdivisions: 3 }, scene);
+    upper.position.y = -0.24; upper.material = shirt; upper.parent = pivot;
+    const forearm = MeshBuilder.CreateCapsule(name + ' ' + label + ' forearm', { height: 0.43, radius: 0.105, tessellation: 16, subdivisions: 3 }, scene);
+    forearm.position.y = -0.61; forearm.material = shirt; forearm.parent = pivot;
+    const hand = sphere(name + ' ' + label + ' hand', 0, -0.86, 0.015, 0.105, 0.13, 0.105, skin, pivot);
     return pivot;
   };
   const leg = (side, label) => {
@@ -177,13 +202,17 @@ function makeAvatar(name, position, isRemote = false) {
     pivot.position.set(side * 0.19, 0.79, 0); pivot.parent = root;
     const thigh = MeshBuilder.CreateCapsule(name + ' ' + label + ' trousers', { height: 0.72, radius: 0.145, tessellation: 12 }, scene);
     thigh.position.y = -0.34; thigh.material = pants; thigh.parent = pivot;
-    const shoe = box(name + ' ' + label + ' sneaker', 0, -0.75, 0.10, 0.29, 0.17, 0.43, materials.shoes, pivot);
-    const sole = box(name + ' ' + label + ' sole', 0, -0.84, 0.10, 0.30, 0.045, 0.44, materials.white, pivot);
+    const shoe = MeshBuilder.CreateCapsule(name + ' ' + label + ' sneaker', { height: 0.42, radius: 0.13, tessellation: 16, subdivisions: 3 }, scene);
+    shoe.rotation.x = Math.PI / 2; shoe.scaling.set(0.82, 0.72, 0.82); shoe.position.set(0, -0.78, 0.12); shoe.material = materials.shoes; shoe.parent = pivot;
+    sphere(name + ' ' + label + ' shoe highlight', 0, -0.79, 0.23, 0.105, 0.035, 0.055, materials.white, pivot);
     return pivot;
   };
   const leftArm = arm(-1, 'left arm'), rightArm = arm(1, 'right arm');
   const leftLeg = leg(-1, 'left leg'), rightLeg = leg(1, 'right leg');
-  box(name + ' belt', 0, 0.83, 0, 0.55, 0.09, 0.36, materials.roof, root);
+  const pelvis = MeshBuilder.CreateCapsule(name + ' pelvis', { height: 0.55, radius: 0.27, tessellation: 16, subdivisions: 3 }, scene);
+  pelvis.scaling.set(1.25, 0.62, 0.92); pelvis.position.set(0, 0.88, 0); pelvis.material = pants; pelvis.parent = root;
+  sphere(name + ' left shoulder', -0.34, 1.63, 0, 0.17, 0.19, 0.18, shirt, root);
+  sphere(name + ' right shoulder', 0.34, 1.63, 0, 0.17, 0.19, 0.18, shirt, root);
   root.getChildMeshes().forEach(mesh => shadowGenerator.addShadowCaster(mesh));
   return { root, torso, hair, leftArm, rightArm, leftLeg, rightLeg };
 }
