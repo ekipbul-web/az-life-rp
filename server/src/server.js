@@ -189,6 +189,9 @@ app.post('/api/profile/bank', requireAuth, async (req, res) => {
   } catch (error) { console.error('bank operation failed', error.message); res.status(500).json({ error: 'Bank əməliyyatı alınmadı.' }); }
 });
 app.post('/api/profile/fuel/refill', requireAuth, async (req, res) => {
+  const x = Number(req.body?.x), z = Number(req.body?.z);
+  if (!Number.isFinite(x) || !Number.isFinite(z) || Math.hypot(x + 44, z - 32) > 14)
+    return res.status(400).json({ error: 'Yanacağı doldurmaq üçün yanacaqdoldurma məntəqəsinə get.' });
   try {
     await ensureProfile(req.player.sub);
     const r = await pool.query(`UPDATE player_profiles SET cash=cash-300,fuel=100,updated_at=NOW()
