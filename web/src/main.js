@@ -245,8 +245,14 @@ function findNearbyNpc() {
   interactButton.classList.toggle('hidden', !nearbyNpc || driving);
   if (nearbyNpc && !driving) interactButton.textContent = 'DANIŞ: ' + nearbyNpc.displayName.toLocaleUpperCase('az-AZ');
 }
+const npcJobs = { 'Polis əməkdaşı': 'Polis', 'Xəstəxana qeydiyyatçısı': 'Həkim', 'Market işçisi': 'Market işçisi', 'Mexanik': 'Mexanik' };
+const npcJobButton = document.querySelector('#npcJob');
 interactButton.onclick = () => {
   if (!nearbyNpc || driving) return;
+  const availableJob = npcJobs[nearbyNpc.role];
+  npcJobButton.classList.toggle('hidden', !availableJob);
+  npcJobButton.textContent = availableJob ? availableJob.toLocaleUpperCase('az-AZ') + ' PEŞƏSİNƏ QOŞUL' : 'PEŞƏ TƏKLİFİ YOXDUR';
+  npcJobButton.dataset.job = availableJob || '';
   const lines = {
     'Polis əməkdaşı': 'Salam! Şəhərdə qaydalara əməl et. Şübhəli hadisə görsən, polis bölməsinə yaxınlaş.',
     'Xəstəxana qeydiyyatçısı': 'Xoş gəlmisən! Tibbi yardım üçün xəstəxananın girişinə yaxınlaş.',
@@ -256,6 +262,12 @@ interactButton.onclick = () => {
     'Yanacaqdoldurma işçisi': 'Salam! Yanacaq doldurmaq üçün məntəqənin nişanlanmış sahəsinə yaxınlaş.'
   };
   document.querySelector('#taskNotice').textContent = nearbyNpc.displayName + ': ' + lines[nearbyNpc.role];
+};
+npcJobButton.onclick = async () => {
+  const job = npcJobButton.dataset.job;
+  if (!job) return;
+  await profileAction('/api/profile/job', 'PATCH', { job }, 'Yeni peşən: ' + job + '. İş yerinə gedib tapşırıqlara başlaya bilərsən.');
+  npcJobButton.classList.add('hidden');
 };
 const camera = new ArcRotateCamera('Follow camera', Math.PI / 2, 1.12, 7.5, new Vector3(0, 1, 8), scene);
 camera.lowerRadiusLimit = 4.5; camera.upperRadiusLimit = 10; camera.lowerBetaLimit = 0.75; camera.upperBetaLimit = 1.42;
