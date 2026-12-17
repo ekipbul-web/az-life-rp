@@ -26,3 +26,14 @@ CREATE TABLE IF NOT EXISTS player_profiles (
   outfit VARCHAR(24) NOT NULL DEFAULT 'Şəhər geyimi',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+
+CREATE TABLE IF NOT EXISTS player_friends (
+  requester_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  addressee_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  status VARCHAR(12) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (requester_id, addressee_id),
+  CHECK (requester_id <> addressee_id)
+);
+CREATE INDEX IF NOT EXISTS player_friends_addressee_idx ON player_friends(addressee_id, status);
