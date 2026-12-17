@@ -135,6 +135,10 @@ app.post('/api/profile/task', requireAuth, async (req, res) => {
     await ensureProfile(req.player.sub);
     const current = await pool.query('SELECT job FROM player_profiles WHERE player_id=$1', [req.player.sub]);
     if (!current.rows[0] || current.rows[0].job === 'İşsiz') return res.status(400).json({ error: 'Əvvəl peşə seçin.' });
+    const workSites = { 'Polis': [-20,-19], 'Həkim': [20,-19], 'Taksi': [0,0], 'Market işçisi': [-20,20], 'Mexanik': [44,32] };
+    const x = Number(req.body?.x), z = Number(req.body?.z), site = workSites[current.rows[0].job];
+    if (!Number.isFinite(x) || !Number.isFinite(z) || Math.hypot(x-site[0], z-site[1]) > 14)
+      return res.status(400).json({ error: 'Tapşırığı başlamaq üçün öz iş yerinə get.' });
     const r = await pool.query(`UPDATE player_profiles SET
       cash = cash + CASE WHEN task_progress = 2 THEN 250 ELSE 0 END,
       task_progress = CASE WHEN task_progress = 2 THEN 0 ELSE task_progress + 1 END,
