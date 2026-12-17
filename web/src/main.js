@@ -533,6 +533,11 @@ function drawMinimap() {
   const px = Math.max(5,Math.min(w-5,w/2+p.x*0.55)), py = Math.max(5,Math.min(h-5,h/2+p.z*0.55));
   mapCtx.fillStyle = '#70e0c0'; mapCtx.beginPath(); mapCtx.arc(px,py,4.5,0,Math.PI*2); mapCtx.fill();
   mapCtx.strokeStyle = '#eafff9'; mapCtx.lineWidth = 1.5; mapCtx.stroke();
+  for (const npc of cityNpcs) {
+    const nx = Math.max(3, Math.min(w - 3, w / 2 + npc.root.position.x * 0.55));
+    const ny = Math.max(3, Math.min(h - 3, h / 2 + npc.root.position.z * 0.55));
+    mapCtx.fillStyle = '#f2bd68'; mapCtx.beginPath(); mapCtx.arc(nx, ny, 2.7, 0, Math.PI * 2); mapCtx.fill();
+  }
 }
 function updateDayNight(dt) {
   dayClock = (dayClock + dt / 150) % 1;
