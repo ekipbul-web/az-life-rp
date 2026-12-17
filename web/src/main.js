@@ -177,7 +177,8 @@ function makeAvatar(name, position, isRemote = false) {
   };
   const leftArm = arm(-1, 'left arm'), rightArm = arm(1, 'right arm');
   const leftLeg = leg(-1, 'left leg'), rightLeg = leg(1, 'right leg');
-  const belt = box(name + ' belt', 0, 0.83, 0, 0.55, 0.09, 0.36, materials.roof, root);
+  box(name + ' belt', 0, 0.83, 0, 0.55, 0.09, 0.36, materials.roof, root);
+  root.getChildMeshes().forEach(mesh => shadowGenerator.addShadowCaster(mesh));
   return { root, torso, hair, leftArm, rightArm, leftLeg, rightLeg };
 }
 function playEmote(entity, kind) {
@@ -262,6 +263,7 @@ for (const x of [-1, 1]) for (const z of [-1.35, 1.35]) {
   }
 }
 
+car.getChildMeshes().forEach(mesh => shadowGenerator.addShadowCaster(mesh));
 let driving = false, carSpeed = 0, carYaw = 0, braking = false, fuelTimer = 0;
 let moveX = 0, moveY = 0, jumpV = 0, grounded = true, sprinting = false;
 let token = '', socket = null, sendTimer = 0, walkTime = 0, yaw = 0;
@@ -503,9 +505,10 @@ engine.runRenderLoop(() => {
   }
   if (!document.querySelector('#auth').classList.contains('hidden')) { scene.render(); return; }
   if (driving) {
+    const throttle = -moveY;
     if (profile.fuel <= 0) carSpeed = 0;
     else {
-      const throttle = -moveY, maxSpeed = sprinting ? 22 : 13;
+      const maxSpeed = sprinting ? 22 : 13;
       carSpeed += throttle * dt * 12; carSpeed = Math.max(-6, Math.min(maxSpeed, carSpeed));
       fuelTimer += dt;
       if (fuelTimer >= 25) {
