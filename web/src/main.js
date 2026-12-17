@@ -89,6 +89,7 @@ building('POLİS BÖLMƏSİ', -20, -19, 18, 16, 8, materials.blue);
 building('ŞƏHƏR XƏSTƏXANASI', 20, -19, 18, 16, 9, materials.hospital);
 building('MARKET', -20, 20, 17, 14, 6, materials.market);
 building('KAFE', 20, 20, 16, 14, 6, materials.cafe);
+building('AVTOSERVİS', 44, 32, 18, 14, 7, materials.market);
 building('YAŞAYIŞ EVİ', -44, 0, 15, 24, 10, materials.house);
 building('YAŞAYIŞ EVİ', 44, 0, 15, 24, 10, materials.house);
 for (let i = -2; i <= 2; i++) {
@@ -118,7 +119,7 @@ for (let i = -4; i <= 4; i++) {
   box('Crosswalk east', 5.1, 0.075, i * 1.25, 2.3, 0.035, 0.72, materials.white);
   box('Crosswalk west', -5.1, 0.075, i * 1.25, 2.3, 0.035, 0.72, materials.white);
 }
-for (const [label, x, z, width] of [['POLİS', -20, -27.15, 10], ['XƏSTƏXANA', 20, -27.15, 13], ['MARKET', -20, 12.85, 9], ['KAFE', 20, 12.85, 8]]) {
+for (const [label, x, z, width] of [['POLİS', -20, -27.15, 10], ['XƏSTƏXANA', 20, -27.15, 13], ['MARKET', -20, 12.85, 9], ['KAFE', 20, 12.85, 8], ['AVTOSERVİS', 44, 24.85, 14]]) {
   box(label + ' sign panel', x, 4.15, z, width, 0.82, 0.18, signMat);
   box(label + ' sign accent', x, 3.69, z - 0.105, width * 0.72, 0.055, 0.035, signGlow);
 }
