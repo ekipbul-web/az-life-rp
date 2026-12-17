@@ -1,6 +1,6 @@
 import {
   Engine, Scene, Vector3, Color3, Color4, HemisphericLight, DirectionalLight,
-  MeshBuilder, StandardMaterial, TransformNode, ArcRotateCamera, SceneLoader
+  MeshBuilder, StandardMaterial, TransformNode, ArcRotateCamera, SceneLoader, ShadowGenerator
 } from '@babylonjs/core';
 
 const canvas = document.querySelector('#game');
@@ -17,7 +17,14 @@ const hemi = new HemisphericLight('Sky light', new Vector3(0, 1, 0), scene);
 hemi.intensity = 0.82;
 const sun = new DirectionalLight('Sun', new Vector3(-0.5, -1, 0.35), scene);
 sun.position = new Vector3(35, 55, -30);
-sun.intensity = 1.15;
+sun.intensity = 1.35;
+sun.shadowMinZ = 1; sun.shadowMaxZ = 180;
+scene.fogMode = Scene.FOGMODE_EXP2; scene.fogDensity = 0.0017; scene.fogColor = new Color3(0.48, 0.62, 0.68);
+scene.imageProcessingConfiguration.toneMappingEnabled = true;
+scene.imageProcessingConfiguration.toneMappingType = 1;
+const shadowGenerator = new ShadowGenerator(1024, sun);
+shadowGenerator.useBlurExponentialShadowMap = true; shadowGenerator.blurKernel = 24;
+shadowGenerator.setDarkness(0.28);
 
 function mat(name, color, roughness = 0.9) {
   const m = new StandardMaterial(name, scene);
@@ -95,6 +102,38 @@ for (let i = 0; i < 10; i++) {
   cylinder('Tree trunk', x, 1.5, z, 0.48, 3, materials.trunk);
   const crown = sphere('Tree crown', x, 3.8, z, 2.2, 2.6, 2.2, materials.leaves);
 }
+// Visual pass: sidewalks, crossings, storefront signs and richer street dressing.
+const curbMat = mat('Warm stone curb', [0.62, 0.59, 0.51]);
+const signMat = mat('Teal shop signage', [0.035, 0.34, 0.31], 0.5);
+const signGlow = mat('Warm sign lettering', [0.96, 0.72, 0.36], 0.45);
+signGlow.emissiveColor = new Color3(0.22, 0.12, 0.035);
+const planterMat = mat('Planter stone', [0.34, 0.37, 0.35]);
+box('North avenue sidewalk', 0, 0.12, -8.1, 190, 0.22, 2.1, curbMat);
+box('South avenue sidewalk', 0, 0.12, 8.1, 190, 0.22, 2.1, curbMat);
+box('West avenue sidewalk', -8.1, 0.12, 0, 2.1, 0.22, 190, curbMat);
+box('East avenue sidewalk', 8.1, 0.12, 0, 2.1, 0.22, 190, curbMat);
+for (let i = -4; i <= 4; i++) {
+  box('Crosswalk north', i * 1.25, 0.075, -5.1, 0.72, 0.035, 2.3, materials.white);
+  box('Crosswalk south', i * 1.25, 0.075, 5.1, 0.72, 0.035, 2.3, materials.white);
+  box('Crosswalk east', 5.1, 0.075, i * 1.25, 2.3, 0.035, 0.72, materials.white);
+  box('Crosswalk west', -5.1, 0.075, i * 1.25, 2.3, 0.035, 0.72, materials.white);
+}
+for (const [label, x, z, width] of [['POLİS', -20, -27.15, 10], ['XƏSTƏXANA', 20, -27.15, 13], ['MARKET', -20, 12.85, 9], ['KAFE', 20, 12.85, 8]]) {
+  box(label + ' sign panel', x, 4.15, z, width, 0.82, 0.18, signMat);
+  box(label + ' sign accent', x, 3.69, z - 0.105, width * 0.72, 0.055, 0.035, signGlow);
+}
+for (let i = -3; i <= 3; i++) {
+  const x = i * 11;
+  box('Square paving detail', x, 0.125, 18, 0.12, 0.025, 10, curbMat);
+  box('Square planter', x, 0.45, 24, 2.4, 0.72, 2.4, planterMat);
+  cylinder('Planter tree trunk', x, 1.65, 24, 0.28, 2.4, materials.trunk);
+  sphere('Planter foliage', x, 3.05, 24, 1.35, 1.55, 1.35, materials.leaves);
+}
+for (const mesh of scene.meshes) {
+  mesh.receiveShadows = true;
+  if (mesh.position.y > 0.35 && mesh.name !== 'World ground') shadowGenerator.addShadowCaster(mesh);
+}
+
 mapStatusEl.textContent = 'AZ LIFE RP • SOSİAL MƏHƏLLƏ';
 
 // Oyunçu və sadə animasiya hissələri.
