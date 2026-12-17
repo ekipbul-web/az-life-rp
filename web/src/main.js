@@ -125,9 +125,9 @@ for (const [label, x, z, width] of [['POLİS', -20, -27.15, 10], ['XƏSTƏXANA',
 for (let i = -3; i <= 3; i++) {
   const x = i * 11;
   box('Square paving detail', x, 0.125, 18, 0.12, 0.025, 10, curbMat);
-  box('Square planter', x, 0.45, 24, 2.4, 0.72, 2.4, planterMat);
-  cylinder('Planter tree trunk', x, 1.65, 24, 0.28, 2.4, materials.trunk);
-  sphere('Planter foliage', x, 3.05, 24, 1.35, 1.55, 1.35, materials.leaves);
+  box('Square planter', x, 0.45, 36, 2.4, 0.72, 2.4, planterMat);
+  cylinder('Planter tree trunk', x, 1.65, 36, 0.28, 2.4, materials.trunk);
+  sphere('Planter foliage', x, 3.05, 36, 1.35, 1.55, 1.35, materials.leaves);
 }
 for (const mesh of scene.meshes) {
   mesh.receiveShadows = true;
