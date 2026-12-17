@@ -12,3 +12,17 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS chat_messages_created_at_idx ON chat_messages(created_at DESC);
+
+-- Persistent AZ Life RP 2.0 character and economy data.
+CREATE TABLE IF NOT EXISTS player_profiles (
+  player_id BIGINT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+  cash INTEGER NOT NULL DEFAULT 1250 CHECK (cash >= 0),
+  bank INTEGER NOT NULL DEFAULT 0 CHECK (bank >= 0),
+  job VARCHAR(32) NOT NULL DEFAULT 'İşsiz',
+  task_progress SMALLINT NOT NULL DEFAULT 0 CHECK (task_progress BETWEEN 0 AND 2),
+  home VARCHAR(48),
+  vehicle VARCHAR(48),
+  hair VARCHAR(24) NOT NULL DEFAULT 'Qara',
+  outfit VARCHAR(24) NOT NULL DEFAULT 'Şəhər geyimi',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
