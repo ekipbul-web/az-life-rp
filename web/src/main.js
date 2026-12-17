@@ -198,7 +198,7 @@ for (const x of [-1, 1]) for (const z of [-1.35, 1.35]) {
   wheel.rotation.z = Math.PI / 2; wheels.push(wheel);
 }
 
-let driving = false, carSpeed = 0, carYaw = 0, braking = false;
+let driving = false, carSpeed = 0, carYaw = 0, braking = false, fuelTimer = 0;
 let moveX = 0, moveY = 0, jumpV = 0, grounded = true, sprinting = false;
 let token = '', socket = null, sendTimer = 0, walkTime = 0, yaw = 0;
 const driveButton = document.querySelector('#driveToggle');
@@ -209,6 +209,7 @@ brakeButton.onpointerup = brakeButton.onpointercancel = () => { braking = false;
 driveButton.onclick = () => {
   if (!driving) {
     if (!profile.vehicle) { speedEl.textContent = 'Əvvəl sedan al'; return; }
+    if (profile.fuel <= 0) { speedEl.textContent = 'Yanacaq bitib'; return; }
     if (Vector3.Distance(player.position, car.position) > 7) { speedEl.textContent = 'Maşına yaxınlaş'; return; }
     driving = true; carSpeed = 0; carYaw = car.rotation.y; player.setEnabled(false);
     brakeButton.classList.remove('hidden'); driveButton.textContent = 'MAŞINDAN DÜŞ';
@@ -303,9 +304,10 @@ stick.onpointermove = e => { if (e.pointerId === pointer) stickMove(e); };
 stick.onpointerup = stick.onpointercancel = () => { pointer = null; moveX = moveY = 0; knob.style.transform = 'translate(0,0)'; };
 
 
-let profile = { cash: 1250, bank: 0, job: 'İşsiz', taskProgress: 0, home: null, vehicle: null, hair: 'Qara', outfit: 'Şəhər geyimi' };
+let profile = { cash: 1250, bank: 0, job: 'İşsiz', taskProgress: 0, home: null, vehicle: null, fuel: 100, hair: 'Qara', outfit: 'Şəhər geyimi' };
 const cashEl = document.querySelector('#cashValue'), bankEl = document.querySelector('#bankValue');
 const jobEl = document.querySelector('#jobValue'), taskEl = document.querySelector('#taskValue');
+const fuelEl = document.querySelector('#fuelValue');
 function applyAppearance() {
   if (!avatar?.hair || !avatar?.torso) return;
   const hairColors = { 'Qara': [0.035,0.03,0.028], 'Qəhvəyi': [0.22,0.11,0.055], 'Sarışın': [0.72,0.58,0.28] };
@@ -317,6 +319,7 @@ function renderProfile() {
   cashEl.textContent = Number(profile.cash).toLocaleString('az-AZ') + ' ₼';
   bankEl.textContent = Number(profile.bank).toLocaleString('az-AZ') + ' ₼';
   jobEl.textContent = profile.job; taskEl.textContent = profile.taskProgress + '/3';
+  fuelEl.textContent = Number(profile.fuel ?? 100) + '%';
   document.querySelector('#homeValue').textContent = profile.home || 'Yoxdur';
   document.querySelector('#vehicleValue').textContent = profile.vehicle || 'Boş';
   document.querySelector('#hairSelect').value = profile.hair;
@@ -381,6 +384,10 @@ document.querySelector('#taskComplete').onclick = async () => {
 };
 document.querySelector('#buyVehicle').onclick = () => profileAction('/api/profile/vehicle/buy', 'POST', null, 'Bakı Sedan qarajına əlavə edildi!');
 document.querySelector('#rentHome').onclick = () => profileAction('/api/profile/home/rent', 'POST', null, 'Mərkəz mənzili kirayələndi!');
+document.querySelector('#refuel').onclick = () => {
+  const position = driving ? car.position : player.position;
+  profileAction('/api/profile/fuel/refill', 'POST', { x: position.x, z: position.z }, 'Yanacaq çəni dolduruldu!');
+};
 document.querySelector('#bankToggle').onclick = () => document.querySelector('#bankPanel').classList.toggle('hidden');
 async function bankAction(action) {
   const raw = window.prompt(action === 'deposit' ? 'Banka yatırılacaq məbləğ (₼):' : 'Çıxarılacaq məbləğ (₼):');
@@ -432,8 +439,16 @@ engine.runRenderLoop(() => {
   }
   if (!document.querySelector('#auth').classList.contains('hidden')) { scene.render(); return; }
   if (driving) {
-    const throttle = -moveY, maxSpeed = sprinting ? 22 : 13;
-    carSpeed += throttle * dt * 12; carSpeed = Math.max(-6, Math.min(maxSpeed, carSpeed));
+    if (profile.fuel <= 0) carSpeed = 0;
+    else {
+      const throttle = -moveY, maxSpeed = sprinting ? 22 : 13;
+      carSpeed += throttle * dt * 12; carSpeed = Math.max(-6, Math.min(maxSpeed, carSpeed));
+      fuelTimer += dt;
+      if (fuelTimer >= 25) {
+        fuelTimer = 0;
+        profileAction('/api/profile/fuel/use', 'POST', { amount: 1 }, 'Yanacaq sərf olundu.');
+      }
+    }
     if (braking) carSpeed *= Math.pow(0.012, dt); else if (Math.abs(throttle) < 0.05) carSpeed *= Math.pow(0.08, dt);
     carYaw += moveX * dt * 1.5 * (Math.abs(carSpeed) / 13);
     car.rotation.y = carYaw;
@@ -442,7 +457,7 @@ engine.runRenderLoop(() => {
     if (Math.abs(nx) < 82 && Math.abs(nz) < 82 && !blocked) { car.position.x = nx; car.position.z = nz; } else carSpeed = 0;
     player.position.copyFrom(car.position); camera.target.copyFrom(player.position);
     wheels.forEach(w => w.rotate(Vector3.Right(), carSpeed * dt * 2));
-    speedEl.textContent = Math.round(Math.abs(carSpeed) * 3.6) + ' km/s';
+    speedEl.textContent = Math.round(Math.abs(carSpeed) * 3.6) + ' km/s · ' + profile.fuel + '%';
   } else {
     const a = camera.alpha;
     const forward = new Vector3(-Math.cos(a), 0, -Math.sin(a));
