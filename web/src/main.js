@@ -142,15 +142,42 @@ mapStatusEl.textContent = 'AZ LIFE RP • SOSİAL MƏHƏLLƏ';
 function makeAvatar(name, position, isRemote = false) {
   const root = new TransformNode(name, scene); root.position.copyFrom(position);
   const shirt = isRemote ? mat(name + ' shirt', [0.68, 0.39, 0.12]) : materials.shirt;
-  const torso = box(name + ' torso', 0, 1.18, 0, 0.72, 0.86, 0.42, shirt, root);
-  sphere(name + ' head', 0, 1.88, 0, 0.43, 0.48, 0.40, materials.skin, root);
-  const hair = sphere(name + ' hair', 0, 2.09, 0.02, 0.44, 0.23, 0.41, materials.roof, root);
-  const leftArm = box(name + ' left arm', -0.49, 1.18, 0, 0.22, 0.70, 0.23, shirt, root);
-  const rightArm = box(name + ' right arm', 0.49, 1.18, 0, 0.22, 0.70, 0.23, shirt, root);
-  const leftLeg = box(name + ' left leg', -0.20, 0.43, 0, 0.25, 0.78, 0.28, materials.pants, root);
-  const rightLeg = box(name + ' right leg', 0.20, 0.43, 0, 0.25, 0.78, 0.28, materials.pants, root);
-  box(name + ' left shoe', -0.20, 0.10, -0.08, 0.30, 0.17, 0.43, materials.shoes, root);
-  box(name + ' right shoe', 0.20, 0.10, -0.08, 0.30, 0.17, 0.43, materials.shoes, root);
+  const skin = isRemote ? mat(name + ' skin', [0.64, 0.43, 0.31]) : materials.skin;
+  const hairMaterial = isRemote ? mat(name + ' hair', [0.075, 0.055, 0.04]) : materials.roof;
+  const pants = materials.pants;
+  const torso = MeshBuilder.CreateCapsule(name + ' tailored jacket', { height: 1.02, radius: 0.34, tessellation: 16, subdivisions: 4 }, scene);
+  torso.position.set(0, 1.28, 0); torso.material = shirt; torso.parent = root;
+  const collar = cylinder(name + ' collar', 0, 1.83, 0, 0.28, 0.16, materials.roof, root);
+  const neck = cylinder(name + ' neck', 0, 1.82, 0, 0.22, 0.25, skin, root);
+  const head = sphere(name + ' head', 0, 2.08, 0.015, 0.37, 0.44, 0.35, skin, root);
+  const hair = sphere(name + ' hair', 0, 2.29, 0.005, 0.385, 0.23, 0.37, hairMaterial, root);
+  sphere(name + ' fringe', 0, 2.20, 0.30, 0.29, 0.12, 0.12, hairMaterial, root);
+  const eyeMat = mat(name + ' eyes', [0.025, 0.035, 0.04], 0.35);
+  for (const side of [-1, 1]) {
+    sphere(name + ' eye', side * 0.13, 2.10, 0.335, 0.045, 0.055, 0.025, eyeMat, root);
+    sphere(name + ' ear', side * 0.37, 2.07, 0.01, 0.075, 0.11, 0.07, skin, root);
+  }
+  const arm = (side, label) => {
+    const pivot = new TransformNode(name + ' ' + label + ' pivot', scene);
+    pivot.position.set(side * 0.39, 1.68, 0); pivot.parent = root;
+    const upper = MeshBuilder.CreateCapsule(name + ' ' + label + ' sleeve', { height: 0.72, radius: 0.135, tessellation: 12 }, scene);
+    upper.position.y = -0.34; upper.material = shirt; upper.parent = pivot;
+    const cuff = cylinder(name + ' ' + label + ' cuff', 0, -0.67, 0, 0.25, 0.12, materials.roof, pivot);
+    const hand = sphere(name + ' ' + label + ' hand', 0, -0.79, 0.015, 0.12, 0.14, 0.12, skin, pivot);
+    return pivot;
+  };
+  const leg = (side, label) => {
+    const pivot = new TransformNode(name + ' ' + label + ' hip', scene);
+    pivot.position.set(side * 0.19, 0.79, 0); pivot.parent = root;
+    const thigh = MeshBuilder.CreateCapsule(name + ' ' + label + ' trousers', { height: 0.72, radius: 0.145, tessellation: 12 }, scene);
+    thigh.position.y = -0.34; thigh.material = pants; thigh.parent = pivot;
+    const shoe = box(name + ' ' + label + ' sneaker', 0, -0.75, 0.10, 0.29, 0.17, 0.43, materials.shoes, pivot);
+    const sole = box(name + ' ' + label + ' sole', 0, -0.84, 0.10, 0.30, 0.045, 0.44, materials.white, pivot);
+    return pivot;
+  };
+  const leftArm = arm(-1, 'left arm'), rightArm = arm(1, 'right arm');
+  const leftLeg = leg(-1, 'left leg'), rightLeg = leg(1, 'right leg');
+  const belt = box(name + ' belt', 0, 0.83, 0, 0.55, 0.09, 0.36, materials.roof, root);
   return { root, torso, hair, leftArm, rightArm, leftLeg, rightLeg };
 }
 function playEmote(entity, kind) {
@@ -188,14 +215,51 @@ camera.panningSensibility = 0; camera.wheelPrecision = 45; camera.attachControl(
 camera.inputs.removeByType('ArcRotateCameraKeyboardMoveInput');
 
 const car = new TransformNode('Baku sedan', scene); car.position.set(8, 0, 8);
-box('Car body', 0, 0.72, 0, 2.05, 0.72, 4.1, materials.car, car);
-box('Car cabin', 0, 1.30, 0.18, 1.72, 0.72, 1.95, materials.glass, car);
-box('Car front bumper', 0, 0.48, -2.05, 2, 0.22, 0.16, materials.metal, car);
-box('Car rear bumper', 0, 0.48, 2.05, 2, 0.22, 0.16, materials.metal, car);
+const carPaint = mat('Metallic deep blue body', [0.025, 0.16, 0.31], 0.28);
+const carTrim = mat('Satin chrome trim', [0.56, 0.63, 0.66], 0.22);
+const carGlass = mat('Tinted blue glass', [0.035, 0.105, 0.15], 0.18);
+const lampMat = mat('LED headlight', [0.82, 0.91, 1.0], 0.18); lampMat.emissiveColor = new Color3(0.42, 0.52, 0.62);
+const tailMat = mat('Red tail lamp', [0.55, 0.025, 0.035], 0.2); tailMat.emissiveColor = new Color3(0.2, 0.008, 0.012);
+box('Car lower chassis', 0, 0.52, 0, 1.94, 0.34, 4.28, materials.rubber, car);
+box('Car sculpted body', 0, 0.78, 0, 2.02, 0.64, 4.15, carPaint, car);
+box('Car hood', 0, 1.04, -1.25, 1.88, 0.12, 1.35, carPaint, car);
+box('Car trunk', 0, 1.02, 1.48, 1.84, 0.13, 0.85, carPaint, car);
+box('Car cabin', 0, 1.48, 0.12, 1.68, 0.82, 1.92, carGlass, car);
+box('Front windshield', 0, 1.52, -0.88, 1.48, 0.66, 0.045, materials.glass, car);
+box('Rear windshield', 0, 1.51, 1.10, 1.46, 0.62, 0.045, materials.glass, car);
+for (const side of [-1, 1]) {
+  box('Side front window', side * 0.855, 1.52, -0.40, 0.035, 0.55, 0.78, carGlass, car);
+  box('Side rear window', side * 0.855, 1.52, 0.48, 0.035, 0.55, 0.72, carGlass, car);
+  box('Window pillar', side * 0.87, 1.50, 0.04, 0.06, 0.76, 0.10, carTrim, car);
+  box('Side mirror', side * 1.03, 1.34, -0.72, 0.22, 0.15, 0.24, carPaint, car);
+  box('Front door handle', side * 1.02, 0.91, -0.05, 0.06, 0.055, 0.28, carTrim, car);
+  box('Rear door handle', side * 1.02, 0.91, 0.78, 0.06, 0.055, 0.28, carTrim, car);
+  box('Side skirt', side * 0.94, 0.43, 0, 0.10, 0.13, 2.6, materials.rubber, car);
+}
+box('Front grille', 0, 0.72, -2.09, 0.92, 0.22, 0.045, materials.rubber, car);
+box('Front chrome grille bar', 0, 0.75, -2.12, 0.78, 0.035, 0.025, carTrim, car);
+box('Front bumper', 0, 0.49, -2.13, 2.0, 0.20, 0.16, carTrim, car);
+box('Rear bumper', 0, 0.49, 2.13, 2.0, 0.20, 0.16, carTrim, car);
+for (const x of [-0.68, 0.68]) {
+  box('LED headlight', x, 0.92, -2.105, 0.48, 0.19, 0.06, lampMat, car);
+  box('Rear light', x, 0.94, 2.105, 0.42, 0.20, 0.06, tailMat, car);
+  box('Fog lamp', x * 1.22, 0.55, -2.13, 0.18, 0.10, 0.045, lampMat, car);
+}
+box('Front license plate', 0, 0.57, -2.22, 0.56, 0.16, 0.025, materials.white, car);
+box('Rear license plate', 0, 0.57, 2.22, 0.56, 0.16, 0.025, materials.white, car);
 const wheels = [];
 for (const x of [-1, 1]) for (const z of [-1.35, 1.35]) {
-  const wheel = cylinder('Car wheel', x, 0.42, z, 0.72, 0.22, materials.rubber, car);
+  const wheel = cylinder('Alloy tyre', x, 0.43, z, 0.74, 0.24, materials.rubber, car);
   wheel.rotation.z = Math.PI / 2; wheels.push(wheel);
+  const rim = cylinder('Alloy rim', x * 1.012, 0.43, z, 0.43, 0.255, carTrim, car);
+  rim.rotation.z = Math.PI / 2;
+  const hub = cylinder('Wheel hub', x * 1.02, 0.43, z, 0.18, 0.265, materials.roof, car);
+  hub.rotation.z = Math.PI / 2;
+  for (let spoke = 0; spoke < 5; spoke++) {
+    const angle = spoke * Math.PI * 2 / 5;
+    const spokeMesh = box('Alloy spoke', x * 1.025, 0.43 + Math.sin(angle) * 0.13, z + Math.cos(angle) * 0.13, 0.055, 0.055, 0.25, carTrim, car);
+    spokeMesh.rotation.x = angle;
+  }
 }
 
 let driving = false, carSpeed = 0, carYaw = 0, braking = false, fuelTimer = 0;
