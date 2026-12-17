@@ -374,7 +374,8 @@ document.querySelectorAll('[data-job]').forEach(btn => btn.onclick = async () =>
 document.querySelector('#jobsToggle').onclick = () => document.querySelector('#jobsPanel').classList.toggle('hidden');
 document.querySelector('#taskComplete').onclick = async () => {
   if (profile.job === 'İşsiz') { document.querySelector('#taskNotice').textContent = 'Əvvəl peşə seç.'; return; }
-  await profileAction('/api/profile/task', 'POST', null, 'Tapşırıq qeydə alındı. 3 tapşırıqdan sonra +250 ₼!');
+  const position = driving ? car.position : player.position;
+  await profileAction('/api/profile/task', 'POST', { x: position.x, z: position.z }, 'Tapşırıq qeydə alındı. 3 tapşırıqdan sonra +250 ₼!');
 };
 document.querySelector('#buyVehicle').onclick = () => profileAction('/api/profile/vehicle/buy', 'POST', null, 'Bakı Sedan qarajına əlavə edildi!');
 document.querySelector('#rentHome').onclick = () => profileAction('/api/profile/home/rent', 'POST', null, 'Mərkəz mənzili kirayələndi!');
