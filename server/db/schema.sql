@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS player_profiles (
   task_progress SMALLINT NOT NULL DEFAULT 0 CHECK (task_progress BETWEEN 0 AND 2),
   home VARCHAR(48),
   vehicle VARCHAR(48),
+  fuel SMALLINT NOT NULL DEFAULT 100 CHECK (fuel BETWEEN 0 AND 100),
   hair VARCHAR(24) NOT NULL DEFAULT 'Qara',
   outfit VARCHAR(24) NOT NULL DEFAULT 'Şəhər geyimi',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
