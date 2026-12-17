@@ -112,12 +112,12 @@ async function ensureProfile(playerId) {
   await pool.query('INSERT INTO player_profiles(player_id) VALUES($1) ON CONFLICT(player_id) DO NOTHING', [playerId]);
 }
 function profilePayload(row) {
-  return { cash: row.cash, bank: row.bank, job: row.job, taskProgress: row.task_progress, home: row.home, vehicle: row.vehicle, hair: row.hair, outfit: row.outfit };
+  return { cash: row.cash, bank: row.bank, job: row.job, taskProgress: row.task_progress, home: row.home, vehicle: row.vehicle, fuel: row.fuel, hair: row.hair, outfit: row.outfit };
 }
 app.get('/api/profile', requireAuth, async (req, res) => {
   try {
     await ensureProfile(req.player.sub);
-    const result = await pool.query('SELECT cash,bank,job,task_progress,home,vehicle,hair,outfit FROM player_profiles WHERE player_id=$1', [req.player.sub]);
+    const result = await pool.query('SELECT cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit FROM player_profiles WHERE player_id=$1', [req.player.sub]);
     res.json({ profile: profilePayload(result.rows[0]) });
   } catch (error) { console.error('profile failed', error.message); res.status(500).json({ error: 'Profil yüklənmədi.' }); }
 });
@@ -126,7 +126,7 @@ app.patch('/api/profile/job', requireAuth, async (req, res) => {
   if (!JOBS.includes(job)) return res.status(400).json({ error: 'Bu peşə mövcud deyil.' });
   try {
     await ensureProfile(req.player.sub);
-    const r = await pool.query('UPDATE player_profiles SET job=$2,task_progress=0,updated_at=NOW() WHERE player_id=$1 RETURNING cash,bank,job,task_progress,home,vehicle,hair,outfit', [req.player.sub, job]);
+    const r = await pool.query('UPDATE player_profiles SET job=$2,task_progress=0,updated_at=NOW() WHERE player_id=$1 RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit', [req.player.sub, job]);
     res.json({ profile: profilePayload(r.rows[0]) });
   } catch (error) { console.error('job update failed', error.message); res.status(500).json({ error: 'Peşə dəyişdirilmədi.' }); }
 });
@@ -143,7 +143,7 @@ app.post('/api/profile/task', requireAuth, async (req, res) => {
       cash = cash + CASE WHEN task_progress = 2 THEN 250 ELSE 0 END,
       task_progress = CASE WHEN task_progress = 2 THEN 0 ELSE task_progress + 1 END,
       updated_at=NOW()
-      WHERE player_id=$1 RETURNING cash,bank,job,task_progress,home,vehicle,hair,outfit`, [req.player.sub]);
+      WHERE player_id=$1 RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit`, [req.player.sub]);
     res.json({ profile: profilePayload(r.rows[0]), rewarded: r.rows[0].task_progress === 0 });
   } catch (error) { console.error('task failed', error.message); res.status(500).json({ error: 'Tapşırıq qeydə alınmadı.' }); }
 });
@@ -152,7 +152,7 @@ app.post('/api/profile/vehicle/buy', requireAuth, async (req, res) => {
     await ensureProfile(req.player.sub);
     const r = await pool.query(`UPDATE player_profiles SET cash=cash-3500,vehicle='Bakı Sedan',updated_at=NOW()
       WHERE player_id=$1 AND cash>=3500 AND vehicle IS NULL
-      RETURNING cash,bank,job,task_progress,home,vehicle,hair,outfit`, [req.player.sub]);
+      RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit`, [req.player.sub]);
     if (!r.rowCount) {
       const check = await pool.query('SELECT cash,vehicle FROM player_profiles WHERE player_id=$1', [req.player.sub]);
       return res.status(409).json({ error: check.rows[0].vehicle ? 'Artıq qarajında avtomobil var.' : 'Avtomobil üçün 3,500 ₼ lazımdır.' });
@@ -165,7 +165,7 @@ app.post('/api/profile/home/rent', requireAuth, async (req, res) => {
     await ensureProfile(req.player.sub);
     const r = await pool.query(`UPDATE player_profiles SET cash=cash-1200,home='Mərkəz mənzili',updated_at=NOW()
       WHERE player_id=$1 AND cash>=1200 AND home IS NULL
-      RETURNING cash,bank,job,task_progress,home,vehicle,hair,outfit`, [req.player.sub]);
+      RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit`, [req.player.sub]);
     if (!r.rowCount) {
       const check = await pool.query('SELECT cash,home FROM player_profiles WHERE player_id=$1', [req.player.sub]);
       return res.status(409).json({ error: check.rows[0].home ? 'Artıq kirayə evin var.' : 'Kirayə üçün 1,200 ₼ lazımdır.' });
@@ -181,12 +181,34 @@ app.post('/api/profile/bank', requireAuth, async (req, res) => {
   try {
     await ensureProfile(req.player.sub);
     const sql = action === 'deposit'
-      ? 'UPDATE player_profiles SET cash=cash-$2,bank=bank+$2,updated_at=NOW() WHERE player_id=$1 AND cash >= $2 RETURNING cash,bank,job,task_progress,home,vehicle,hair,outfit'
-      : 'UPDATE player_profiles SET cash=cash+$2,bank=bank-$2,updated_at=NOW() WHERE player_id=$1 AND bank >= $2 RETURNING cash,bank,job,task_progress,home,vehicle,hair,outfit';
+      ? 'UPDATE player_profiles SET cash=cash-$2,bank=bank+$2,updated_at=NOW() WHERE player_id=$1 AND cash >= $2 RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit'
+      : 'UPDATE player_profiles SET cash=cash+$2,bank=bank-$2,updated_at=NOW() WHERE player_id=$1 AND bank >= $2 RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit';
     const r = await pool.query(sql, [req.player.sub, amount]);
     if (!r.rowCount) return res.status(409).json({ error: action === 'deposit' ? 'Nağd pulun kifayət etmir.' : 'Bank balansın kifayət etmir.' });
     res.json({ profile: profilePayload(r.rows[0]) });
   } catch (error) { console.error('bank operation failed', error.message); res.status(500).json({ error: 'Bank əməliyyatı alınmadı.' }); }
+});
+app.post('/api/profile/fuel/refill', requireAuth, async (req, res) => {
+  try {
+    await ensureProfile(req.player.sub);
+    const r = await pool.query(`UPDATE player_profiles SET cash=cash-300,fuel=100,updated_at=NOW()
+      WHERE player_id=$1 AND vehicle IS NOT NULL AND cash>=300 AND fuel<100
+      RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit`, [req.player.sub]);
+    if (!r.rowCount) return res.status(409).json({ error: 'Yanacaq doldurmaq üçün avtomobil, 300 ₼ və boş yanacaq çəni lazımdır.' });
+    res.json({ profile: profilePayload(r.rows[0]) });
+  } catch (error) { console.error('fuel refill failed', error.message); res.status(500).json({ error: 'Yanacaq doldurulmadı.' }); }
+});
+app.post('/api/profile/fuel/use', requireAuth, async (req, res) => {
+  const amount = Number(req.body?.amount);
+  if (!Number.isInteger(amount) || amount < 1 || amount > 5) return res.status(400).json({ error: 'Yanacaq sərfiyyatı düzgün deyil.' });
+  try {
+    await ensureProfile(req.player.sub);
+    const r = await pool.query(`UPDATE player_profiles SET fuel=fuel-$2,updated_at=NOW()
+      WHERE player_id=$1 AND vehicle IS NOT NULL AND fuel >= $2
+      RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit`, [req.player.sub,amount]);
+    if (!r.rowCount) return res.status(409).json({ error: 'Yanacaq bitib. Yanacaqdoldurma məntəqəsinə get.' });
+    res.json({ profile: profilePayload(r.rows[0]) });
+  } catch (error) { console.error('fuel use failed', error.message); res.status(500).json({ error: 'Yanacaq sərfiyyatı qeydə alınmadı.' }); }
 });
 app.patch('/api/profile/appearance', requireAuth, async (req, res) => {
   const hair = ['Qara','Qəhvəyi','Sarışın'].includes(req.body?.hair) ? req.body.hair : null;
@@ -194,7 +216,7 @@ app.patch('/api/profile/appearance', requireAuth, async (req, res) => {
   if (!hair && !outfit) return res.status(400).json({ error: 'Görünüş seçimi düzgün deyil.' });
   try {
     await ensureProfile(req.player.sub);
-    const r = await pool.query('UPDATE player_profiles SET hair=COALESCE($2,hair),outfit=COALESCE($3,outfit),updated_at=NOW() WHERE player_id=$1 RETURNING cash,bank,job,task_progress,home,vehicle,hair,outfit', [req.player.sub,hair,outfit]);
+    const r = await pool.query('UPDATE player_profiles SET hair=COALESCE($2,hair),outfit=COALESCE($3,outfit),updated_at=NOW() WHERE player_id=$1 RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit', [req.player.sub,hair,outfit]);
     res.json({ profile: profilePayload(r.rows[0]) });
   } catch (error) { console.error('appearance update failed', error.message); res.status(500).json({ error: 'Görünüş yadda saxlanmadı.' }); }
 });
