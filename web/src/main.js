@@ -537,7 +537,6 @@ engine.runRenderLoop(() => {
     carYaw += steering * dt * 1.5 * (Math.abs(carSpeed) / 13);
     car.rotation.y = carYaw;
     wheels.forEach(w => { if (w.front) w.pivot.rotation.y = steering * 0.42; });
-    carBody.rotation.z = -steering * Math.min(0.09, Math.abs(carSpeed) * 0.006);
     carBody.position.y = 0.78 + Math.sin(performance.now() / 95) * Math.min(0.018, Math.abs(carSpeed) * 0.0008);
     const nx = car.position.x - Math.sin(carYaw) * carSpeed * dt, nz = car.position.z - Math.cos(carYaw) * carSpeed * dt;
     const blocked = colliders.some(b => nx + 1.3 > b.minX && nx - 1.3 < b.maxX && nz + 2.3 > b.minZ && nz - 2.3 < b.maxZ);
