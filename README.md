@@ -1,61 +1,74 @@
 # AZ Life RP
 
-Azərbaycan mövzulu, kiçik sosial şəhər məhəlləsində keçən mobil multiplayer roleplay prototipi.
+Azərbaycan mövzulu, kiçik sosial şəhər məhəlləsində keçən mobil multiplayer roleplay oyunu.
 
-## Cari vəziyyət
+## Aktiv layihə
 
-**Mərhələ:** erkən PlayCanvas 3D prototipi — hələ tam oyun və ya APK buraxılışı deyil.
+**Aktiv klient:** Babylon.js + Vite (`web/`).
+**Server:** Node.js, Express, PostgreSQL və WebSocket (`server/`).
+**Platforma hədəfi:** mobil brauzer və Android cihazlar; kompakt xəritə və zəif cihazlara uyğun optimizasiya.
 
-### Web klienti (`web/`)
-- PlayCanvas Engine 2.7 və Vite.
-- Üçüncü şəxs kamera, toxunma ilə kamera döndərmə və yaxınlaşdırma.
-- Mobil joystick, qaçış və tullanma düymələri.
-- Sadə insanabənzər prototip personaj və animasiya.
-- İlkin sedan avtomobili: minmə/düşmə, sürmə, əyləc, sürət göstəricisi.
-- Kompakt sosial məhəllə: polis bölməsi, xəstəxana, market, kafe, yaşayış binaları və mərkəzi meydan.
-- İlkin peşə seçimi (polis, həkim, taksi, market işçisi, mexanik), lokal tapşırıq irəliləyişi və oyun daxili pul göstəricisi.
-- Hesab girişi/qeydiyyatı, WebSocket oyunçu mövqeləri və şəhər çatı.
+## AZ Life RP 2.0 sistemləri
 
-### Server (`server/`)
-- Node.js + Express.
-- PostgreSQL (Neon ilə istifadə oluna bilər).
-- JWT autentifikasiyası, bcrypt parol hash-i.
-- WebSocket mövqe və çat mesajlarının ötürülməsi.
-- Bakı OSM xəritə məlumatı üçün server keşləməsi.
+### Oyun və vizual
+- Kompakt Bakı məhəlləsi: polis bölməsi, xəstəxana, market, kafe, yaşayış binaları və avtoservis.
+- Üçüncü şəxs kamera, toxunma joystick-i, qaçış və tullanma.
+- Gündüz/gecə işıq dövrü, duman, kölgələr, yol nişanları, səki və küçə dekorasiyası.
+- Minimap və mobil ölçülərə uyğun şüşə HUD.
+- Personaj üçün saç rəngi və geyim seçimi.
+- Rəqs, oturma və salamlaşma emote-ları; digər oyunçulara WebSocket ilə ötürülür.
+- Sedan prototipi, sürmə, əyləc və sürət göstəricisi.
 
-### Köhnə prototip
-- `game/` qovluğundakı Godot layihəsi saxlanılır; cari aktiv klient PlayCanvas-dır.
+### Sosial və multiplayer
+- Hesab qeydiyyatı/girişi, JWT sessiyası və real vaxt oyunçu mövqeləri.
+- Şəhər çat sistemi.
+- Dostluq sorğusu göndərmə, qəbul etmə və dost siyahısı.
+- Multiplayer emote sinxronizasiyası.
 
-## Lokal build
+### İqtisadiyyat və rol sistemləri
+- PostgreSQL-də saxlanılan nağd pul, bank balansı, peşə və tapşırıq irəliləyişi.
+- Polis, həkim, taksi, market işçisi və mexanik peşələri.
+- Tapşırıq irəliləyişi yalnız uyğun iş yerinə yaxın olduqda artır; hər 3 tapşırıq üçün 250 ₼ mükafat.
+- Banka pul yatırma və bankdan pul çıxarma.
+- 3,500 ₼-ə Bakı Sedan almaq və 1,200 ₼-ə mərkəz mənzili kirayələmək.
+- Saç və geyim seçimlərinin profilə yazılması.
+
+## Lokal web build
 
 ```sh
 cd web
 npm install
 npm run build
+npm run dev
 ```
 
-Build nəticəsi `web/dist/` qovluğuna yazılır. GitHub Actions hər `web/**` dəyişikliyində istehsal build-i yoxlayır və artifact yaradır.
+İstehsal build-i `web/dist/` qovluğuna yazılır. GitHub Actions hər web dəyişikliyində Vite build yoxlamasını işə salır.
 
 ## Server mühiti
 
-Server üçün aşağıdakı mühit dəyişənləri tələb olunur:
+```sh
+cd server
+npm install
+npm start
+```
 
+Tələb olunan mühit dəyişənləri:
 - `DATABASE_URL` — PostgreSQL bağlantısı
 - `JWT_SECRET` — ən azı 32 simvolluq təsadüfi gizli açar
 - `PGSSL=true` — PostgreSQL SSL tələb olunursa
 - `PORT` — platformanın təyin etdiyi port
 
-Render konfiqurasiyası `render.yaml` faylındadır. API sağlamlıq yoxlaması `/health`, xəritə endpoint-i `/api/map/baku` ünvanındadır.
+Render konfiqurasiyası `render.yaml` faylındadır. Sağlamlıq yoxlaması `/health` ünvanındadır.
 
-## Məhdudiyyətlər
+## Hələ tamamlanmalı mərhələlər
 
-- Şəhər hazırda kompakt 3D blok modelidir; binaların interyerləri, peşələr üzrə real server tapşırıqları və tam 3D assetlər hələ hazırlanmalıdır.
-- Avtomobil sadə prototip geometriyası və arcade idarəetməsidir; real fizika sistemi deyil.
-- Peşə seçimi və pul göstəricisi hazırda klient prototipidir; serverdə saxlanmır. Multiplayer mövqe sinxronizasiyası ilkin səviyyədədir; server-authoritative fizika, lag compensation və davamlı dünya hələ yoxdur.
-- Səsli söhbət hazır deyil; serverdə yalnız siqnal ötürməsi üçün ilkin yer saxlanılıb.
-- Android APK paketlənməsi, imzalanma və real cihaz testləri ayrıca mərhələdir.
-- GitHub Actions build artifact-i özü ictimai veb-hostinq deyil.
+- Hazır keyfiyyətli humanoid və avtomobil 3D modelləri, tam skelet animasiyaları.
+- Peşələr üçün fərqli, mərhələli missiyalar və NPC-lərlə qarşılıqlı əlaqə.
+- Ev interyerləri, qaraj ekranı və avtomobil parkı.
+- Dostlarla şəxsi mesajlaşma, tədbirlər və səsli söhbət.
+- Server-authoritative avtomobil fizikası və daha güclü multiplayer anti-cheat.
+- Real Android cihazlarda performans, toxunma və APK testləri.
 
 ## Təhlükəsizlik
 
-Heç vaxt parol, JWT secret, Neon bağlantı sirri, imza keystore-u və ya token-i Git-ə əlavə etməyin. Bu dəyərlər hosting platformasının environment variables və GitHub Actions secrets bölməsində saxlanmalıdır.
+Parol, JWT secret, PostgreSQL bağlantı sirri, imza keystore-u və token-ləri Git-ə əlavə etməyin. Bu dəyərlər hosting mühitinin secret/environment variables bölməsində saxlanmalıdır.
