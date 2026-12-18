@@ -16,7 +16,7 @@ Azərbaycan mövzulu, kiçik sosial şəhər məhəlləsində keçən mobil mult
 - Gündüz/gecə işıq dövrü, duman, kölgələr, yol nişanları, səki və küçə dekorasiyası.
 - Minimap və mobil ölçülərə uyğun şüşə HUD.
 - Personaj üçün saç rəngi və geyim seçimi.
-- Rəqs, oturma və salamlaşma emote-ları; digər oyunçulara WebSocket ilə ötürülür.
+- Skeletli GLB personajı, prosedural yeriş/qaçış və rəqs/salam animasiyaları; emote-lar digər oyunçulara WebSocket ilə ötürülür.
 - Sedan prototipi, ön təkər sükanı, dönmə zamanı təkər hərəkəti, əyləc stop işıqları və sürət göstəricisi.
 - Polis, xəstəxana, market, kafe, avtoservis və yanacaqdoldurma məntəqəsində hərəkət edən NPC-lər; yaxınlaşaraq mobil düymə ilə dialoq açmaq və NPC-ləri minimapda görmək.
 - Polis, həkim, market işçisi və mexanik peşələrinə uyğun NPC-lərlə danışaraq birbaşa işə qəbul olunmaq.
@@ -64,7 +64,7 @@ Render konfiqurasiyası `render.yaml` faylındadır. Sağlamlıq yoxlaması `/he
 
 ## Hələ tamamlanmalı mərhələlər
 
-- Hazır keyfiyyətli humanoid və avtomobil 3D modelləri, tam skelet animasiyaları.
+- Skelet animasiyalarının daha təbii blend/interpolasiyası və real cihazlarda model/rig optimizasiyası.
 - Peşələr üçün fərqli, mərhələli missiyalar və NPC-lərlə qarşılıqlı əlaqə.
 - Ev interyerləri, qaraj ekranı və avtomobil parkı.
 - Dostlarla şəxsi mesajlaşma, tədbirlər və səsli söhbət.
