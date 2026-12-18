@@ -76,3 +76,11 @@ DROP TRIGGER IF EXISTS players_username_case_insensitive_guard ON players;
 CREATE TRIGGER players_username_case_insensitive_guard
 BEFORE INSERT OR UPDATE OF username ON players
 FOR EACH ROW EXECUTE FUNCTION prevent_case_insensitive_duplicate_username();
+
+ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS mission_completed_count INTEGER NOT NULL DEFAULT 0 CHECK (mission_completed_count >= 0);
+CREATE TABLE IF NOT EXISTS player_achievements (
+ player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+ achievement_key VARCHAR(40) NOT NULL,
+ unlocked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ PRIMARY KEY(player_id,achievement_key)
+);
