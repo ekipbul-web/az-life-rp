@@ -1,51 +1,79 @@
 # AZ Life RP
 
-Azərbaycan mövzulu, kiçik sosial şəhər məhəlləsində keçən mobil multiplayer roleplay oyunu.
+Azərbaycan mövzulu mobil multiplayer roleplay oyunu. Aktiv klient Babylon.js + Vite (`web/`), server Node.js + Express + PostgreSQL + WebSocket (`server/`).
 
-## Aktiv layihə
+## Oyun sistemləri
 
-**Aktiv klient:** Babylon.js + Vite (`web/`).
-**Server:** Node.js, Express, PostgreSQL və WebSocket (`server/`).
-**Platforma hədəfi:** mobil brauzer və Android cihazlar; kompakt xəritə və zəif cihazlara uyğun optimizasiya.
+- Kompakt Bakı məhəlləsi, polis, xəstəxana, market, kafe, servis, yanacaq məntəqəsi və yaşayış binaları.
+- Skeletli `man_player.glb` personajı, prosedural animasiyalar, oyunçu/NPC ad lövhələri və çat balonları.
+- Mobil joystick, klaviatura (WASD/ox düymələri), gamepad, qaçış və tullanma.
+- BMW Sport Sedan, BMW Coupe və Bakı Sedan; BMW modelləri yalnız seçildikdə yüklənir, seçilmiş avtomobil profildə yadda saxlanır.
+- Multiplayer avtomobil vəziyyəti və 140 m radiusda oyunçu mövqelərinin sinxronizasiyası.
+- Gündüz/gecə, yağış/duman/açıq hava, aşağı poliqonlu trafik və kirayə mənzil interyeri.
+- Adaptiv render keyfiyyəti, yüngülləşdirilmiş kölgə yumşaltması və səs effektləri.
+- Azərbaycan, Türk, İngilis və Rus dillərində əsas menyu/idarəetmə etiketləri.
 
-## AZ Life RP 2.0 sistemləri
+## Missiyalar və iqtisadiyyat
 
-### Oyun və vizual
-- Kompakt Bakı məhəlləsi: polis bölməsi, xəstəxana, market, kafe, yaşayış binaları və avtoservis.
-- Üçüncü şəxs kamera, toxunma joystick-i, qaçış və tullanma.
-- Gündüz/gecə işıq dövrü, duman, kölgələr, yol nişanları, səki və küçə dekorasiyası.
-- Minimap və mobil ölçülərə uyğun şüşə HUD.
-- Personaj üçün saç rəngi və geyim seçimi.
-- Skeletli GLB personajı, prosedural yeriş/qaçış və rəqs/salam animasiyaları; emote-lar digər oyunçulara WebSocket ilə ötürülür.
-- Sedan prototipi, ön təkər sükanı, dönmə zamanı təkər hərəkəti, əyləc stop işıqları və sürət göstəricisi.
-- Polis, xəstəxana, market, kafe, avtoservis və yanacaqdoldurma məntəqəsində hərəkət edən NPC-lər; yaxınlaşaraq mobil düymə ilə dialoq açmaq və NPC-ləri minimapda görmək.
-- Polis, həkim, market işçisi və mexanik peşələrinə uyğun NPC-lərlə danışaraq birbaşa işə qəbul olunmaq.
-
-### Sosial və multiplayer
-- Hesab qeydiyyatı/girişi, JWT sessiyası və real vaxt oyunçu mövqeləri.
-- Şəhər çat sistemi.
-- Dostluq sorğusu göndərmə, qəbul etmə və dost siyahısı.
-- Multiplayer emote sinxronizasiyası.
-
-### İqtisadiyyat və rol sistemləri
-- PostgreSQL-də saxlanılan nağd pul, bank balansı, peşə və tapşırıq irəliləyişi.
 - Polis, həkim, taksi, market işçisi və mexanik peşələri.
-- Tapşırıq irəliləyişi yalnız uyğun iş yerinə yaxın olduqda artır; hər 3 tapşırıq üçün 250 ₼ mükafat.
-- Banka pul yatırma və bankdan pul çıxarma.
-- 3,500 ₼-ə Bakı Sedan almaq, yanacağın sərfiyyatı və 300 ₼-ə yanacaqdoldurma məntəqəsində doldurmaq; 1,200 ₼-ə mərkəz mənzili kirayələmək.
-- Saç və geyim seçimlərinin profilə yazılması.
+- Hər peşə üçün 3 mərhələli missiya marşrutu.
+- Missiya tamamlama və yanacaq doldurma yoxlamaları API-dən göndərilən koordinatlara deyil, autentifikasiya olunmuş WebSocket sessiyasının serverdə qəbul etdiyi son mövqeyə əsaslanır.
+- Hər missiyaya 100 ₼, hər üçüncü missiyaya əlavə 150 ₼.
+- Nağd pul, bank, mənzil, avtomobil, yanacaq və görünüş seçimləri PostgreSQL-də saxlanılır.
+- Yanacaq server vaxtı və serverin ölçdüyü hərəkət sürəti əsasında sərf olunur; client yanacaq azaltma endpoint-i yoxdur.
+
+## Sosial və moderasiya
+
+- JWT hesabları, eyni hesab üçün tək aktiv multiplayer sessiyası.
+- Şəhər çatı, söyüş filtri, çat sürət limiti və müvəqqəti mute.
+- Şəxsi mesaj: `/w istifadəçi mesaj`.
+- Şikayət: `/report istifadəçi səbəb`.
+- Admin mute: `/mute istifadəçi dəqiqə`.
+- Dostluq sorğuları, qəbul, rədd/silmə və onlayn status.
+- Admin şikayət siyahısı: `GET /api/moderation/reports`.
+
+### Admin rolunun verilməsi
+
+Admin rolunu etibarlı PostgreSQL idarəçisi verir:
+
+```sql
+UPDATE players SET role = 'admin' WHERE lower(username) = lower('ADMIN_USERNAME');
+```
+
+Admin yenidən daxil olduqda rol WebSocket sessiyasına yüklənir. Admin əmrləri serverdə rol yoxlamasından keçir.
+
+## Təhlükəsizlik və CI
+
+- Case-insensitive istifadəçi adı unikallığı.
+- Giriş cəhdlərinin username və IP üzrə limitlənməsi; ortaq mobil IP-lərdə adi istifadəçiləri bloklamamaq üçün IP limiti yumşaldılıb.
+- WebSocket hərəkət sürəti/teleport yoxlaması və yaxın oyunçulara mövqe yayımı.
+- PostgreSQL idle connection xətası idarəsi, WebSocket heartbeat və təhlükəsiz shutdown.
+- Node.js unit testləri: `cd server && npm test`.
+- Tək GitHub Actions workflow server sintaksis/test yoxlaması və Vite production build-i icra edir, npm lock fayllarını yaradır.
+- Service worker versiyalı keş istifadə edir; yeni GLB asset yayımlananda `ASSET_VERSION` artırılmalıdır. API və WebSocket sorğuları keşlənmir.
+
+**Anti-cheat məhdudiyyəti:** server WebSocket-dən gələn mövqeləri sürət üzrə yoxlayır və missiya/yanacaq əməliyyatlarını həmin qəbul edilmiş mövqeyə bağlayır. Tam server-authoritative fizika — serverin hərəkəti input-lardan özü simulyasiya etməsi — ayrıca gələcək mərhələdir. Bütün mümkün speed-hack üsullarının aradan qalxdığı iddia edilmir.
 
 ## Konfiqurasiya
 
-| Dəyişən | Harada | Təsvir |
-|---|---|---|
-| `VITE_API_URL` | `web/.env` | Backend ünvanı; boş olduqda standart Render API-si istifadə edilir. |
-| `ALLOWED_ORIGINS` | Server mühiti | İcazəli veb origin-ləri vergüllə ayırın; boş olduqda bütün origin-lər açıqdır. |
-| `DATABASE_URL`, `JWT_SECRET`, `PGSSL`, `PORT` | Server mühiti | PostgreSQL bağlantısı, JWT açarı, SSL seçimi və server portu. |
+Server:
+- `DATABASE_URL` — PostgreSQL bağlantısı
+- `JWT_SECRET` — ən azı 32 simvolluq təsadüfi secret
+- `PGSSL=true` — PostgreSQL SSL tələb olunursa
+- `PORT` — hosting portu
+- `ALLOWED_ORIGINS` — vergüllə ayrılmış frontend origin-ləri
 
-Serverdə `JWT_SECRET` ən azı 32 simvol olmalıdır. İstehsal mühitində `ALLOWED_ORIGINS` üçün oyunun domenini açıq şəkildə təyin edin.
+Web:
+- `VITE_API_URL` — backend URL; boşdursa Render default API istifadə olunur.
 
-## Lokal web build
+## Lokal işə salma
+
+```sh
+cd server
+npm install
+npm test
+npm start
+```
 
 ```sh
 cd web
@@ -54,33 +82,6 @@ npm run build
 npm run dev
 ```
 
-İstehsal build-i `web/dist/` qovluğuna yazılır. GitHub Actions hər web dəyişikliyində Vite build yoxlamasını işə salır.
+## Test məhdudiyyətləri
 
-## Server mühiti
-
-```sh
-cd server
-npm install
-npm start
-```
-
-Tələb olunan mühit dəyişənləri:
-- `DATABASE_URL` — PostgreSQL bağlantısı
-- `JWT_SECRET` — ən azı 32 simvolluq təsadüfi gizli açar
-- `PGSSL=true` — PostgreSQL SSL tələb olunursa
-- `PORT` — platformanın təyin etdiyi port
-
-Render konfiqurasiyası `render.yaml` faylındadır. Sağlamlıq yoxlaması `/health` ünvanındadır.
-
-## Hələ tamamlanmalı mərhələlər
-
-- Skelet animasiyalarının daha təbii blend/interpolasiyası və real cihazlarda model/rig optimizasiyası.
-- Peşələr üçün fərqli, mərhələli missiyalar və NPC-lərlə qarşılıqlı əlaqə.
-- Ev interyerləri, qaraj ekranı və avtomobil parkı.
-- Dostlarla şəxsi mesajlaşma, tədbirlər və səsli söhbət.
-- Server-authoritative avtomobil fizikası və daha güclü multiplayer anti-cheat.
-- Real Android cihazlarda performans, toxunma və APK testləri.
-
-## Təhlükəsizlik
-
-Parol, JWT secret, PostgreSQL bağlantı sirri, imza keystore-u və token-ləri Git-ə əlavə etməyin. Bu dəyərlər hosting mühitinin secret/environment variables bölməsində saxlanmalıdır.
+Node.js sintaksis yoxlamaları və server domain unit testləri CI-də icra olunur. Real Android cihazında, brauzer multiplayer sessiyasında və canlı PostgreSQL mühitində end-to-end test ayrıca aparılmalıdır. 3D model görünüşü və mobil FPS cihazdan asılıdır.
