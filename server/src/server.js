@@ -116,12 +116,12 @@ async function ensureProfile(playerId) {
   await pool.query('INSERT INTO player_profiles(player_id) VALUES($1) ON CONFLICT(player_id) DO NOTHING', [playerId]);
 }
 function profilePayload(row) {
-  return { cash: row.cash, bank: row.bank, job: row.job, taskProgress: row.task_progress, home: row.home, vehicle: row.vehicle, selectedVehicle: row.selected_vehicle || 'default', fuel: row.fuel, hair: row.hair, outfit: row.outfit };
+  return { cash: row.cash, bank: row.bank, job: row.job, taskProgress: row.task_progress, home: row.home, vehicle: row.vehicle, selectedVehicle: row.selected_vehicle || 'default', missionCount: Number(row.mission_completed_count || 0), fuel: row.fuel, hair: row.hair, outfit: row.outfit };
 }
 app.get('/api/profile', requireAuth, async (req, res) => {
   try {
     await ensureProfile(req.player.sub);
-    const result = await pool.query('SELECT cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,hair,outfit FROM player_profiles WHERE player_id=$1', [req.player.sub]);
+    const result = await pool.query('SELECT cash,bank,job,task_progress,home,vehicle,selected_vehicle,mission_completed_count,fuel,hair,outfit FROM player_profiles WHERE player_id=$1', [req.player.sub]);
     res.json({ profile: profilePayload(result.rows[0]) });
   } catch (error) { console.error('profile failed', error.message); res.status(500).json({ error: 'Profil yüklənmədi.' }); }
 });
@@ -149,8 +149,8 @@ app.post('/api/missions/complete',requireAuth,async(req,res)=>{
  try{await ensureProfile(req.player.sub);const player=onlinePlayer(req.player.sub);if(!player)return res.status(409).json({error:'Missiya üçün oyuna qoşulmalısan.'});
  const q=await pool.query('SELECT job,task_progress,mission_step FROM player_profiles WHERE player_id=$1',[req.player.sub]);const row=q.rows[0],route=MISSION_ROUTES[row.job]||[];if(!route.length)return res.status(400).json({error:'Əvvəl peşə seç.'});
  const step=Number(row.mission_step||0)%route.length,target=route[step];if(!isNearPosition(player,target,8))return res.status(400).json({error:'Missiya nöqtəsinə yaxınlaş və tapşırığı orada tamamla.'});
- const payout=missionPayout(row.task_progress);const u=await pool.query(`UPDATE player_profiles SET cash=cash+$3,task_progress=CASE WHEN task_progress=2 THEN 0 ELSE task_progress+1 END,mission_step=(mission_step+1)%$2,last_task_at=NOW(),updated_at=NOW() WHERE player_id=$1 AND (last_task_at IS NULL OR last_task_at<NOW()-INTERVAL '35 seconds') RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,hair,outfit,mission_step`,[req.player.sub,route.length,payout]);
- if(!u.rowCount)return res.status(429).json({error:'Növbəti missiya üçün 35 saniyə gözlə.'});const next=Number(u.rows[0].mission_step)%route.length;res.json({profile:profilePayload(u.rows[0]),reward:payout,mission:route[next],step:next+1,total:route.length});
+ const payout=missionPayout(row.task_progress);const u=await pool.query(`UPDATE player_profiles SET cash=cash+$3+CASE WHEN mission_completed_count=9 THEN 500 ELSE 0 END,mission_completed_count=mission_completed_count+1,task_progress=CASE WHEN task_progress=2 THEN 0 ELSE task_progress+1 END,mission_step=(mission_step+1)%$2,last_task_at=NOW(),updated_at=NOW() WHERE player_id=$1 AND (last_task_at IS NULL OR last_task_at<NOW()-INTERVAL '35 seconds') RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,hair,outfit,mission_step`,[req.player.sub,route.length,payout]);
+ if(!u.rowCount)return res.status(429).json({error:'Növbəti missiya üçün 35 saniyə gözlə.'});const achievement=Number(u.rows[0].mission_completed_count)===10;if(achievement)await pool.query("INSERT INTO player_achievements(player_id,achievement_key) VALUES($1,'first_10_missions') ON CONFLICT DO NOTHING",[req.player.sub]);const reward=payout+(achievement?500:0);const next=Number(u.rows[0].mission_step)%route.length;res.json({profile:profilePayload(u.rows[0]),reward,achievement,mission:route[next],step:next+1,total:route.length});
  }catch(error){console.error('mission completion failed',error.message);res.status(500).json({error:'Missiya tamamlanmadı.'});}
 });
 app.post('/api/profile/vehicle/buy', requireAuth, async (req, res) => {
