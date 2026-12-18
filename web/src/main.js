@@ -451,6 +451,15 @@ npcJobButton.onclick = async () => {
   await loadMission();
   npcJobButton.classList.add('hidden');
 };
+const homeInterior=new TransformNode('Rent apartment interior',scene);
+box('Apartment floor',70,.02,70,12,.18,12,materials.pavement,homeInterior);
+box('Apartment back wall',70,1.6,76,12,3.2,.25,materials.house,homeInterior);
+box('Apartment left wall',64,1.6,70,.25,3.2,12,materials.house,homeInterior);
+box('Apartment right wall',76,1.6,70,.25,3.2,12,materials.house,homeInterior);
+box('Apartment sofa',67.5,.55,72.5,3.1,.85,1.2,materials.blue,homeInterior);
+box('Apartment table',72.5,.55,72.2,2.1,.18,1.2,materials.trunk,homeInterior);
+box('Apartment bed',73,.42,67.1,2.8,.35,3.4,materials.hospital,homeInterior);
+homeInterior.setEnabled(false);
 const camera = new ArcRotateCamera('Follow camera', Math.PI / 2, 1.12, 7.5, new Vector3(0, 1, 8), scene);
 camera.lowerRadiusLimit = 4.5; camera.upperRadiusLimit = 10; camera.lowerBetaLimit = 0.75; camera.upperBetaLimit = 1.42;
 camera.panningSensibility = 0; camera.wheelPrecision = 45; camera.attachControl(canvas, true);
@@ -509,6 +518,14 @@ for (const x of [-1, 1]) for (const z of [-1.35, 1.35]) {
   wheels.push({ pivot, roll: wheel, front: z < 0 });
 }
 car.getChildMeshes().forEach(mesh => shadowGenerator.addShadowCaster(mesh));
+// Low-poly traffic moves along the avenue for a livelier city without heavy physics.
+const trafficCars=[];
+for(let i=0;i<4;i++){
+ const root=new TransformNode('Traffic '+i,scene),paint=mat('Traffic paint '+i,[[.58,.13,.11],[.12,.3,.42],[.66,.62,.48],[.16,.18,.2]][i],.4);
+ box('Traffic body '+i,0,.58,0,1.7,.48,3.2,paint,root);box('Traffic cabin '+i,0,1.03,.12,1.35,.48,1.5,materials.glass,root);
+ for(const side of [-1,1])for(const z of [-1,1]){const tire=cylinder('Traffic tyre '+i,side*.86,.38,z,.58,.18,materials.rubber,root);tire.rotation.z=Math.PI/2;}
+ root.position.set(-75+i*38,0,i%2?4.4:-4.4);root.rotation.y=i%2?Math.PI/2:-Math.PI/2;trafficCars.push({root,speed:i%2?-3.4:2.8});
+}
 
 // BMW GLB qarajı: əsas fizika mövcud avtomobil kökündə qalır, vizual model dəyişir.
 const proceduralCarMeshes = car.getChildMeshes().slice();
@@ -795,6 +812,7 @@ document.addEventListener('visibilitychange', () => {
 
 
 let profile = { cash: 1250, bank: 0, job: 'İşsiz', taskProgress: 0, home: null, vehicle: null, selectedVehicle:'default', fuel: 100, hair: 'Qara', outfit: 'Şəhər geyimi' };
+let isInsideHome=false;
 const cashEl = document.querySelector('#cashValue'), bankEl = document.querySelector('#bankValue');
 const jobEl = document.querySelector('#jobValue'), taskEl = document.querySelector('#taskValue');
 const fuelEl = document.querySelector('#fuelValue');
@@ -827,6 +845,8 @@ function renderProfile() {
   fuelEl.textContent = Number(profile.fuel ?? 100) + '%';
   document.querySelector('#homeValue').textContent = profile.home || 'Yoxdur';
   document.querySelector('#vehicleValue').textContent = profile.vehicle || 'Boş';
+  document.querySelector('#homeEnter').disabled=!profile.home;
+  document.querySelector('#homeEnter').textContent=isInsideHome?'EVDƏN ÇIX':'EVƏ DAXİL OL';
   document.querySelector('#hairSelect').value = profile.hair;
   document.querySelector('#outfitSelect').value = profile.outfit;
   applyAppearance();
@@ -896,6 +916,13 @@ document.querySelector('#taskComplete').onclick=async()=>{
 };
 document.querySelector('#buyVehicle').onclick = () => profileAction('/api/profile/vehicle/buy', 'POST', null, 'Bakı Sedan qarajına əlavə edildi!');
 document.querySelector('#rentHome').onclick = () => profileAction('/api/profile/home/rent', 'POST', null, 'Mərkəz mənzili kirayələndi!');
+document.querySelector('#homeEnter').onclick=()=>{
+ if(!profile.home)return notify('Əvvəl mənzil kirayələ.','warn');
+ isInsideHome=!isInsideHome;homeInterior.setEnabled(isInsideHome);
+ if(isInsideHome){if(driving)driveButton.click();player.position.set(70,0,70);camera.target.set(70,1,70);}
+ else{player.position.set(48,0,8);camera.target.set(48,1,8);}
+ document.querySelector('#homeEnter').textContent=isInsideHome?'EVDƏN ÇIX':'EVƏ DAXİL OL';
+};
 document.querySelector('#refuel').onclick = () => profileAction('/api/profile/fuel/refill','POST',null,'Yanacaq çəni dolduruldu!');
 document.querySelector('#bankToggle').onclick = () => document.querySelector('#bankPanel').classList.toggle('hidden');
 async function bankAction(action) {
@@ -911,6 +938,10 @@ document.querySelector('#outfitSelect').onchange = e => profileAction('/api/prof
 renderProfile();
 
 let dayClock=0,mapTick=0,qualityTick=0,audioEnabled=true,audioContext=null;
+let currentWeather='clear';const rainDrops=[];const rainMaterial=mat('Rain', [.55,.72,.82],.2);
+for(let i=0;i<32;i++){const drop=MeshBuilder.CreateBox('Rain drop '+i,{width:.018,height:.55,depth:.018},scene);drop.material=rainMaterial;drop.isPickable=false;drop.setEnabled(false);rainDrops.push(drop);}
+function setWeather(kind){currentWeather=['clear','fog','rain'].includes(kind)?kind:'clear';rainDrops.forEach(d=>d.setEnabled(currentWeather==='rain'));scene.fogDensity=currentWeather==='fog'?.006:currentWeather==='rain'?.003:.0017;const select=document.querySelector('#weatherSelect');if(select)select.value=currentWeather;localStorage.setItem('azlife_weather',currentWeather);}
+const weatherSelect=document.querySelector('#weatherSelect');if(weatherSelect){setWeather(localStorage.getItem('azlife_weather')||'clear');weatherSelect.onchange=()=>setWeather(weatherSelect.value);}
 function playUiSound(){if(!audioEnabled)return;try{audioContext||=new(window.AudioContext||window.webkitAudioContext)();const o=audioContext.createOscillator(),g=audioContext.createGain();o.frequency.value=560;g.gain.setValueAtTime(.035,audioContext.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioContext.currentTime+.07);o.connect(g);g.connect(audioContext.destination);o.start();o.stop(audioContext.currentTime+.07);}catch{}}
 document.addEventListener('click',e=>{if(e.target.closest('button'))playUiSound();});
 document.querySelector('#audioToggle')?.addEventListener('click',e=>{audioEnabled=!audioEnabled;e.currentTarget.textContent='SƏS EFFEKTİ: '+(audioEnabled?'AÇIQ':'SÖNÜLÜ');});
@@ -958,6 +989,8 @@ function updateDayNight(dt) {
 engine.runRenderLoop(() => {
   const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
   updateDayNight(dt); readKeyboardGamepad();
+  for(const traffic of trafficCars){traffic.root.position.x+=traffic.speed*dt;if(traffic.root.position.x>92)traffic.root.position.x=-92;if(traffic.root.position.x< -92)traffic.root.position.x=92;}
+  if(currentWeather==='rain')for(const drop of rainDrops){if(drop.position.y<0)drop.position.set(player.position.x+(Math.random()-.5)*32,13+Math.random()*4,player.position.z+(Math.random()-.5)*32);else{drop.position.x+=dt*1.2;drop.position.y-=dt*15;}}
   qualityTick+=dt;if(qualityTick>5){qualityTick=0;const fps=engine.getFps();if(fps<27){engine.setHardwareScalingLevel(Math.min(2.2,engine.getHardwareScalingLevel()+.25));shadowGenerator.blurKernel=4;}else if(fps>52){engine.setHardwareScalingLevel(Math.max(1,engine.getHardwareScalingLevel()-.1));shadowGenerator.blurKernel=8;}}
   mapTick += dt; if (mapTick > 0.12) { mapTick = 0; drawMinimap(); findNearbyNpc(); }
   for (const npc of cityNpcs) {
@@ -1031,8 +1064,9 @@ engine.runRenderLoop(() => {
     const speed = sprinting ? 8.5 : 5.2;
     const nx = player.position.x + velocity.x * speed * dt, nz = player.position.z + velocity.z * speed * dt;
     const blocked = (x, z) => colliders.some(b => x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ);
-    if (!blocked(nx, player.position.z)) player.position.x = nx;
-    if (!blocked(player.position.x, nz)) player.position.z = nz;
+    const minBound=isInsideHome?65:-92,maxBound=isInsideHome?75:92;
+    if (nx>minBound&&nx<maxBound&&!blocked(nx, player.position.z)) player.position.x = nx;
+    if (nz>minBound&&nz<maxBound&&!blocked(player.position.x, nz)) player.position.z = nz;
     player.position.y += jumpV * dt;
     if (!grounded) { jumpV -= 18 * dt; if (player.position.y <= 0) { player.position.y = 0; jumpV = 0; grounded = true; } }
     camera.target.copyFrom(player.position);
