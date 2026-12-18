@@ -975,3 +975,5 @@ if (savedToken) {
   document.querySelector('#appearancePanel').classList.remove('hidden');
   statusEl.textContent = 'SESSİYA BƏRPA EDİLİR...'; loadProfile(); loadFriends(); connectSocket();
 }
+
+if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(() => {});
