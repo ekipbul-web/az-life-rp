@@ -21,8 +21,39 @@ console.log('Database schema is ready.');
 const app = express();
 app.disable('x-powered-by');
 app.use(helmet());
-app.use(cors({ origin: true }));
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(v => v.trim()).filter(Boolean);
+app.use(cors({
+  origin: (origin, cb) => cb(null, !origin || !ALLOWED_ORIGINS.length || ALLOWED_ORIGINS.includes(origin)),
+  methods: ['GET', 'POST', 'PATCH'],
+  maxAge: 600
+}));
 app.use(express.json({ limit: '16kb' }));
+
+// IP üzrə sliding-window limit: giriş cəhdlərini və profil API-sini qoruyur.
+function rateLimit({ windowMs, max, message }) {
+  const hits = new Map();
+  setInterval(() => {
+    const now = Date.now();
+    for (const [key, value] of hits) if (value.reset < now) hits.delete(key);
+  }, windowMs).unref();
+  return (req, res, next) => {
+    const key = req.ip, now = Date.now();
+    const entry = hits.get(key);
+    if (!entry || entry.reset < now) {
+      hits.set(key, { count: 1, reset: now + windowMs });
+      return next();
+    }
+    if (++entry.count > max) {
+      res.set('Retry-After', String(Math.ceil((entry.reset - now) / 1000)));
+      return res.status(429).json({ error: message || 'Çox sorğu göndərildi. Bir az gözləyin.' });
+    }
+    next();
+  };
+}
+app.set('trust proxy', 1);
+app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, max: 30, message: 'Çox giriş cəhdi. 15 dəqiqə sonra yenidən yoxlayın.' }));
+app.use('/api/profile', rateLimit({ windowMs: 60 * 1000, max: 120 }));
+app.use('/api/friends', rateLimit({ windowMs: 60 * 1000, max: 120 }));
 
 // Cached OpenStreetMap extract for the Baku playable area.
 // Fetching map data server-side avoids browser CORS restrictions and protects Overpass from every-client requests.
@@ -265,6 +296,8 @@ app.post('/api/friends/accept', requireAuth, async (req, res) => {
 const server = createServer(app);
 const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
 const clients = new Map();
+const MAX_SPEED = 30;
+const CHAT_MIN_INTERVAL = 700;
 function send(ws, data) { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data)); }
 function broadcast(data, except = null) {
   const raw = JSON.stringify(data);
@@ -280,15 +313,24 @@ wss.on('connection', (ws, req) => {
   try { payload = jwt.verify(url.searchParams.get('token') || '', JWT_SECRET, { issuer: 'az-life-rp' }); }
   catch { ws.close(1008, 'Authentication required'); return; }
   const player = { id: String(payload.sub), username: payload.username, x: 0, y: 0, z: 0, room: 'baku' };
+  // Eyni hesab üçün yalnız bir aktiv multiplayer sessiyası.
+  for (const [other, info] of clients) if (info.id === player.id) other.close(4000, 'Signed in elsewhere');
+  const state = { lastChat: 0, lastPosition: 0 };
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
   clients.set(ws, player);
   send(ws, { type: 'welcome', player, online: clients.size });
   broadcast({ type: 'presence', username: player.username, online: clients.size }, ws);
   ws.on('message', async raw => {
     let msg;
-    try { msg = JSON.parse(raw.toString()); } catch { return send(ws, { type: 'error', error: 'Invalid JSON' }); }
+    try { msg = JSON.parse(raw.toString()); }
+    catch { return send(ws, { type: 'error', error: 'Invalid JSON' }); }
     if (msg.type === 'chat') {
       const text = String(msg.text || '').trim().slice(0, 500);
       if (!text) return;
+      const now = Date.now();
+      if (now - state.lastChat < CHAT_MIN_INTERVAL) return send(ws, { type: 'error', error: 'Çox sürətli yazırsınız. Bir az gözləyin.' });
+      state.lastChat = now;
       try {
         await pool.query('INSERT INTO chat_messages(player_id,username,message) VALUES($1,$2,$3)', [player.id, player.username, text]);
         broadcast({ type: 'chat', username: player.username, text, at: new Date().toISOString() });
@@ -297,18 +339,53 @@ wss.on('connection', (ws, req) => {
       const p = msg.position || {};
       const values = [p.x, p.y, p.z].map(Number);
       if (!values.every(Number.isFinite) || values.some(v => Math.abs(v) > 10000)) return;
+      const now = Date.now();
+      if (state.lastPosition) {
+        const elapsed = Math.max(0.05, (now - state.lastPosition) / 1000);
+        const distance = Math.hypot(values[0] - player.x, values[2] - player.z);
+        if (distance / elapsed > MAX_SPEED) {
+          send(ws, { type: 'position_reset', position: { x: player.x, y: player.y, z: player.z } });
+          return;
+        }
+      }
+      state.lastPosition = now;
       [player.x, player.y, player.z] = values;
       broadcast({ type: 'player_position', player }, ws);
     } else if (msg.type === 'emote') {
       const emote = String(msg.emote || '');
-      if (!['dance','sit','wave'].includes(emote)) return;
+      if (!['dance', 'sit', 'wave'].includes(emote)) return;
       broadcast({ type: 'player_emote', username: player.username, emote }, ws);
     } else if (msg.type === 'voice_signal') {
-      // Signaling relay only: clients still need a WebRTC-capable voice implementation.
       const target = [...clients.entries()].find(([, value]) => value.username === msg.to);
       if (target) send(target[0], { type: 'voice_signal', from: player.username, signal: msg.signal });
     }
   });
-  ws.on('close', () => { clients.delete(ws); broadcast({ type: 'presence', username: player.username, online: clients.size }); });
+  ws.on('close', () => {
+    clients.delete(ws);
+    broadcast({ type: 'player_left', username: player.username, online: clients.size });
+    broadcast({ type: 'presence', username: player.username, online: clients.size });
+  });
 });
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (ws.isAlive === false) { ws.terminate(); continue; }
+    ws.isAlive = false;
+    ws.ping();
+  }
+}, 30000);
+heartbeat.unref();
 server.listen(PORT, '0.0.0.0', () => console.log(`AZ Life RP server listening on ${PORT}`));
+
+async function shutdown(signal) {
+  console.log(`${signal} received, shutting down...`);
+  clearInterval(heartbeat);
+  for (const ws of wss.clients) ws.close(1001, 'Server restarting');
+  server.close(async () => {
+    await pool.end().catch(() => {});
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 10000).unref();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('unhandledRejection', error => console.error('unhandledRejection', error?.message || error));
