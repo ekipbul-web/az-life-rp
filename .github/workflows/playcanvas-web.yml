@@ -1,22 +1,64 @@
-name: AZ Life RP - Babylon.js Web Build
+name: AZ Life RP CI
 on:
   push:
     branches: [main]
     paths:
       - "web/**"
+      - "server/**"
+      - ".github/workflows/playcanvas-web.yml"
+  pull_request:
+    paths:
+      - "web/**"
+      - "server/**"
       - ".github/workflows/playcanvas-web.yml"
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
-  build:
+  lockfiles:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install dependencies
+      - name: Generate deterministic npm lockfiles
+        run: |
+          (cd server && npm install --package-lock-only --ignore-scripts --no-audit --no-fund)
+          (cd web && npm install --package-lock-only --ignore-scripts --no-audit --no-fund)
+      - name: Commit lockfiles when changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add server/package-lock.json web/package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: add deterministic npm lockfiles"
+            git push origin HEAD:${GITHUB_REF_NAME} || echo "Lockfile push blocked by repository permissions."
+          fi
+  server-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install server dependencies
+        working-directory: server
+        run: npm install
+      - name: Server syntax and unit tests
+        working-directory: server
+        run: |
+          node --check src/server.js
+          npm test
+  web-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install web dependencies
         working-directory: web
         run: npm install
       - name: Production build
