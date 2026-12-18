@@ -1,7 +1,7 @@
 import '@babylonjs/loaders/glTF';
 import {
   Engine, Scene, Vector3, Color3, Color4, HemisphericLight, DirectionalLight,
-  MeshBuilder, StandardMaterial, TransformNode, ArcRotateCamera, SceneLoader, ShadowGenerator, PointLight
+  MeshBuilder, StandardMaterial, TransformNode, ArcRotateCamera, SceneLoader, ShadowGenerator, PointLight, Quaternion
 } from '@babylonjs/core';
 
 const canvas = document.querySelector('#game');
@@ -166,6 +166,119 @@ for (const mesh of scene.meshes) {
 
 mapStatusEl.textContent = 'AZ LIFE RP • SOSİAL MƏHƏLLƏ';
 
+// Realist humanoid GLB: model yüklənməsə əvvəlki avatar avtomatik fallback olaraq qalır.
+const CHARACTER_FILE = 'man_player.glb';
+const characterEntities = new Set();
+let characterContainer = null;
+let characterInstanceId = 0;
+const characterBones = {
+  lThigh: /CC_Base_L_Thigh_/, rThigh: /CC_Base_R_Thigh_/,
+  lCalf: /CC_Base_L_Calf_/, rCalf: /CC_Base_R_Calf_/,
+  lArm: /CC_Base_L_Upperarm_/, rArm: /CC_Base_R_Upperarm_/,
+  lFore: /CC_Base_L_Forearm_/, rFore: /CC_Base_R_Forearm_/
+};
+function attachCharacterModel(entity) {
+  if (!characterContainer || entity.modelHolder) return;
+  try {
+    const id = ++characterInstanceId;
+    const inst = characterContainer.instantiateModelsToScene(n => n + '_avatar_' + id, true, { doNotInstantiate: true });
+    inst.animationGroups.forEach(group => group.stop());
+    const roots = inst.rootNodes;
+    const meshes = roots.flatMap(root => root.getChildMeshes(false));
+    roots.forEach(root => root.computeWorldMatrix(true));
+    meshes.forEach(mesh => mesh.computeWorldMatrix(true));
+    let min = new Vector3(Infinity, Infinity, Infinity);
+    let max = new Vector3(-Infinity, -Infinity, -Infinity);
+    for (const mesh of meshes) {
+      const bounds = mesh.getBoundingInfo().boundingBox;
+      min = Vector3.Minimize(min, bounds.minimumWorld);
+      max = Vector3.Maximize(max, bounds.maximumWorld);
+    }
+    const height = Math.max(0.01, max.y - min.y);
+    const scale = 1.8 / height;
+    const holder = new TransformNode('Character model ' + id, scene);
+    holder.parent = entity.root;
+    holder.scaling.setAll(scale);
+    holder.position.set(-(min.x + max.x) * 0.5 * scale, -min.y * scale, -(min.z + max.z) * 0.5 * scale);
+    roots.forEach(root => { root.parent = holder; });
+    const nodes = new Map();
+    for (const root of roots) {
+      nodes.set(root.name.replace(/_avatar_\d+$/, ''), root);
+      for (const node of root.getDescendants(false)) nodes.set(node.name.replace(/_avatar_\d+$/, ''), node);
+    }
+    const bones = {};
+    const base = {};
+    for (const [role, pattern] of Object.entries(characterBones)) {
+      for (const [name, node] of nodes) {
+        if (pattern.test(name) && node.rotationQuaternion) {
+          bones[role] = node; base[role] = node.rotationQuaternion.clone(); break;
+        }
+      }
+    }
+    for (const mesh of meshes) {
+      mesh.alwaysSelectAsActiveMesh = true;
+      mesh.receiveShadows = true;
+      shadowGenerator.addShadowCaster(mesh);
+      const materials = mesh.material?.subMaterials || [mesh.material];
+      for (const material of materials) {
+        if (!material) continue;
+        const name = material.name.toLowerCase();
+        const tint = name.includes('t_shirt') || name.includes('shirt') ? entity.torso.material?.diffuseColor :
+          (name.includes('hair') ? entity.hair.material?.diffuseColor : null);
+        if (tint) {
+          if (material.diffuseColor) material.diffuseColor = tint.clone();
+          if (material.albedoColor) material.albedoColor = tint.clone();
+        }
+      }
+    }
+    entity.fallbackMeshes?.forEach(mesh => mesh.setEnabled(false));
+    entity.modelHolder = holder;
+    entity.modelRoots = roots;
+    entity.modelBones = bones;
+    entity.modelBoneBase = base;
+    entity.modelGait = 0;
+  } catch (error) {
+    console.warn('GLB avatar qoşulmadı:', error);
+  }
+}
+function animateCharacterModel(entity, mode, dt) {
+  if (!entity.modelBones) return;
+  const rate = mode === 'run' ? 13 : 8;
+  if (mode === 'walk' || mode === 'run') entity.modelGait += dt * rate;
+  const phase = entity.modelGait || 0;
+  for (const [role, node] of Object.entries(entity.modelBones)) {
+    node.rotationQuaternion.copyFrom(entity.modelBoneBase[role]);
+  }
+  const turn = (role, angle) => {
+    const node = entity.modelBones[role], base = entity.modelBoneBase[role];
+    if (node && base) node.rotationQuaternion.copyFrom(base.multiply(Quaternion.RotationAxis(Vector3.Right(), angle)));
+  };
+  if (mode === 'walk' || mode === 'run') {
+    const swing = Math.sin(phase) * (mode === 'run' ? 0.82 : 0.48);
+    turn('lThigh', swing); turn('rThigh', -swing);
+    turn('lCalf', Math.max(0, -Math.cos(phase)) * 0.75);
+    turn('rCalf', Math.max(0, Math.cos(phase)) * 0.75);
+    turn('lArm', -swing * 0.65); turn('rArm', swing * 0.65);
+    turn('lFore', mode === 'run' ? 0.45 : 0.18); turn('rFore', mode === 'run' ? 0.45 : 0.18);
+  } else if (mode === 'wave') {
+    turn('rArm', 1.7); turn('rFore', 0.55 + Math.sin(performance.now() / 170) * 0.3);
+  } else if (mode === 'dance') {
+    const sway = Math.sin(performance.now() / 180);
+    turn('lArm', 1.2 + sway * 0.45); turn('rArm', -1.2 - sway * 0.45);
+    turn('lThigh', sway * 0.3); turn('rThigh', -sway * 0.3);
+  }
+}
+const characterReady = SceneLoader.LoadAssetContainerAsync(import.meta.env.BASE_URL + 'assets/', CHARACTER_FILE, scene)
+  .then(container => {
+    characterContainer = container;
+    characterEntities.forEach(attachCharacterModel);
+    return true;
+  })
+  .catch(error => {
+    console.warn('Personaj modeli yüklənmədi; prosedural model istifadə olunur.', error);
+    return false;
+  });
+
 // Oyunçu və sadə animasiya hissələri.
 function makeAvatar(name, position, isRemote = false) {
   const root = new TransformNode(name, scene); root.position.copyFrom(position);
@@ -215,7 +328,11 @@ function makeAvatar(name, position, isRemote = false) {
   sphere(name + ' left shoulder', -0.34, 1.63, 0, 0.17, 0.19, 0.18, shirt, root);
   sphere(name + ' right shoulder', 0.34, 1.63, 0, 0.17, 0.19, 0.18, shirt, root);
   root.getChildMeshes().forEach(mesh => shadowGenerator.addShadowCaster(mesh));
-  return { root, torso, hair, leftArm, rightArm, leftLeg, rightLeg };
+  const entity = { root, torso, hair, leftArm, rightArm, leftLeg, rightLeg };
+  entity.fallbackMeshes = root.getChildMeshes().slice();
+  characterEntities.add(entity);
+  if (characterContainer) attachCharacterModel(entity);
+  return entity;
 }
 function playEmote(entity, kind) {
   entity.emote = kind; entity.emoteTime = 4;
@@ -230,6 +347,7 @@ function animateEmote(entity, dt) {
   }
   entity.emoteTime -= dt;
   const t = performance.now() / 260;
+  animateCharacterModel(entity, entity.emote, dt);
   if (entity.emote === 'dance') {
     entity.leftArm.rotation.z = Math.sin(t) * 1.15;
     entity.rightArm.rotation.z = -Math.sin(t) * 1.15;
@@ -373,7 +491,7 @@ let activeVehicleWheels = [];
 
 async function loadVehicleModel(definition) {
   try {
-    const container = await SceneLoader.LoadAssetContainerAsync('/assets/', definition.file, scene);
+    const container = await SceneLoader.LoadAssetContainerAsync(import.meta.env.BASE_URL + 'assets/', definition.file, scene);
     container.addAllToScene();
     const visualRoot = new TransformNode(definition.id + ' visual root', scene);
     for (const node of container.rootNodes) node.parent = visualRoot;
