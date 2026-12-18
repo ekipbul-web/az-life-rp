@@ -1,0 +1,19 @@
+{
+  "name": "AZ Life RP",
+  "short_name": "AZ Life",
+  "description": "Bakı mövzulu mobil multiplayer roleplay oyunu",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#101b28",
+  "theme_color": "#101b28",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
