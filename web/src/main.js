@@ -229,7 +229,8 @@ function attachCharacterModel(entity) {
     const base = {};
     for (const [role, pattern] of Object.entries(characterBones)) {
       for (const [name, node] of nodes) {
-        if (pattern.test(name) && node.rotationQuaternion) {
+        if (pattern.test(name)) {
+          if (!node.rotationQuaternion) node.rotationQuaternion = Quaternion.FromEulerAngles(node.rotation.x, node.rotation.y, node.rotation.z);
           bones[role] = node; base[role] = node.rotationQuaternion.clone(); break;
         }
       }
