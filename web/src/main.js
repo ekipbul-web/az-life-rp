@@ -1,7 +1,7 @@
 import '@babylonjs/loaders/glTF';
 import {
   Engine, Scene, Vector3, Color3, Color4, HemisphericLight, DirectionalLight,
-  MeshBuilder, StandardMaterial, TransformNode, ArcRotateCamera, SceneLoader, ShadowGenerator, PointLight, Quaternion
+  MeshBuilder, StandardMaterial, TransformNode, ArcRotateCamera, SceneLoader, ShadowGenerator, PointLight, Quaternion, DynamicTexture, Mesh
 } from '@babylonjs/core';
 
 const API_URL = (import.meta.env.VITE_API_URL || 'https://az-life-rp-api.onrender.com').replace(/\/$/, '');
@@ -300,6 +300,16 @@ const characterReady = SceneLoader.LoadAssetContainerAsync(import.meta.env.BASE_
   });
 
 // Oyunçu və sadə animasiya hissələri.
+function createWorldLabel(parent,text,height=2.2){
+ const plane=MeshBuilder.CreatePlane('Player label '+text,{width:1.55,height:.38},scene);plane.parent=parent;plane.position.y=height;plane.billboardMode=Mesh.BILLBOARDMODE_ALL;plane.isPickable=false;
+ const texture=new DynamicTexture('Player label texture '+text,{width:512,height:128},scene,true);texture.hasAlpha=true;texture.drawText(String(text).slice(0,24),null,92,'bold 54px Arial','#fff','rgba(5,15,24,.78)',true);
+ const material=new StandardMaterial('Player label material '+text,scene);material.diffuseTexture=texture;material.opacityTexture=texture;material.emissiveColor=new Color3(1,1,1);material.disableLighting=true;material.backFaceCulling=false;plane.material=material;return plane;
+}
+function showSpeechBubble(entity,text){
+ if(!entity||entity.root.isDisposed())return;
+ if(entity.bubble){entity.bubble.dispose(false,true);entity.bubble=null;}
+ entity.bubble=createWorldLabel(entity.root,String(text).slice(0,42),2.65);entity.bubble.scaling.setAll(.82);entity.bubbleUntil=performance.now()+4200;
+}
 function makeAvatar(name, position, isRemote = false) {
   const root = new TransformNode(name, scene); root.position.copyFrom(position);
   const shirt = isRemote ? mat(name + ' shirt', [0.68, 0.39, 0.12]) : materials.shirt;
@@ -348,7 +358,8 @@ function makeAvatar(name, position, isRemote = false) {
   sphere(name + ' left shoulder', -0.34, 1.63, 0, 0.17, 0.19, 0.18, shirt, root);
   sphere(name + ' right shoulder', 0.34, 1.63, 0, 0.17, 0.19, 0.18, shirt, root);
   root.getChildMeshes().forEach(mesh => shadowGenerator.addShadowCaster(mesh));
-  const entity = { root, torso, hair, leftArm, rightArm, leftLeg, rightLeg };
+  const entity = { root, torso, hair, leftArm, rightArm, leftLeg, rightLeg, bubble:null, bubbleUntil:0 };
+  entity.nameTag=createWorldLabel(root,name.replace(/^Player /,''),2.2);
   entity.fallbackMeshes = root.getChildMeshes().slice();
   characterEntities.add(entity);
   if (characterContainer) attachCharacterModel(entity);
@@ -505,8 +516,8 @@ const vehicleCatalog = [
   { id: 'bmw3', name: 'BMW Coupe', file: 'bmw_3.glb' }
 ];
 const loadedVehicleModels = new Map();
-let selectedVehicleId = 'bmw1';
-let selectedVehicleName = 'BMW Sport Sedan';
+let selectedVehicleId = 'default';
+let selectedVehicleName = 'Bakı Sedan';
 let activeVehicleWheels = [];
 
 async function loadVehicleModel(definition) {
@@ -573,9 +584,10 @@ document.querySelector('#select-bmw1')?.addEventListener('click', () => selectVe
 document.querySelector('#select-bmw3')?.addEventListener('click', () => selectVehicleModel('bmw3'));
 Promise.all(vehicleCatalog.map(loadVehicleModel)).then(() => selectVehicleModel(selectedVehicleId));
 
-let driving = false, carSpeed = 0, carYaw = 0, braking = false, fuelTimer = 0;
+let driving = false, carSpeed = 0, carYaw = 0, braking = false;
 let moveX = 0, moveY = 0, jumpV = 0, grounded = true, sprinting = false;
 let token = '', socket = null, sendTimer = 0, walkTime = 0, yaw = 0;
+let myUsername=localStorage.getItem('azlife_user')||'',reconnectAttempts=0,reconnectTimer=null,manualClose=false;
 const driveButton = document.querySelector('#driveToggle');
 const speedEl = document.querySelector('#speedometer');
 const brakeButton = document.querySelector('#brake');
@@ -595,24 +607,44 @@ driveButton.onclick = () => {
   }
 };
 
-const remote = new Map(), remoteTargets = new Map();
+const remote=new Map(),remoteTargets=new Map(),remoteCars=new Map(),remoteCarTargets=new Map();
+function createRemoteCar(name){
+ const root=new TransformNode('Remote vehicle '+name,scene);
+ box('Remote car body '+name,0,.72,0,1.9,.58,3.9,materials.car,root);
+ box('Remote car cabin '+name,0,1.22,.12,1.55,.62,1.85,materials.glass,root);
+ for(const side of [-1,1])for(const z of [-1,1]){const tire=cylinder('Remote tyre '+name,side*.96,.43,z,.68,.22,materials.rubber,root);tire.rotation.z=Math.PI/2;}
+ createWorldLabel(root,name,2.05);root.getChildMeshes().forEach(mesh=>shadowGenerator.addShadowCaster(mesh));return {root};
+}
+function disposeRemote(name){
+ const entity=remote.get(name);if(entity){entity.root.dispose();remote.delete(name);}
+ const vehicle=remoteCars.get(name);if(vehicle){vehicle.root.getChildMeshes().forEach(mesh=>shadowGenerator.removeShadowCaster(mesh));vehicle.root.dispose();remoteCars.delete(name);}
+ remoteTargets.delete(name);remoteCarTargets.delete(name);
+}
 function connectSocket() {
+  clearTimeout(reconnectTimer); manualClose=false;
   socket = new WebSocket(WS_URL + '?token=' + encodeURIComponent(token));
-  socket.onopen = () => statusEl.textContent = 'BAKI • SERVERƏ BAĞLANDI';
+  socket.onopen = () => { reconnectAttempts=0; statusEl.textContent = 'BAKI • SERVERƏ BAĞLANDI'; };
   socket.onclose = e => {
     statusEl.textContent = 'BAKI • SERVER BAĞLANTISI KƏSİLDİ';
-    if (e.code === 1008) {
-      localStorage.removeItem('azlife_token'); token = '';
+    for(const name of [...remote.keys()])disposeRemote(name);
+    if (e.code === 1008 || e.code === 4000) { manualClose=true;
+      localStorage.removeItem('azlife_token'); localStorage.removeItem('azlife_user'); token = '';
       document.querySelector('#controls').classList.add('hidden'); document.querySelector('#right').classList.add('hidden');
-      document.querySelector('#auth').classList.remove('hidden'); document.querySelector('#authMsg').textContent = 'Sessiya bitib. Yenidən daxil ol.';
+      document.querySelector('#auth').classList.remove('hidden'); document.querySelector('#authMsg').textContent = e.code===4000?'Hesab başqa cihazda açıldı.':'Sessiya bitib. Yenidən daxil ol.';
+      return;
     }
+    if(!manualClose&&token){const delay=Math.min(15000,1000*2**reconnectAttempts++);reconnectTimer=setTimeout(connectSocket,delay);}
   };
   socket.onmessage = e => {
     let d; try { d = JSON.parse(e.data); } catch { return; }
     if (d.type === 'welcome' || d.type === 'presence') document.querySelector('#online').textContent = 'Onlayn: ' + d.online;
-    if (d.type === 'chat') { const row = document.createElement('div'); row.textContent = d.username + ': ' + d.text; document.querySelector('#messages').append(row); }
-    if (d.type === 'position_reset' && d.position) {
-      const p = d.position;
+    if (d.type === 'chat') { const row=document.createElement('div');row.textContent=d.username+': '+d.text;document.querySelector('#messages').append(row);const speaker=d.username===myUsername?avatar:remote.get(d.username);if(speaker)showSpeechBubble(speaker,d.text); }
+    if(d.type==='private_message'){const row=document.createElement('div');row.textContent='[ŞƏXSİ] '+d.from+': '+d.text;document.querySelector('#messages').append(row);}
+    if(d.type==='system')notify(d.text,'ok');
+    if(d.type==='fuel_update'){profile.fuel=Number(d.fuel);renderProfile();}
+    if(d.type==='fuel_empty'){carSpeed=0;driving=false;player.setEnabled(true);brakeButton.classList.add('hidden');driveButton.textContent='MAŞINA MİN';notify('Yanacaq bitdi. Yanacaq məntəqəsinə get.','warn');}
+    if (d.type === 'position_reset') {
+      const p = d.position || d;
       const target = driving ? car : player;
       target.position.set(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0);
       if (driving) { carSpeed = 0; player.position.copyFrom(car.position); }
@@ -621,20 +653,19 @@ function connectSocket() {
     }
     if (d.type === 'player_left') {
       const name = d.username;
-      const entity = remote.get(name);
-      if (entity) {
-        entity.root.dispose();
-        remote.delete(name);
-        remoteTargets.delete(name);
-      }
+      disposeRemote(name);
     }
     if (d.type === 'player_emote') {
       const target = remote.get(d.username); if (target) playEmote(target, d.emote);
     }
     if (d.type === 'player_position') {
-      const p = d.player; if (!p || p.username === document.querySelector('#username').value) return;
-      if (!remote.has(p.username)) remote.set(p.username, makeAvatar('Player ' + p.username, new Vector3(p.x, 0, p.z), true));
-      remoteTargets.set(p.username, new Vector3(Number(p.x) || 0, 0, Number(p.z) || 0));
+      const p=d.player;if(!p||p.username===myUsername)return;
+      if(!remote.has(p.username))remote.set(p.username,makeAvatar('Player '+p.username,new Vector3(p.x,0,p.z),true));
+      const pos=new Vector3(Number(p.x)||0,0,Number(p.z)||0);
+      remoteTargets.set(p.username,{position:pos,yaw:Number(p.yaw)||0});
+      const entity=remote.get(p.username);
+      if(p.driving){if(!remoteCars.has(p.username))remoteCars.set(p.username,createRemoteCar(p.username));entity.root.setEnabled(false);remoteCars.get(p.username).root.setEnabled(true);remoteCarTargets.set(p.username,{position:pos.clone(),yaw:Number(p.yaw)||0});}
+      else{entity.root.setEnabled(true);const vehicle=remoteCars.get(p.username);if(vehicle)vehicle.root.setEnabled(false);remoteCarTargets.delete(p.username);}
     }
   };
 }
@@ -647,7 +678,7 @@ async function auth(path) {
   try {
     const r = await fetch(API_URL + '/api/auth/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
     const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Sorğu uğursuz oldu');
-    token = d.token; localStorage.setItem('azlife_token', token);
+    token = d.token; myUsername=d.player?.username||username; localStorage.setItem('azlife_token', token); localStorage.setItem('azlife_user',myUsername);
     document.querySelector('#auth').classList.add('hidden'); document.querySelector('#controls').classList.remove('hidden');
     document.querySelector('#right').classList.remove('hidden'); document.querySelector('#appearancePanel').classList.remove('hidden');
     await loadProfile(); loadFriends(); connectSocket();
@@ -655,7 +686,7 @@ async function auth(path) {
 }
 document.querySelector('#login').onclick = () => auth('login');
 document.querySelector('#register').onclick = () => auth('register');
-document.querySelector('#logout').onclick = () => { localStorage.removeItem('azlife_token'); token = ''; socket?.close(); location.reload(); };
+document.querySelector('#logout').onclick = () => { manualClose=true;clearTimeout(reconnectTimer);localStorage.removeItem('azlife_token');localStorage.removeItem('azlife_user');token='';socket?.close();location.reload(); };
 document.querySelector('#chatToggle').onclick = () => {
   const chat = document.querySelector('#chat'); chat.classList.toggle('hidden');
   if (!chat.classList.contains('hidden')) loadFriends();
@@ -747,7 +778,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 
-let profile = { cash: 1250, bank: 0, job: 'İşsiz', taskProgress: 0, home: null, vehicle: null, fuel: 100, hair: 'Qara', outfit: 'Şəhər geyimi' };
+let profile = { cash: 1250, bank: 0, job: 'İşsiz', taskProgress: 0, home: null, vehicle: null, selectedVehicle:'default', fuel: 100, hair: 'Qara', outfit: 'Şəhər geyimi' };
 const cashEl = document.querySelector('#cashValue'), bankEl = document.querySelector('#bankValue');
 const jobEl = document.querySelector('#jobValue'), taskEl = document.querySelector('#taskValue');
 const fuelEl = document.querySelector('#fuelValue');
@@ -819,7 +850,7 @@ async function loadFriends() {
   } catch (error) { list.textContent = error.message; }
 }
 async function loadProfile() {
-  try { const data = await apiRequest('/api/profile'); profile = data.profile; renderProfile(); }
+  try { const data = await apiRequest('/api/profile'); profile = data.profile; renderProfile(); await selectVehicleModel(profile.selectedVehicle||'default'); await loadMission(); }
   catch (error) { document.querySelector('#taskNotice').textContent = error.message; }
 }
 async function profileAction(path, method = 'POST', body = null, success = '') {
@@ -835,17 +866,16 @@ document.querySelectorAll('[data-job]').forEach(btn => btn.onclick = async () =>
   document.querySelector('#jobsPanel').classList.add('hidden');
 });
 document.querySelector('#jobsToggle').onclick = () => document.querySelector('#jobsPanel').classList.toggle('hidden');
-document.querySelector('#taskComplete').onclick = async () => {
-  if (profile.job === 'İşsiz') { document.querySelector('#taskNotice').textContent = 'Əvvəl peşə seç.'; return; }
-  const position = driving ? car.position : player.position;
-  await profileAction('/api/profile/task', 'POST', { x: position.x, z: position.z }, 'Tapşırıq qeydə alındı. 3 tapşırıqdan sonra +250 ₼!');
+let currentMission=null;
+async function loadMission(){if(!token)return;try{const data=await apiRequest('/api/missions/current');currentMission=data.mission;const el=document.querySelector('#missionObjective');if(el)el.textContent=data.mission?'Missiya '+data.step+'/'+data.total+': '+data.mission.title:'Missiya üçün əvvəl peşə seç.';}catch{}}
+document.querySelector('#taskComplete').onclick=async()=>{
+ if(profile.job==='İşsiz'){notify('Əvvəl peşə seç.','warn');return;}
+ try{const data=await apiRequest('/api/missions/complete','POST');profile=data.profile;renderProfile();currentMission=data.mission;document.querySelector('#missionObjective').textContent='Missiya '+data.step+'/'+data.total+': '+data.mission.title;notify('Missiya tamamlandı: +'+data.reward+' ₼','ok');}
+ catch(error){notify(error.message,'warn');}
 };
 document.querySelector('#buyVehicle').onclick = () => profileAction('/api/profile/vehicle/buy', 'POST', null, 'Bakı Sedan qarajına əlavə edildi!');
 document.querySelector('#rentHome').onclick = () => profileAction('/api/profile/home/rent', 'POST', null, 'Mərkəz mənzili kirayələndi!');
-document.querySelector('#refuel').onclick = () => {
-  const position = driving ? car.position : player.position;
-  profileAction('/api/profile/fuel/refill', 'POST', { x: position.x, z: position.z }, 'Yanacaq çəni dolduruldu!');
-};
+document.querySelector('#refuel').onclick = () => profileAction('/api/profile/fuel/refill','POST',null,'Yanacaq çəni dolduruldu!');
 document.querySelector('#bankToggle').onclick = () => document.querySelector('#bankPanel').classList.toggle('hidden');
 async function bankAction(action) {
   const raw = window.prompt(action === 'deposit' ? 'Banka yatırılacaq məbləğ (₼):' : 'Çıxarılacaq məbləğ (₼):');
@@ -908,9 +938,10 @@ engine.runRenderLoop(() => {
     npc.leftArm.rotation.x = step; npc.rightArm.rotation.x = -step;
     npc.leftLeg.rotation.x = -step * 0.8; npc.rightLeg.rotation.x = step * 0.8;
   }
-  for (const [name, ent] of remote) {
-    const target = remoteTargets.get(name);
-    if (target) Vector3.LerpToRef(ent.root.position, target, Math.min(1, dt * 9), ent.root.position);
+  for (const [name,ent] of remote) {
+    const target=remoteTargets.get(name);
+    if(target){Vector3.LerpToRef(ent.root.position,target.position,Math.min(1,dt*9),ent.root.position);let a=target.yaw-ent.root.rotation.y;a=Math.atan2(Math.sin(a),Math.cos(a));ent.root.rotation.y+=a*Math.min(1,dt*10);}
+    if(ent.bubble&&performance.now()>ent.bubbleUntil){ent.bubble.dispose(false,true);ent.bubble=null;}
     const previous = ent.lastAnimPosition || ent.root.position;
     const distance = Vector3.Distance(ent.root.position, previous);
     ent.walkTime = (ent.walkTime || 0) + (distance > 0.001 ? dt * 10 : 0);
@@ -921,6 +952,7 @@ engine.runRenderLoop(() => {
     const emoteActive = animateEmote(ent, dt);
     if (!emoteActive) animateCharacterModel(ent, distance > 0.001 ? 'walk' : 'idle', dt);
   }
+  for(const [name,vehicle] of remoteCars){const target=remoteCarTargets.get(name);if(target){Vector3.LerpToRef(vehicle.root.position,target.position,Math.min(1,dt*9),vehicle.root.position);let a=target.yaw-vehicle.root.rotation.y;a=Math.atan2(Math.sin(a),Math.cos(a));vehicle.root.rotation.y+=a*Math.min(1,dt*10);}}
   if (!document.querySelector('#auth').classList.contains('hidden')) { scene.render(); return; }
   if (driving) {
     const throttle = -moveY;
@@ -928,11 +960,7 @@ engine.runRenderLoop(() => {
     else {
       const maxSpeed = sprinting ? 22 : 13;
       carSpeed += throttle * dt * 12; carSpeed = Math.max(-6, Math.min(maxSpeed, carSpeed));
-      fuelTimer += dt;
-      if (fuelTimer >= 25) {
-        fuelTimer = 0;
-        profileAction('/api/profile/fuel/use', 'POST', { amount: 1 }, 'Yanacaq sərf olundu.');
-      }
+
     }
     if (braking) carSpeed *= Math.pow(0.012, dt); else if (Math.abs(throttle) < 0.05) carSpeed *= Math.pow(0.08, dt);
     brakeLampMat.emissiveColor = braking ? new Color3(0.95, 0.025, 0.008) : new Color3(0.025, 0.002, 0.001);
@@ -980,7 +1008,7 @@ engine.runRenderLoop(() => {
     sendTimer += dt;
     if (sendTimer > 0.15) {
       sendTimer = 0; const p = driving ? car.position : player.position;
-      socket.send(JSON.stringify({ type: 'position', position: { x: p.x, y: 0, z: p.z } }));
+      socket.send(JSON.stringify({type:'position',position:{x:p.x,y:0,z:p.z},driving,vehicleModel:selectedVehicleId,speed:Math.abs(carSpeed),yaw:driving?carYaw:player.rotation.y}));
     }
   }
   scene.render();
