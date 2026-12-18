@@ -825,7 +825,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 
-let profile = { cash: 1250, bank: 0, job: 'İşsiz', taskProgress: 0, home: null, vehicle: null, selectedVehicle:'default', fuel: 100, hair: 'Qara', outfit: 'Şəhər geyimi' };
+let profile = { cash: 1250, bank: 0, job: 'İşsiz', taskProgress: 0, home: null, vehicle: null, selectedVehicle:'default', missionCount:0, fuel: 100, hair: 'Qara', outfit: 'Şəhər geyimi' };
 let isInsideHome=false;
 const cashEl = document.querySelector('#cashValue'), bankEl = document.querySelector('#bankValue');
 const jobEl = document.querySelector('#jobValue'), taskEl = document.querySelector('#taskValue');
@@ -859,6 +859,7 @@ function renderProfile() {
   fuelEl.textContent = Number(profile.fuel ?? 100) + '%';
   document.querySelector('#homeValue').textContent = profile.home || 'Yoxdur';
   document.querySelector('#vehicleValue').textContent = profile.vehicle || 'Boş';
+  const achievement=document.querySelector('#achievementValue');if(achievement)achievement.textContent=Number(profile.missionCount||0)+'/10';
   document.querySelector('#homeEnter').disabled=!profile.home;
   document.querySelector('#homeEnter').textContent=isInsideHome?'EVDƏN ÇIX':'EVƏ DAXİL OL';
   document.querySelector('#hairSelect').value = profile.hair;
@@ -925,7 +926,7 @@ let currentMission=null;
 async function loadMission(){if(!token)return;try{const data=await apiRequest('/api/missions/current');currentMission=data.mission;const el=document.querySelector('#missionObjective');if(el)el.textContent=data.mission?'Missiya '+data.step+'/'+data.total+': '+data.mission.title:'Missiya üçün əvvəl peşə seç.';}catch{}}
 document.querySelector('#taskComplete').onclick=async()=>{
  if(profile.job==='İşsiz'){notify('Əvvəl peşə seç.','warn');return;}
- try{const data=await apiRequest('/api/missions/complete','POST');profile=data.profile;renderProfile();currentMission=data.mission;document.querySelector('#missionObjective').textContent='Missiya '+data.step+'/'+data.total+': '+data.mission.title;notify('Missiya tamamlandı: +'+data.reward+' ₼','ok');}
+ try{const data=await apiRequest('/api/missions/complete','POST');profile=data.profile;renderProfile();currentMission=data.mission;document.querySelector('#missionObjective').textContent='Missiya '+data.step+'/'+data.total+': '+data.mission.title;notify(data.achievement?'Nailiyyət açıldı: İlk 10 missiya! +'+data.reward+' ₼':'Missiya tamamlandı: +'+data.reward+' ₼','ok');}
  catch(error){notify(error.message,'warn');}
 };
 document.querySelector('#buyVehicle').onclick = () => profileAction('/api/profile/vehicle/buy', 'POST', null, 'Bakı Sedan qarajına əlavə edildi!');
