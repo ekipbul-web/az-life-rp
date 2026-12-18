@@ -35,6 +35,16 @@ Azərbaycan mövzulu, kiçik sosial şəhər məhəlləsində keçən mobil mult
 - 3,500 ₼-ə Bakı Sedan almaq, yanacağın sərfiyyatı və 300 ₼-ə yanacaqdoldurma məntəqəsində doldurmaq; 1,200 ₼-ə mərkəz mənzili kirayələmək.
 - Saç və geyim seçimlərinin profilə yazılması.
 
+## Konfiqurasiya
+
+| Dəyişən | Harada | Təsvir |
+|---|---|---|
+| `VITE_API_URL` | `web/.env` | Backend ünvanı; boş olduqda standart Render API-si istifadə edilir. |
+| `ALLOWED_ORIGINS` | Server mühiti | İcazəli veb origin-ləri vergüllə ayırın; boş olduqda bütün origin-lər açıqdır. |
+| `DATABASE_URL`, `JWT_SECRET`, `PGSSL`, `PORT` | Server mühiti | PostgreSQL bağlantısı, JWT açarı, SSL seçimi və server portu. |
+
+Serverdə `JWT_SECRET` ən azı 32 simvol olmalıdır. İstehsal mühitində `ALLOWED_ORIGINS` üçün oyunun domenini açıq şəkildə təyin edin.
+
 ## Lokal web build
 
 ```sh
