@@ -359,7 +359,7 @@ function makeAvatar(name, position, isRemote = false) {
   sphere(name + ' right shoulder', 0.34, 1.63, 0, 0.17, 0.19, 0.18, shirt, root);
   root.getChildMeshes().forEach(mesh => shadowGenerator.addShadowCaster(mesh));
   const entity = { root, torso, hair, leftArm, rightArm, leftLeg, rightLeg, bubble:null, bubbleUntil:0 };
-  entity.nameTag=createWorldLabel(root,name.replace(/^Player /,''),2.2);
+  entity.nameTag=createWorldLabel(root,isRemote?name.replace(/^Player /,''): (myUsername||'Oyunçu'),2.2);
   entity.fallbackMeshes = root.getChildMeshes().slice();
   characterEntities.add(entity);
   if (characterContainer) attachCharacterModel(entity);
@@ -448,6 +448,7 @@ npcJobButton.onclick = async () => {
   const job = npcJobButton.dataset.job;
   if (!job) return;
   await profileAction('/api/profile/job', 'PATCH', { job }, 'Yeni peşən: ' + job + '. İş yerinə gedib tapşırıqlara başlaya bilərsən.');
+  await loadMission();
   npcJobButton.classList.add('hidden');
 };
 const camera = new ArcRotateCamera('Follow camera', Math.PI / 2, 1.12, 7.5, new Vector3(0, 1, 8), scene);
@@ -559,7 +560,7 @@ async function loadVehicleModel(definition) {
   }
 }
 function selectVehicleModel(id) {
-  const chosen = vehicleCatalog.find(item => item.id === id);
+  const chosen = vehicleCatalog.find(item => item.id === id) || (id === 'default' ? { id, name: 'Bakı Sedan' } : null);
   if (!chosen) return;
   if (id !== 'default' && !loadedVehicleModels.has(id)) {
     const notice = document.querySelector('#vehicleNotice');
@@ -579,10 +580,14 @@ function selectVehicleModel(id) {
   if (notice) notice.textContent = selectedVehicleName + ' seçildi. İdarə etməyə hazırsan.';
   document.querySelectorAll('[data-vehicle]').forEach(button => button.classList.toggle('active', button.dataset.vehicle === id));
 }
-document.querySelector('#select-default')?.addEventListener('click', () => selectVehicleModel('default'));
-document.querySelector('#select-bmw1')?.addEventListener('click', () => selectVehicleModel('bmw1'));
-document.querySelector('#select-bmw3')?.addEventListener('click', () => selectVehicleModel('bmw3'));
-Promise.all(vehicleCatalog.map(loadVehicleModel)).then(() => selectVehicleModel(selectedVehicleId));
+async function chooseVehicle(id){
+ selectVehicleModel(id);
+ if(token&&profile.vehicle)await profileAction('/api/profile/vehicle/select','PATCH',{selectedVehicle:id},'Avtomobil seçimi yadda saxlanıldı.');
+}
+document.querySelector('#select-default')?.addEventListener('click',()=>chooseVehicle('default'));
+document.querySelector('#select-bmw1')?.addEventListener('click',()=>chooseVehicle('bmw1'));
+document.querySelector('#select-bmw3')?.addEventListener('click',()=>chooseVehicle('bmw3'));
+Promise.all(vehicleCatalog.map(loadVehicleModel)).then(()=>selectVehicleModel(profile.selectedVehicle||selectedVehicleId));
 
 let driving = false, carSpeed = 0, carYaw = 0, braking = false;
 let moveX = 0, moveY = 0, jumpV = 0, grounded = true, sprinting = false;
@@ -678,7 +683,7 @@ async function auth(path) {
   try {
     const r = await fetch(API_URL + '/api/auth/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
     const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Sorğu uğursuz oldu');
-    token = d.token; myUsername=d.player?.username||username; localStorage.setItem('azlife_token', token); localStorage.setItem('azlife_user',myUsername);
+    token = d.token; myUsername=d.player?.username||username; localStorage.setItem('azlife_token', token); localStorage.setItem('azlife_user',myUsername); if(avatar.nameTag){avatar.nameTag.dispose(false,true);avatar.nameTag=createWorldLabel(avatar.root,myUsername,2.2);}
     document.querySelector('#auth').classList.add('hidden'); document.querySelector('#controls').classList.remove('hidden');
     document.querySelector('#right').classList.remove('hidden'); document.querySelector('#appearancePanel').classList.remove('hidden');
     await loadProfile(); loadFriends(); connectSocket();
@@ -718,9 +723,10 @@ sprintButton.onpointerdown = e => { e.preventDefault(); sprinting = true; sprint
 sprintButton.onpointerup = sprintButton.onpointercancel = () => { sprinting = false; };
 const stick = document.querySelector('#stick');
 const knob = document.querySelector('#knob');
-let stickPointerId = null;
+let stickPointerId = null, stickActive=false;
 
 function resetStick() {
+  stickActive=false;
   moveX = 0;
   moveY = 0;
   stickPointerId = null;
@@ -754,7 +760,7 @@ function updateStick(e) {
 stick.addEventListener('pointerdown', e => {
   if (stickPointerId !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
   e.preventDefault();
-  stickPointerId = e.pointerId;
+  stickPointerId = e.pointerId; stickActive=true;
   try { stick.setPointerCapture(e.pointerId); } catch {}
   updateStick(e);
 });
@@ -773,6 +779,16 @@ stick.addEventListener('lostpointercapture', e => {
   if (e.pointerId === stickPointerId) resetStick();
 });
 window.addEventListener('blur', resetStick);
+const keyboard=new Set();
+window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();keyboard.add(k);if(k===' '&&grounded&&!driving){jumpV=7;grounded=false;}if(k==='shift')sprinting=true;});
+window.addEventListener('keyup',e=>{const k=e.key.toLowerCase();keyboard.delete(k);if(k==='shift')sprinting=false;});
+function readKeyboardGamepad(){
+ const x=(keyboard.has('d')||keyboard.has('arrowright')?1:0)-(keyboard.has('a')||keyboard.has('arrowleft')?1:0);
+ const y=(keyboard.has('s')||keyboard.has('arrowdown')?1:0)-(keyboard.has('w')||keyboard.has('arrowup')?1:0);
+ if(x||y){moveX=x;moveY=y;}else if(!stickActive){moveX=0;moveY=0;}
+ const pads=navigator.getGamepads?.()||[],pad=[...pads].find(Boolean);
+ if(pad){const px=Math.abs(pad.axes[0]||0)>.14?pad.axes[0]:0,py=Math.abs(pad.axes[1]||0)>.14?pad.axes[1]:0;if(px||py){moveX=px;moveY=py;}if(pad.buttons[0]?.pressed&&grounded&&!driving){jumpV=7;grounded=false;}if(pad.buttons[1]?.pressed)sprinting=true;else if(!keyboard.has('shift'))sprinting=false;}
+}
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) resetStick();
 });
@@ -832,8 +848,11 @@ async function loadFriends() {
   try {
     const data = await apiRequest('/api/friends');
     list.replaceChildren();
-    for (const username of data.friends) {
-      const row = document.createElement('div'); row.textContent = '● ' + username; list.append(row);
+    const online=new Set((data.online||[]).map(v=>String(v).toLowerCase()));
+    for(const username of data.friends){
+      const row=document.createElement('div');row.textContent=(online.has(username.toLowerCase())?'🟢 ':'⚪ ')+username+' ';
+      const remove=document.createElement('button');remove.type='button';remove.textContent='SİL';remove.onclick=async()=>{try{await apiRequest('/api/friends/'+encodeURIComponent(username),'DELETE');await loadFriends();}catch(e){notify(e.message,'warn');}};
+      const dm=document.createElement('button');dm.type='button';dm.textContent='YAZ';dm.onclick=()=>{const input=document.querySelector('#chatInput');input.value='/w '+username+' ';input.focus();};row.append(remove,dm);list.append(row);
     }
     for (const username of data.incoming) {
       const row = document.createElement('div'); row.textContent = 'Sorğu: ' + username + ' ';
@@ -842,7 +861,8 @@ async function loadFriends() {
         try { await apiRequest('/api/friends/accept', 'POST', { username }); await loadFriends(); }
         catch (error) { row.textContent = error.message; }
       };
-      row.append(accept); list.append(row);
+      const reject=document.createElement('button');reject.type='button';reject.textContent='REDD ET';reject.onclick=async()=>{try{await apiRequest('/api/friends/'+encodeURIComponent(username),'DELETE');await loadFriends();}catch(e){notify(e.message,'warn');}};
+      row.append(accept,reject); list.append(row);
     }
     if (!data.friends.length && !data.incoming.length) {
       const empty = document.createElement('div'); empty.textContent = 'Hələ dost yoxdur.'; list.append(empty);
@@ -863,6 +883,7 @@ async function profileAction(path, method = 'POST', body = null, success = '') {
 }
 document.querySelectorAll('[data-job]').forEach(btn => btn.onclick = async () => {
   await profileAction('/api/profile/job', 'PATCH', { job: btn.dataset.job }, 'Peşən seçildi: ' + btn.dataset.job);
+  await loadMission();
   document.querySelector('#jobsPanel').classList.add('hidden');
 });
 document.querySelector('#jobsToggle').onclick = () => document.querySelector('#jobsPanel').classList.toggle('hidden');
@@ -889,7 +910,18 @@ document.querySelector('#hairSelect').onchange = e => profileAction('/api/profil
 document.querySelector('#outfitSelect').onchange = e => profileAction('/api/profile/appearance', 'PATCH', { outfit: e.target.value });
 renderProfile();
 
-let dayClock = 0, mapTick = 0;
+let dayClock=0,mapTick=0,qualityTick=0,audioEnabled=true,audioContext=null;
+function playUiSound(){if(!audioEnabled)return;try{audioContext||=new(window.AudioContext||window.webkitAudioContext)();const o=audioContext.createOscillator(),g=audioContext.createGain();o.frequency.value=560;g.gain.setValueAtTime(.035,audioContext.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioContext.currentTime+.07);o.connect(g);g.connect(audioContext.destination);o.start();o.stop(audioContext.currentTime+.07);}catch{}}
+document.addEventListener('click',e=>{if(e.target.closest('button'))playUiSound();});
+document.querySelector('#audioToggle')?.addEventListener('click',e=>{audioEnabled=!audioEnabled;e.currentTarget.textContent='SƏS EFFEKTİ: '+(audioEnabled?'AÇIQ':'SÖNÜLÜ');});
+const LANGS={
+ az:['OYUN MENYUSU','ŞƏHƏR','GÖRÜNÜŞ','ANİMASİYA','QARAJ','AYARLAR','DAXİL OL','QEYDİYYAT','ÇIXIŞ'],
+ tr:['OYUN MENÜSÜ','ŞEHİR','GÖRÜNÜM','ANİMASYON','GARAJ','AYARLAR','GİRİŞ YAP','KAYIT OL','ÇIKIŞ'],
+ en:['GAME MENU','CITY','APPEARANCE','ANIMATIONS','GARAGE','SETTINGS','LOG IN','REGISTER','LOG OUT'],
+ ru:['ИГРОВОЕ МЕНЮ','ГОРОД','ВНЕШНОСТЬ','АНИМАЦИИ','ГАРАЖ','НАСТРОЙКИ','ВОЙТИ','РЕГИСТРАЦИЯ','ВЫЙТИ']
+};
+function applyLanguage(lang){const t=LANGS[lang]||LANGS.az;document.querySelector('#gameMenu .menu-heading b').textContent=t[0];[...document.querySelectorAll('[data-tab]')].forEach((el,i)=>{if(t[i+1])el.textContent=t[i+1];});document.querySelector('#login').textContent=t[6];document.querySelector('#register').textContent=t[7];document.querySelector('#logout').textContent=t[8];localStorage.setItem('azlife_language',lang);}
+const languageSelect=document.querySelector('#languageSelect');if(languageSelect){languageSelect.value=localStorage.getItem('azlife_language')||'az';applyLanguage(languageSelect.value);languageSelect.onchange=()=>applyLanguage(languageSelect.value);}
 const mapCanvas = document.querySelector('#minimap'), mapCtx = mapCanvas.getContext('2d');
 function drawMinimap() {
   if (!mapCtx) return;
@@ -925,7 +957,8 @@ function updateDayNight(dt) {
 }
 engine.runRenderLoop(() => {
   const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
-  updateDayNight(dt);
+  updateDayNight(dt); readKeyboardGamepad();
+  qualityTick+=dt;if(qualityTick>5){qualityTick=0;const fps=engine.getFps();if(fps<27){engine.setHardwareScalingLevel(Math.min(2.2,engine.getHardwareScalingLevel()+.25));shadowGenerator.blurKernel=4;}else if(fps>52){engine.setHardwareScalingLevel(Math.max(1,engine.getHardwareScalingLevel()-.1));shadowGenerator.blurKernel=8;}}
   mapTick += dt; if (mapTick > 0.12) { mapTick = 0; drawMinimap(); findNearbyNpc(); }
   for (const npc of cityNpcs) {
     npc.phase += dt * 0.75 * npc.direction;
