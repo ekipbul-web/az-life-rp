@@ -951,14 +951,19 @@ document.querySelector('#hairSelect').onchange = e => profileAction('/api/profil
 document.querySelector('#outfitSelect').onchange = e => profileAction('/api/profile/appearance', 'PATCH', { outfit: e.target.value });
 renderProfile();
 
-let dayClock=0,mapTick=0,qualityTick=0,audioEnabled=true,audioContext=null;
+let dayClock=0,mapTick=0,qualityTick=0,audioEnabled=true,audioContext=null,musicEnabled=false,musicNodes=[];
 let currentWeather='clear';const rainDrops=[];const rainMaterial=mat('Rain', [.55,.72,.82],.2);
 for(let i=0;i<32;i++){const drop=MeshBuilder.CreateBox('Rain drop '+i,{width:.018,height:.55,depth:.018},scene);drop.material=rainMaterial;drop.isPickable=false;drop.setEnabled(false);rainDrops.push(drop);}
 function setWeather(kind){currentWeather=['clear','fog','rain'].includes(kind)?kind:'clear';rainDrops.forEach(d=>d.setEnabled(currentWeather==='rain'));scene.fogDensity=currentWeather==='fog'?.006:currentWeather==='rain'?.003:.0017;const select=document.querySelector('#weatherSelect');if(select)select.value=currentWeather;localStorage.setItem('azlife_weather',currentWeather);}
 const weatherSelect=document.querySelector('#weatherSelect');if(weatherSelect){setWeather(localStorage.getItem('azlife_weather')||'clear');weatherSelect.onchange=()=>setWeather(weatherSelect.value);}
-function playUiSound(){if(!audioEnabled)return;try{audioContext||=new(window.AudioContext||window.webkitAudioContext)();const o=audioContext.createOscillator(),g=audioContext.createGain();o.frequency.value=560;g.gain.setValueAtTime(.035,audioContext.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioContext.currentTime+.07);o.connect(g);g.connect(audioContext.destination);o.start();o.stop(audioContext.currentTime+.07);}catch{}}
+function getAudio(){audioContext||=new(window.AudioContext||window.webkitAudioContext)();if(audioContext.state==='suspended')audioContext.resume();return audioContext;}
+function playUiSound(){if(!audioEnabled)return;try{const ctx=getAudio(),o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=560;g.gain.setValueAtTime(.035,ctx.currentTime);g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.07);o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.07);}catch{}}
+function startAmbientMusic(){if(musicNodes.length)return;try{const ctx=getAudio(),master=ctx.createGain();master.gain.value=.007;master.connect(ctx.destination);for(const hz of [110,164.81,220]){const o=ctx.createOscillator();o.type='sine';o.frequency.value=hz;o.connect(master);o.start();musicNodes.push(o);}musicNodes.push(master);}catch{}}
+function stopAmbientMusic(){for(const node of musicNodes){try{node.stop?.();node.disconnect?.();}catch{}}musicNodes=[];}
 document.addEventListener('click',e=>{if(e.target.closest('button'))playUiSound();});
 document.querySelector('#audioToggle')?.addEventListener('click',e=>{audioEnabled=!audioEnabled;e.currentTarget.textContent='SƏS EFFEKTİ: '+(audioEnabled?'AÇIQ':'SÖNÜLÜ');});
+document.querySelector('#musicToggle')?.addEventListener('click',e=>{musicEnabled=!musicEnabled;if(musicEnabled)startAmbientMusic();else stopAmbientMusic();e.currentTarget.textContent='AMBIENT MUSİQİ: '+(musicEnabled?'AÇIQ':'SÖNÜLÜ');});
+document.querySelector('#reportsToggle')?.addEventListener('click',async()=>{try{const data=await apiRequest('/api/moderation/reports');const host=document.querySelector('#reportsList');host.replaceChildren();for(const report of data.reports){const row=document.createElement('div');row.textContent='#'+report.id+' '+(report.reported||'Silinmiş oyunçu')+' — '+report.reason;host.append(row);}if(!data.reports.length)host.textContent='Açıq şikayət yoxdur.';}catch(error){notify(error.message,'warn');}});
 const LANGS={
  az:['OYUN MENYUSU','ŞƏHƏR','GÖRÜNÜŞ','ANİMASİYA','QARAJ','AYARLAR','DAXİL OL','QEYDİYYAT','ÇIXIŞ'],
  tr:['OYUN MENÜSÜ','ŞEHİR','GÖRÜNÜM','ANİMASYON','GARAJ','AYARLAR','GİRİŞ YAP','KAYIT OL','ÇIKIŞ'],
