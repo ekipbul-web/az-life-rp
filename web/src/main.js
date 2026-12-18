@@ -851,6 +851,7 @@ engine.runRenderLoop(() => {
     npc.root.position.x = npc.originX + npc.phase;
     npc.root.position.z = npc.originZ + Math.sin(npc.phase * 1.3) * 0.12;
     npc.root.rotation.y = npc.direction > 0 ? Math.PI / 2 : -Math.PI / 2;
+    animateCharacterModel(npc, 'walk', dt);
     const step = Math.sin(npc.phase * 4) * 0.24;
     npc.leftArm.rotation.x = step; npc.rightArm.rotation.x = -step;
     npc.leftLeg.rotation.x = -step * 0.8; npc.rightLeg.rotation.x = step * 0.8;
@@ -865,7 +866,8 @@ engine.runRenderLoop(() => {
     ent.leftArm.rotation.x = gait; ent.rightArm.rotation.x = -gait;
     ent.leftLeg.rotation.x = -gait * 0.8; ent.rightLeg.rotation.x = gait * 0.8;
     ent.lastAnimPosition = ent.root.position.clone();
-    animateEmote(ent, dt);
+    const emoteActive = animateEmote(ent, dt);
+    if (!emoteActive) animateCharacterModel(ent, distance > 0.001 ? 'walk' : 'idle', dt);
   }
   if (!document.querySelector('#auth').classList.contains('hidden')) { scene.render(); return; }
   if (driving) {
@@ -911,6 +913,7 @@ engine.runRenderLoop(() => {
     const swing = Math.sin(walkTime) * (sprinting ? 0.62 : 0.38);
     avatar.leftArm.rotation.x = swing; avatar.rightArm.rotation.x = -swing;
     avatar.leftLeg.rotation.x = -swing * 0.8; avatar.rightLeg.rotation.x = swing * 0.8;
+    animateCharacterModel(avatar, moving ? (sprinting ? 'run' : 'walk') : 'idle', dt);
     const emoteActive = animateEmote(avatar, dt);
     const speed = sprinting ? 8.5 : 5.2;
     const nx = player.position.x + velocity.x * speed * dt, nz = player.position.z + velocity.z * speed * dt;
