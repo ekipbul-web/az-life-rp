@@ -185,6 +185,7 @@ function attachCharacterModel(entity) {
     inst.animationGroups.forEach(group => group.stop());
     const roots = inst.rootNodes;
     const meshes = roots.flatMap(root => root.getChildMeshes(false));
+    if (!meshes.length) throw new Error('GLB modelində mesh tapılmadı');
     roots.forEach(root => root.computeWorldMatrix(true));
     meshes.forEach(mesh => mesh.computeWorldMatrix(true));
     let min = new Vector3(Infinity, Infinity, Infinity);
@@ -737,6 +738,21 @@ function applyAppearance() {
   const outfitColors = { 'Şəhər geyimi': [0.055,0.20,0.31], 'Klassik': [0.24,0.25,0.29], 'Sport': [0.10,0.38,0.27] };
   avatar.hair.material = mat('Player hair ' + profile.hair, hairColors[profile.hair] || hairColors.Qara);
   avatar.torso.material = mat('Player outfit ' + profile.outfit, outfitColors[profile.outfit] || outfitColors['Şəhər geyimi']);
+  if (avatar.modelRoots) {
+    for (const root of avatar.modelRoots) for (const mesh of root.getChildMeshes(false)) {
+      const mats = mesh.material?.subMaterials || [mesh.material];
+      for (const material of mats) {
+        if (!material) continue;
+        const name = material.name.toLowerCase();
+        const tint = name.includes('t_shirt') || name.includes('shirt') ? avatar.torso.material.diffuseColor :
+          (name.includes('hair') ? avatar.hair.material.diffuseColor : null);
+        if (tint) {
+          if (material.diffuseColor) material.diffuseColor = tint.clone();
+          if (material.albedoColor) material.albedoColor = tint.clone();
+        }
+      }
+    }
+  }
 }
 function renderProfile() {
   cashEl.textContent = Number(profile.cash).toLocaleString('az-AZ') + ' ₼';
