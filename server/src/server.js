@@ -94,7 +94,7 @@ app.post('/api/auth/login', async (req, res) => {
   const username = String(req.body?.username || '').trim();
   const password = String(req.body?.password || '');
   try {
-    const result = await pool.query('SELECT id,username,password_hash FROM players WHERE username=$1', [username]);
+    const result = await pool.query('SELECT id,username,password_hash FROM players WHERE lower(username)=lower($1)', [username]);
     const player = result.rows[0];
     if (!player || !(await bcrypt.compare(password, player.password_hash))) return res.status(401).json({ error: 'İstifadəçi adı və ya şifrə yanlışdır.' });
     const token = jwt.sign({ sub: String(player.id), username: player.username }, JWT_SECRET, { expiresIn: '7d', issuer: 'az-life-rp' });
