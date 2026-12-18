@@ -371,7 +371,7 @@ function makeAvatar(name, position, isRemote = false) {
   root.getChildMeshes().forEach(mesh => shadowGenerator.addShadowCaster(mesh));
   const entity = { root, torso, hair, leftArm, rightArm, leftLeg, rightLeg, bubble:null, bubbleUntil:0 };
   entity.nameTag=createWorldLabel(root,isRemote?name.replace(/^Player /,''):'Oyunçu',2.2);
-  entity.fallbackMeshes = root.getChildMeshes().slice();
+  entity.fallbackMeshes = root.getChildMeshes().filter(mesh => mesh !== entity.nameTag).slice();
   characterEntities.add(entity);
   if (characterContainer) attachCharacterModel(entity);
   return entity;
