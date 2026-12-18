@@ -13,29 +13,8 @@ on:
       - ".github/workflows/playcanvas-web.yml"
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
-  lockfiles:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Generate deterministic npm lockfiles
-        run: |
-          (cd server && npm install --package-lock-only --ignore-scripts --no-audit --no-fund)
-          (cd web && npm install --package-lock-only --ignore-scripts --no-audit --no-fund)
-      - name: Commit lockfiles when changed
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add server/package-lock.json web/package-lock.json
-          if ! git diff --cached --quiet; then
-            git commit -m "chore: add deterministic npm lockfiles"
-            git push origin HEAD:${GITHUB_REF_NAME} || echo "Lockfile push blocked by repository permissions."
-          fi
   server-check:
     runs-on: ubuntu-latest
     steps:
@@ -45,7 +24,7 @@ jobs:
           node-version: 22
       - name: Install server dependencies
         working-directory: server
-        run: npm install
+        run: npm ci
       - name: Server syntax and unit tests
         working-directory: server
         run: |
