@@ -6,7 +6,7 @@ self.addEventListener('activate', event => event.waitUntil(
 ));
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || url.origin !== location.origin) return;
+  if (event.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname === '/ws') return;
   event.respondWith(caches.open(CACHE).then(async cache => {
     const hit = await cache.match(event.request);
     const isModel = url.pathname.endsWith('.glb');
