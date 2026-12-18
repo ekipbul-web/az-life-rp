@@ -591,6 +591,23 @@ function connectSocket() {
     let d; try { d = JSON.parse(e.data); } catch { return; }
     if (d.type === 'welcome' || d.type === 'presence') document.querySelector('#online').textContent = 'Onlayn: ' + d.online;
     if (d.type === 'chat') { const row = document.createElement('div'); row.textContent = d.username + ': ' + d.text; document.querySelector('#messages').append(row); }
+    if (d.type === 'position_reset' && d.position) {
+      const p = d.position;
+      const target = driving ? car : player;
+      target.position.set(Number(p.x) || 0, Number(p.y) || 0, Number(p.z) || 0);
+      if (driving) { carSpeed = 0; player.position.copyFrom(car.position); }
+      camera.target.copyFrom(player.position);
+      notify('Hərəkət sürəti server tərəfindən düzəldildi.', 'warn');
+    }
+    if (d.type === 'player_left') {
+      const name = d.username;
+      const entity = remote.get(name);
+      if (entity) {
+        entity.root.dispose();
+        remote.delete(name);
+        remoteTargets.delete(name);
+      }
+    }
     if (d.type === 'player_emote') {
       const target = remote.get(d.username); if (target) playEmote(target, d.emote);
     }
