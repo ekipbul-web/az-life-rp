@@ -189,6 +189,25 @@ function attachCharacterModel(entity) {
     const roots = inst.rootNodes;
     const meshes = roots.flatMap(root => root.getChildMeshes(false));
     if (!meshes.length) throw new Error('GLB modelində mesh tapılmadı');
+    const nodes = new Map();
+    for (const root of roots) {
+      nodes.set(root.name.replace(/_avatar_\d+$/, ''), root);
+      for (const node of root.getDescendants(false)) nodes.set(node.name.replace(/_avatar_\d+$/, ''), node);
+    }
+    // Təbii dayanma pozası: modelin T-pose vəziyyətində qalmasının qarşısını alır.
+    const stand = inst.animationGroups.find(group => group.name.includes('Standing_01'));
+    if (stand) for (const targeted of stand.targetedAnimations) {
+      const node = nodes.get(targeted.target.name.replace(/_avatar_\d+$/, ''));
+      const keys = targeted.animation.getKeys();
+      if (!node || !keys.length) continue;
+      const property = targeted.animation.targetProperty;
+      if (!['rotationQuaternion', 'position', 'scaling'].includes(property)) continue;
+      const value = keys[0].value;
+      if (property === 'rotationQuaternion') {
+        if (!node.rotationQuaternion) node.rotationQuaternion = new Quaternion();
+        node.rotationQuaternion.copyFrom(value);
+      } else node[property].copyFrom(value);
+    }
     roots.forEach(root => root.computeWorldMatrix(true));
     meshes.forEach(mesh => mesh.computeWorldMatrix(true));
     let min = new Vector3(Infinity, Infinity, Infinity);
@@ -202,14 +221,10 @@ function attachCharacterModel(entity) {
     const scale = 1.8 / height;
     const holder = new TransformNode('Character model ' + id, scene);
     holder.parent = entity.root;
+    holder.rotation.y = -0.108;
     holder.scaling.setAll(scale);
     holder.position.set(-(min.x + max.x) * 0.5 * scale, -min.y * scale, -(min.z + max.z) * 0.5 * scale);
     roots.forEach(root => { root.parent = holder; });
-    const nodes = new Map();
-    for (const root of roots) {
-      nodes.set(root.name.replace(/_avatar_\d+$/, ''), root);
-      for (const node of root.getDescendants(false)) nodes.set(node.name.replace(/_avatar_\d+$/, ''), node);
-    }
     const bones = {};
     const base = {};
     for (const [role, pattern] of Object.entries(characterBones)) {
