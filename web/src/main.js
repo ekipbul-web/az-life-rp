@@ -359,7 +359,7 @@ function makeAvatar(name, position, isRemote = false) {
   sphere(name + ' right shoulder', 0.34, 1.63, 0, 0.17, 0.19, 0.18, shirt, root);
   root.getChildMeshes().forEach(mesh => shadowGenerator.addShadowCaster(mesh));
   const entity = { root, torso, hair, leftArm, rightArm, leftLeg, rightLeg, bubble:null, bubbleUntil:0 };
-  entity.nameTag=createWorldLabel(root,isRemote?name.replace(/^Player /,''): (myUsername||'Oyunçu'),2.2);
+  entity.nameTag=createWorldLabel(root,isRemote?name.replace(/^Player /,''):'Oyunçu',2.2);
   entity.fallbackMeshes = root.getChildMeshes().slice();
   characterEntities.add(entity);
   if (characterContainer) attachCharacterModel(entity);
@@ -780,7 +780,7 @@ stick.addEventListener('lostpointercapture', e => {
 });
 window.addEventListener('blur', resetStick);
 const keyboard=new Set();
-window.addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();keyboard.add(k);if(k===' '&&grounded&&!driving){jumpV=7;grounded=false;}if(k==='shift')sprinting=true;});
+window.addEventListener('keydown',e=>{if(e.target?.matches?.('input,textarea,select'))return;const k=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();keyboard.add(k);if(k===' '&&grounded&&!driving){jumpV=7;grounded=false;}if(k==='shift')sprinting=true;});
 window.addEventListener('keyup',e=>{const k=e.key.toLowerCase();keyboard.delete(k);if(k==='shift')sprinting=false;});
 function readKeyboardGamepad(){
  const x=(keyboard.has('d')||keyboard.has('arrowright')?1:0)-(keyboard.has('a')||keyboard.has('arrowleft')?1:0);
