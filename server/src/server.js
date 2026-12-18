@@ -297,59 +297,6 @@ wss.on('connection',async(ws,req)=>{
  ws.on('error',()=>ws.terminate());
 });
 const fuelTicker=setInterval(async()=>{for(const [ws,p] of clients){if(!p.driving||p.speed<1||ws.readyState!==WebSocket.OPEN)continue;p.fuelElapsed+=10*Math.min(1,p.speed/8);const units=Math.floor(p.fuelElapsed/90);if(!units)continue;p.fuelElapsed-=units*90;try{const r=await pool.query('UPDATE player_profiles SET fuel=GREATEST(0,fuel-$2),updated_at=NOW() WHERE player_id=$1 RETURNING fuel',[p.id,units]);p.fuel=Number(r.rows[0]?.fuel??0);send(ws,{type:'fuel_update',fuel:p.fuel});if(!p.fuel){p.driving=false;p.speed=0;send(ws,{type:'fuel_empty'});}}catch(error){console.error('fuel ticker failed',error.message);}}},10000);fuelTicker.unref();
-aktiv multiplayer sessiyası.
-  for (const [other, info] of clients) if (info.id === player.id) other.close(4000, 'Signed in elsewhere');
-  const state = { lastChat: 0, lastPosition: 0 };
-  ws.isAlive = true;
-  ws.on('pong', () => { ws.isAlive = true; });
-  clients.set(ws, player);
-  send(ws, { type: 'welcome', player, online: clients.size });
-  broadcast({ type: 'presence', username: player.username, online: clients.size }, ws);
-  ws.on('message', async raw => {
-    let msg;
-    try { msg = JSON.parse(raw.toString()); }
-    catch { return send(ws, { type: 'error', error: 'Invalid JSON' }); }
-    if (msg.type === 'chat') {
-      const text = String(msg.text || '').trim().slice(0, 500);
-      if (!text) return;
-      const now = Date.now();
-      if (now - state.lastChat < CHAT_MIN_INTERVAL) return send(ws, { type: 'error', error: 'Çox sürətli yazırsınız. Bir az gözləyin.' });
-      state.lastChat = now;
-      try {
-        await pool.query('INSERT INTO chat_messages(player_id,username,message) VALUES($1,$2,$3)', [player.id, player.username, text]);
-        broadcast({ type: 'chat', username: player.username, text, at: new Date().toISOString() });
-      } catch { send(ws, { type: 'error', error: 'Mesaj göndərilmədi.' }); }
-    } else if (msg.type === 'position') {
-      const p = msg.position || {};
-      const values = [p.x, p.y, p.z].map(Number);
-      if (!values.every(Number.isFinite) || values.some(v => Math.abs(v) > 10000)) return;
-      const now = Date.now();
-      if (state.lastPosition) {
-        const elapsed = Math.max(0.05, (now - state.lastPosition) / 1000);
-        const distance = Math.hypot(values[0] - player.x, values[2] - player.z);
-        if (distance / elapsed > MAX_SPEED) {
-          send(ws, { type: 'position_reset', position: { x: player.x, y: player.y, z: player.z } });
-          return;
-        }
-      }
-      state.lastPosition = now;
-      [player.x, player.y, player.z] = values;
-      broadcast({ type: 'player_position', player }, ws);
-    } else if (msg.type === 'emote') {
-      const emote = String(msg.emote || '');
-      if (!['dance', 'sit', 'wave'].includes(emote)) return;
-      broadcast({ type: 'player_emote', username: player.username, emote }, ws);
-    } else if (msg.type === 'voice_signal') {
-      const target = [...clients.entries()].find(([, value]) => value.username === msg.to);
-      if (target) send(target[0], { type: 'voice_signal', from: player.username, signal: msg.signal });
-    }
-  });
-  ws.on('close', () => {
-    clients.delete(ws);
-    broadcast({ type: 'player_left', username: player.username, online: clients.size });
-    broadcast({ type: 'presence', username: player.username, online: clients.size });
-  });
-});
 const heartbeat = setInterval(() => {
   for (const ws of wss.clients) {
     if (ws.isAlive === false) { ws.terminate(); continue; }
