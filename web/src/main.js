@@ -587,13 +587,16 @@ async function loadVehicleModel(definition) {
     return false;
   }
 }
-function selectVehicleModel(id) {
+const loadingVehicles=new Set();
+async function selectVehicleModel(id) {
   const chosen = vehicleCatalog.find(item => item.id === id) || (id === 'default' ? { id, name: 'Bakı Sedan' } : null);
-  if (!chosen) return;
+  if (!chosen) return false;
   if (id !== 'default' && !loadedVehicleModels.has(id)) {
-    const notice = document.querySelector('#vehicleNotice');
-    if (notice) notice.textContent = 'Model hələ yüklənir. Bir az gözlə.';
-    return;
+    if(loadingVehicles.has(id))return false;
+    loadingVehicles.add(id);
+    const notice=document.querySelector('#vehicleNotice');if(notice)notice.textContent=chosen.name+' yüklənir...';
+    const ok=await loadVehicleModel(chosen);loadingVehicles.delete(id);
+    if(!ok){if(notice)notice.textContent=chosen.name+' yüklənmədi. Bakı Sedan aktivdir.';return false;}
   }
   for (const model of loadedVehicleModels.values()) model.root.setEnabled(false);
   const selected = loadedVehicleModels.get(id);
@@ -607,10 +610,10 @@ function selectVehicleModel(id) {
   if (label) label.textContent = selectedVehicleName;
   if (notice) notice.textContent = selectedVehicleName + ' seçildi. İdarə etməyə hazırsan.';
   document.querySelectorAll('[data-vehicle]').forEach(button => button.classList.toggle('active', button.dataset.vehicle === id));
+  return true;
 }
 async function chooseVehicle(id){
- selectVehicleModel(id);
- if(token&&profile.vehicle)await profileAction('/api/profile/vehicle/select','PATCH',{selectedVehicle:id},'Avtomobil seçimi yadda saxlanıldı.');
+ const ok=await selectVehicleModel(id);if(ok&&token&&profile.vehicle)await profileAction('/api/profile/vehicle/select','PATCH',{selectedVehicle:id},'Avtomobil seçimi yadda saxlanıldı.');
 }
 document.querySelector('#select-default')?.addEventListener('click',()=>chooseVehicle('default'));
 document.querySelector('#select-bmw1')?.addEventListener('click',()=>chooseVehicle('bmw1'));
