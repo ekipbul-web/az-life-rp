@@ -1,8 +1,19 @@
 import '@babylonjs/loaders/glTF';
-import {
-  Engine, Scene, Vector3, Color3, Color4, HemisphericLight, DirectionalLight,
-  MeshBuilder, StandardMaterial, TransformNode, ArcRotateCamera, SceneLoader, ShadowGenerator, PointLight, Quaternion, DynamicTexture, Mesh
-} from '@babylonjs/core';
+import { Engine } from '@babylonjs/core/Engines/engine';
+import { Scene } from '@babylonjs/core/scene';
+import { Vector3, Quaternion } from '@babylonjs/core/Maths/math.vector';
+import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
+import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight';
+import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight';
+import { PointLight } from '@babylonjs/core/Lights/pointLight';
+import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator';
+import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder';
+import { Mesh } from '@babylonjs/core/Meshes/mesh';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
+import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
+import { SceneLoader } from '@babylonjs/core/Loading/sceneLoader';
 
 const API_URL = (import.meta.env.VITE_API_URL || 'https://az-life-rp-api.onrender.com').replace(/\/$/, '');
 const WS_URL = API_URL.replace(/^http/, 'ws') + '/ws';
