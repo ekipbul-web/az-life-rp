@@ -4,6 +4,9 @@ import {
   MeshBuilder, StandardMaterial, TransformNode, ArcRotateCamera, SceneLoader, ShadowGenerator, PointLight, Quaternion
 } from '@babylonjs/core';
 
+const API_URL = (import.meta.env.VITE_API_URL || 'https://az-life-rp-api.onrender.com').replace(/\/$/, '');
+const WS_URL = API_URL.replace(/^http/, 'ws') + '/ws';
+
 const canvas = document.querySelector('#game');
 const statusEl = document.querySelector('#status');
 const mapStatusEl = document.querySelector('#mapStatus');
@@ -578,7 +581,7 @@ driveButton.onclick = () => {
 
 const remote = new Map(), remoteTargets = new Map();
 function connectSocket() {
-  socket = new WebSocket('wss://az-life-rp-api.onrender.com/ws?token=' + encodeURIComponent(token));
+  socket = new WebSocket(WS_URL + '?token=' + encodeURIComponent(token));
   socket.onopen = () => statusEl.textContent = 'BAKI • SERVERƏ BAĞLANDI';
   socket.onclose = e => {
     statusEl.textContent = 'BAKI • SERVER BAĞLANTISI KƏSİLDİ';
@@ -626,7 +629,7 @@ async function auth(path) {
   if (!/^[A-Za-z0-9_]{3,24}$/.test(username) || password.length < 8) { msg.textContent = 'Ad 3-24 simvol, şifrə ən azı 8 simvol olmalıdır.'; return; }
   msg.textContent = 'Server yoxlanılır...';
   try {
-    const r = await fetch('https://az-life-rp-api.onrender.com/api/auth/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+    const r = await fetch(API_URL + '/api/auth/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
     const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Sorğu uğursuz oldu');
     token = d.token; localStorage.setItem('azlife_token', token);
     document.querySelector('#auth').classList.add('hidden'); document.querySelector('#controls').classList.remove('hidden');
@@ -768,7 +771,7 @@ function renderProfile() {
   document.querySelector('#rentHome').disabled = !!profile.home;
 }
 async function apiRequest(path, method = 'GET', body = null) {
-  const response = await fetch('https://az-life-rp-api.onrender.com' + path, {
+  const response = await fetch(API_URL + path, {
     method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
     ...(body ? { body: JSON.stringify(body) } : {})
   });
