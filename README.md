@@ -10,7 +10,7 @@ Azərbaycan mövzulu mobil multiplayer roleplay oyunu. Aktiv klient Babylon.js +
 - BMW Sport Sedan, BMW Coupe və Bakı Sedan; BMW modelləri yalnız seçildikdə yüklənir, seçilmiş avtomobil profildə yadda saxlanır.
 - Multiplayer avtomobil vəziyyəti və 140 m radiusda oyunçu mövqelərinin sinxronizasiyası.
 - Gündüz/gecə, yağış/duman/açıq hava, aşağı poliqonlu trafik və kirayə mənzil interyeri.
-- Adaptiv render keyfiyyəti, yüngülləşdirilmiş kölgə yumşaltması və səs effektləri.
+- Adaptiv render keyfiyyəti, yüngülləşdirilmiş kölgə yumşaltması, səs effektləri və istəyə bağlı ambient musiqi.
 - Azərbaycan, Türk, İngilis və Rus dillərində əsas menyu/idarəetmə etiketləri.
 
 ## Missiyalar və iqtisadiyyat
@@ -18,7 +18,7 @@ Azərbaycan mövzulu mobil multiplayer roleplay oyunu. Aktiv klient Babylon.js +
 - Polis, həkim, taksi, market işçisi və mexanik peşələri.
 - Hər peşə üçün 3 mərhələli missiya marşrutu.
 - Missiya tamamlama və yanacaq doldurma yoxlamaları API-dən göndərilən koordinatlara deyil, autentifikasiya olunmuş WebSocket sessiyasının serverdə qəbul etdiyi son mövqeyə əsaslanır.
-- Hər missiyaya 100 ₼, hər üçüncü missiyaya əlavə 150 ₼.
+- Hər missiyaya 100 ₼, hər üçüncü missiyaya əlavə 150 ₼; ilk 10 missiyanı tamamlayana birdəfəlik 500 ₼ nailiyyət bonusu.
 - Nağd pul, bank, mənzil, avtomobil, yanacaq və görünüş seçimləri PostgreSQL-də saxlanılır.
 - Yanacaq server vaxtı və serverin ölçdüyü hərəkət sürəti əsasında sərf olunur; client yanacaq azaltma endpoint-i yoxdur.
 
