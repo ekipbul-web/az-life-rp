@@ -8,6 +8,7 @@ import pg from 'pg';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { WebSocketServer, WebSocket } from 'ws';
+import { normalizeUsername, isMovementPlausible, isNearPosition, missionPayout } from './game-rules.js';
 
 const { Pool } = pg;
 const PORT = Number(process.env.PORT || 8080);
@@ -24,7 +25,7 @@ app.use(helmet());
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(v => v.trim()).filter(Boolean);
 app.use(cors({
   origin: (origin, cb) => cb(null, !origin || !ALLOWED_ORIGINS.length || ALLOWED_ORIGINS.includes(origin)),
-  methods: ['GET', 'POST', 'PATCH'],
+  methods: ['GET', 'POST', 'PATCH', 'DELETE'],
   maxAge: 600
 }));
 app.use(express.json({ limit: '16kb' }));
@@ -51,49 +52,20 @@ function rateLimit({ windowMs, max, message }) {
   };
 }
 app.set('trust proxy', 1);
-app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, max: 30, message: 'Çox giriş cəhdi. 15 dəqiqə sonra yenidən yoxlayın.' }));
-app.use('/api/profile', rateLimit({ windowMs: 60 * 1000, max: 120 }));
-app.use('/api/friends', rateLimit({ windowMs: 60 * 1000, max: 120 }));
-
-// Cached OpenStreetMap extract for the Baku playable area.
-// Fetching map data server-side avoids browser CORS restrictions and protects Overpass from every-client requests.
-const BAKU_MAP_BBOX = { south: 40.3585, west: 49.8250, north: 40.3725, east: 49.8450 };
-let bakuMapCache = null;
-let bakuMapCacheAt = 0;
-let bakuMapPending = null;
-app.get('/api/map/baku', async (_req, res) => {
-  res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=3600');
-  if (bakuMapCache && Date.now() - bakuMapCacheAt < 6 * 60 * 60 * 1000) return res.json(bakuMapCache);
-  try {
-    if (!bakuMapPending) bakuMapPending = (async () => {
-      const b = BAKU_MAP_BBOX;
-      const query = `[out:json][timeout:25];(way["building"](${b.south},${b.west},${b.north},${b.east});way["highway"](${b.south},${b.west},${b.north},${b.east}););out tags geom;`;
-      let lastError;
-      for (const endpoint of ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter']) {
-        try {
-          const response = await fetch(endpoint, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'User-Agent': 'AZLifeRP/0.1 (Baku open map prototype)' },
-            body: 'data=' + encodeURIComponent(query),
-            signal: AbortSignal.timeout(35000)
-          });
-          if (!response.ok) throw new Error('Overpass HTTP ' + response.status);
-          const data = await response.json();
-          if (!Array.isArray(data.elements) || data.elements.length < 20) throw new Error('Map extract is empty or incomplete');
-          bakuMapCache = data;
-          bakuMapCacheAt = Date.now();
-          return data;
-        } catch (error) { lastError = error; console.warn('Baku map source failed:', endpoint, error.message); }
-      }
-      throw lastError || new Error('No map source available');
-    })();
-    const data = await bakuMapPending;
-    res.json(data);
-  } catch (error) {
-    console.error('Baku map request failed:', error.message);
-    res.status(503).json({ error: 'Bakı xəritəsi hazırda əlçatan deyil. Bir az sonra yenidən yoxlayın.' });
-  } finally { bakuMapPending = null; }
-});
+const authIpLimiter=rateLimit({windowMs:15*60*1000,max:120,message:'Bu şəbəkədən çox sorğu göndərildi. Bir az sonra yenidən yoxlayın.'});
+const authUserHits=new Map();
+setInterval(()=>{const now=Date.now();for(const [key,value] of authUserHits)if(value.resetAt<=now)authUserHits.delete(key);},60000).unref();
+function usernameRateLimit(req,res,next){
+ const username=normalizeUsername(req.body?.username);
+ if(username){const now=Date.now(),entry=authUserHits.get(username);if(!entry||entry.resetAt<=now)authUserHits.set(username,{count:1,resetAt:now+900000});else if(++entry.count>20){res.set('Retry-After',String(Math.ceil((entry.resetAt-now)/1000)));return res.status(429).json({error:'Bu istifadəçi adı üçün çox cəhd edildi. 15 dəqiqə sonra yenidən yoxlayın.'});}}
+ return authIpLimiter(req,res,next);
+}
+const apiLimiter=rateLimit({windowMs:60000,max:120});
+app.use('/api/auth',usernameRateLimit);
+app.use('/api/profile',apiLimiter);
+app.use('/api/friends',apiLimiter);
+app.use('/api/messages',apiLimiter);
+app.use('/api/moderation',apiLimiter);
 
 app.get('/health', async (_req, res) => {
   try { await pool.query('SELECT 1'); res.json({ ok: true, service: 'az-life-rp' }); }
@@ -143,12 +115,12 @@ async function ensureProfile(playerId) {
   await pool.query('INSERT INTO player_profiles(player_id) VALUES($1) ON CONFLICT(player_id) DO NOTHING', [playerId]);
 }
 function profilePayload(row) {
-  return { cash: row.cash, bank: row.bank, job: row.job, taskProgress: row.task_progress, home: row.home, vehicle: row.vehicle, fuel: row.fuel, hair: row.hair, outfit: row.outfit };
+  return { cash: row.cash, bank: row.bank, job: row.job, taskProgress: row.task_progress, home: row.home, vehicle: row.vehicle, selectedVehicle: row.selected_vehicle || 'default', fuel: row.fuel, hair: row.hair, outfit: row.outfit };
 }
 app.get('/api/profile', requireAuth, async (req, res) => {
   try {
     await ensureProfile(req.player.sub);
-    const result = await pool.query('SELECT cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit FROM player_profiles WHERE player_id=$1', [req.player.sub]);
+    const result = await pool.query('SELECT cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,hair,outfit FROM player_profiles WHERE player_id=$1', [req.player.sub]);
     res.json({ profile: profilePayload(result.rows[0]) });
   } catch (error) { console.error('profile failed', error.message); res.status(500).json({ error: 'Profil yüklənmədi.' }); }
 });
@@ -157,26 +129,28 @@ app.patch('/api/profile/job', requireAuth, async (req, res) => {
   if (!JOBS.includes(job)) return res.status(400).json({ error: 'Bu peşə mövcud deyil.' });
   try {
     await ensureProfile(req.player.sub);
-    const r = await pool.query('UPDATE player_profiles SET job=$2,task_progress=0,updated_at=NOW() WHERE player_id=$1 RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit', [req.player.sub, job]);
+    const r = await pool.query('UPDATE player_profiles SET job=$2,task_progress=0,mission_step=0,updated_at=NOW() WHERE player_id=$1 RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,hair,outfit', [req.player.sub, job]);
     res.json({ profile: profilePayload(r.rows[0]) });
   } catch (error) { console.error('job update failed', error.message); res.status(500).json({ error: 'Peşə dəyişdirilmədi.' }); }
 });
-app.post('/api/profile/task', requireAuth, async (req, res) => {
-  try {
-    await ensureProfile(req.player.sub);
-    const current = await pool.query('SELECT job FROM player_profiles WHERE player_id=$1', [req.player.sub]);
-    if (!current.rows[0] || current.rows[0].job === 'İşsiz') return res.status(400).json({ error: 'Əvvəl peşə seçin.' });
-    const workSites = { 'Polis': [-20,-19], 'Həkim': [20,-19], 'Taksi': [0,0], 'Market işçisi': [-20,20], 'Mexanik': [44,32] };
-    const x = Number(req.body?.x), z = Number(req.body?.z), site = workSites[current.rows[0].job];
-    if (!Number.isFinite(x) || !Number.isFinite(z) || Math.hypot(x-site[0], z-site[1]) > 14)
-      return res.status(400).json({ error: 'Tapşırığı başlamaq üçün öz iş yerinə get.' });
-    const r = await pool.query(`UPDATE player_profiles SET
-      cash = cash + CASE WHEN task_progress = 2 THEN 250 ELSE 0 END,
-      task_progress = CASE WHEN task_progress = 2 THEN 0 ELSE task_progress + 1 END,
-      updated_at=NOW()
-      WHERE player_id=$1 RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit`, [req.player.sub]);
-    res.json({ profile: profilePayload(r.rows[0]), rewarded: r.rows[0].task_progress === 0 });
-  } catch (error) { console.error('task failed', error.message); res.status(500).json({ error: 'Tapşırıq qeydə alınmadı.' }); }
+const MISSION_ROUTES={
+ 'Polis':[{title:'Mərkəzi meydanda patrul et',x:0,z:0},{title:'Polis bölməsinə hesabat ver',x:-20,z:-19},{title:'Şərq küçəsini yoxla',x:20,z:20}],
+ 'Həkim':[{title:'Xəstəxanadan çağırış al',x:20,z:-19},{title:'Mərkəzi meydanda tibbi yardım göstər',x:0,z:0},{title:'Xəstəxanaya qayıt',x:20,z:-19}],
+ 'Taksi':[{title:'Mərkəzi meydandan sərnişin götür',x:0,z:0},{title:'Market yaxınlığına sərnişin çatdır',x:-20,z:20},{title:'Mərkəzi meydana qayıt',x:0,z:0}],
+ 'Market işçisi':[{title:'Marketdən sifarişi götür',x:-20,z:20},{title:'Mərkəzi meydana çatdır',x:0,z:0},{title:'Marketə qayıt',x:-20,z:20}],
+ 'Mexanik':[{title:'Servisdə sifarişi qəbul et',x:44,z:32},{title:'Yanacaq məntəqəsində texniki baxış et',x:-44,z:32},{title:'Servisə qayıt',x:44,z:32}]
+};
+app.get('/api/missions/current',requireAuth,async(req,res)=>{
+ try{await ensureProfile(req.player.sub);const q=await pool.query('SELECT job,task_progress,mission_step FROM player_profiles WHERE player_id=$1',[req.player.sub]);const row=q.rows[0],route=MISSION_ROUTES[row.job]||[],step=Number(row.mission_step||0)%Math.max(route.length,1);res.json({job:row.job,progress:row.task_progress,mission:route[step]||null,step:step+1,total:route.length});}
+ catch(error){console.error('mission load failed',error.message);res.status(500).json({error:'Missiya yüklənmədi.'});}
+});
+app.post('/api/missions/complete',requireAuth,async(req,res)=>{
+ try{await ensureProfile(req.player.sub);const player=onlinePlayer(req.player.sub);if(!player)return res.status(409).json({error:'Missiya üçün oyuna qoşulmalısan.'});
+ const q=await pool.query('SELECT job,task_progress,mission_step FROM player_profiles WHERE player_id=$1',[req.player.sub]);const row=q.rows[0],route=MISSION_ROUTES[row.job]||[];if(!route.length)return res.status(400).json({error:'Əvvəl peşə seç.'});
+ const step=Number(row.mission_step||0)%route.length,target=route[step];if(!isNearPosition(player,target,8))return res.status(400).json({error:'Missiya nöqtəsinə yaxınlaş və tapşırığı orada tamamla.'});
+ const payout=missionPayout(row.task_progress);const u=await pool.query(`UPDATE player_profiles SET cash=cash+$3,task_progress=CASE WHEN task_progress=2 THEN 0 ELSE task_progress+1 END,mission_step=(mission_step+1)%$2,last_task_at=NOW(),updated_at=NOW() WHERE player_id=$1 AND (last_task_at IS NULL OR last_task_at<NOW()-INTERVAL '35 seconds') RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,hair,outfit,mission_step`,[req.player.sub,route.length,payout]);
+ if(!u.rowCount)return res.status(429).json({error:'Növbəti missiya üçün 35 saniyə gözlə.'});const next=Number(u.rows[0].mission_step)%route.length;res.json({profile:profilePayload(u.rows[0]),reward:payout,mission:route[next],step:next+1,total:route.length});
+ }catch(error){console.error('mission completion failed',error.message);res.status(500).json({error:'Missiya tamamlanmadı.'});}
 });
 app.post('/api/profile/vehicle/buy', requireAuth, async (req, res) => {
   try {
@@ -188,8 +162,14 @@ app.post('/api/profile/vehicle/buy', requireAuth, async (req, res) => {
       const check = await pool.query('SELECT cash,vehicle FROM player_profiles WHERE player_id=$1', [req.player.sub]);
       return res.status(409).json({ error: check.rows[0].vehicle ? 'Artıq qarajında avtomobil var.' : 'Avtomobil üçün 3,500 ₼ lazımdır.' });
     }
+    const online=onlinePlayer(req.player.sub);if(online)online.hasVehicle=true;
     res.json({ profile: profilePayload(r.rows[0]) });
   } catch (error) { console.error('vehicle purchase failed', error.message); res.status(500).json({ error: 'Avtomobil alınmadı.' }); }
+});
+app.patch('/api/profile/vehicle/select',requireAuth,async(req,res)=>{
+ const selected=String(req.body?.selectedVehicle||'default');if(!['default','bmw1','bmw3'].includes(selected))return res.status(400).json({error:'Avtomobil seçimi düzgün deyil.'});
+ try{await ensureProfile(req.player.sub);const r=await pool.query("UPDATE player_profiles SET selected_vehicle=$2,updated_at=NOW() WHERE player_id=$1 AND vehicle IS NOT NULL RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,hair,outfit",[req.player.sub,selected]);if(!r.rowCount)return res.status(409).json({error:'Əvvəl qarajdan avtomobil al.'});const online=onlinePlayer(req.player.sub);if(online)online.vehicleModel=selected;res.json({profile:profilePayload(r.rows[0])});}
+ catch(error){console.error('vehicle selection failed',error.message);res.status(500).json({error:'Avtomobil seçimi yadda saxlanmadı.'});}
 });
 app.post('/api/profile/home/rent', requireAuth, async (req, res) => {
   try {
@@ -219,31 +199,13 @@ app.post('/api/profile/bank', requireAuth, async (req, res) => {
     res.json({ profile: profilePayload(r.rows[0]) });
   } catch (error) { console.error('bank operation failed', error.message); res.status(500).json({ error: 'Bank əməliyyatı alınmadı.' }); }
 });
-app.post('/api/profile/fuel/refill', requireAuth, async (req, res) => {
-  const x = Number(req.body?.x), z = Number(req.body?.z);
-  if (!Number.isFinite(x) || !Number.isFinite(z) || Math.hypot(x + 44, z - 32) > 14)
-    return res.status(400).json({ error: 'Yanacağı doldurmaq üçün yanacaqdoldurma məntəqəsinə get.' });
-  try {
-    await ensureProfile(req.player.sub);
-    const r = await pool.query(`UPDATE player_profiles SET cash=cash-300,fuel=100,updated_at=NOW()
-      WHERE player_id=$1 AND vehicle IS NOT NULL AND cash>=300 AND fuel<100
-      RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit`, [req.player.sub]);
-    if (!r.rowCount) return res.status(409).json({ error: 'Yanacaq doldurmaq üçün avtomobil, 300 ₼ və boş yanacaq çəni lazımdır.' });
-    res.json({ profile: profilePayload(r.rows[0]) });
-  } catch (error) { console.error('fuel refill failed', error.message); res.status(500).json({ error: 'Yanacaq doldurulmadı.' }); }
+app.post('/api/profile/fuel/refill',requireAuth,async(req,res)=>{
+ const player=onlinePlayer(req.player.sub);if(!player||Math.hypot(player.x+44,player.z-32)>12)return res.status(400).json({error:'Yanacağı doldurmaq üçün serverdə qeydə alınan mövqeyinlə yanacaq məntəqəsinə get.'});
+ if(player.driving)return res.status(400).json({error:'Yanacaq doldurmazdan əvvəl avtomobildən düş.'});
+ try{await ensureProfile(req.player.sub);const r=await pool.query(`UPDATE player_profiles SET cash=cash-300,fuel=100,updated_at=NOW() WHERE player_id=$1 AND vehicle IS NOT NULL AND cash>=300 AND fuel<100 RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,hair,outfit`,[req.player.sub]);if(!r.rowCount)return res.status(409).json({error:'Yanacaq doldurmaq üçün avtomobil, 300 ₼ və boş yanacaq çəni lazımdır.'});player.fuel=100;player.fuelElapsed=0;res.json({profile:profilePayload(r.rows[0])});}
+ catch(error){console.error('fuel refill failed',error.message);res.status(500).json({error:'Yanacaq doldurulmadı.'});}
 });
-app.post('/api/profile/fuel/use', requireAuth, async (req, res) => {
-  const amount = Number(req.body?.amount);
-  if (!Number.isInteger(amount) || amount < 1 || amount > 5) return res.status(400).json({ error: 'Yanacaq sərfiyyatı düzgün deyil.' });
-  try {
-    await ensureProfile(req.player.sub);
-    const r = await pool.query(`UPDATE player_profiles SET fuel=fuel-$2,updated_at=NOW()
-      WHERE player_id=$1 AND vehicle IS NOT NULL AND fuel >= $2
-      RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit`, [req.player.sub,amount]);
-    if (!r.rowCount) return res.status(409).json({ error: 'Yanacaq bitib. Yanacaqdoldurma məntəqəsinə get.' });
-    res.json({ profile: profilePayload(r.rows[0]) });
-  } catch (error) { console.error('fuel use failed', error.message); res.status(500).json({ error: 'Yanacaq sərfiyyatı qeydə alınmadı.' }); }
-});
+// Yanacaq sərfi serverdə WebSocket hərəkətindən hesablanır; client fuel/use endpoint-i yoxdur.
 app.patch('/api/profile/appearance', requireAuth, async (req, res) => {
   const hair = ['Qara','Qəhvəyi','Sarışın'].includes(req.body?.hair) ? req.body.hair : null;
   const outfit = ['Şəhər geyimi','Klassik','Sport'].includes(req.body?.outfit) ? req.body.outfit : null;
@@ -265,7 +227,8 @@ app.get('/api/friends', requireAuth, async (req, res) => {
       pool.query(`SELECT p.username FROM player_friends f JOIN players p ON p.id=f.requester_id
         WHERE f.addressee_id=$1 AND f.status='pending' ORDER BY f.created_at DESC`, [req.player.sub])
     ]);
-    res.json({ friends: friends.rows.map(r => r.username), incoming: incoming.rows.map(r => r.username) });
+    const online=new Set([...clients.values()].map(p=>p.username.toLowerCase()));
+    res.json({friends:friends.rows.map(r=>r.username),incoming:incoming.rows.map(r=>r.username),online:[...online]});
   } catch (error) { console.error('friends list failed', error.message); res.status(500).json({ error: 'Dost siyahısı yüklənmədi.' }); }
 });
 app.post('/api/friends/request', requireAuth, async (req, res) => {
@@ -293,27 +256,47 @@ app.post('/api/friends/accept', requireAuth, async (req, res) => {
   } catch (error) { console.error('friend accept failed', error.message); res.status(500).json({ error: 'Sorğu qəbul edilmədi.' }); }
 });
 
-const server = createServer(app);
-const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
-const clients = new Map();
-const MAX_SPEED = 30;
-const CHAT_MIN_INTERVAL = 700;
-function send(ws, data) { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data)); }
-function broadcast(data, except = null) {
-  const raw = JSON.stringify(data);
-  for (const client of wss.clients) if (client !== except && client.readyState === WebSocket.OPEN) client.send(raw);
+const server=createServer(app);
+const wss=new WebSocketServer({noServer:true,maxPayload:16*1024});
+const clients=new Map(),visiblePlayers=new Map();
+const CHAT_MIN_INTERVAL=700,CHAT_FILTER=/\b(fuck|shit|bitch|asshole|bastard|orospu|sik|gotveren|qəhbə)\b/iu;
+const VEHICLE_IDS=new Set(['default','bmw1','bmw3']);
+function onlinePlayer(id){for(const p of clients.values())if(p.id===String(id))return p;return null;}
+function send(ws,data){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(data));}
+function broadcast(data,except=null){const raw=JSON.stringify(data);for(const c of wss.clients)if(c!==except&&c.readyState===WebSocket.OPEN)c.send(raw);}
+function nearbyBroadcast(ws,player){
+ const raw=JSON.stringify({type:'player_position',player});
+ for(const [targetWs,target] of clients){if(targetWs===ws)continue;const visible=visiblePlayers.get(targetWs)||new Set(),d=Math.hypot(target.x-player.x,target.z-player.z);if(d<=140){send(targetWs,{type:'player_position',player});visible.add(player.username);}else if(visible.has(player.username)){send(targetWs,{type:'player_left',username:player.username});visible.delete(player.username);}visiblePlayers.set(targetWs,visible);}
 }
-server.on('upgrade', (req, socket, head) => {
-  if (req.url?.split('?')[0] !== '/ws') return socket.destroy();
-  wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
+function sendNearby(ws,player){for(const [otherWs,other] of clients)if(otherWs!==ws&&Math.hypot(other.x-player.x,other.z-player.z)<=140){send(ws,{type:'player_position',player:other});const set=visiblePlayers.get(ws)||new Set();set.add(other.username);visiblePlayers.set(ws,set);}}
+server.on('upgrade',(req,socket,head)=>{if(req.url?.split('?')[0]!=='/ws')return socket.destroy();wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));});
+wss.on('connection',async(ws,req)=>{
+ const url=new URL(req.url,'http://localhost');let payload;try{payload=jwt.verify(url.searchParams.get('token')||'',JWT_SECRET,{issuer:'az-life-rp'});}catch{ws.close(1008,'Authentication required');return;}
+ const q=await pool.query(`SELECT p.username,p.role,p.muted_until,COALESCE(pp.vehicle IS NOT NULL,false) AS has_vehicle,COALESCE(pp.selected_vehicle,'default') AS selected_vehicle,COALESCE(pp.fuel,100) AS fuel FROM players p LEFT JOIN player_profiles pp ON pp.player_id=p.id WHERE p.id=$1`,[payload.sub]).catch(()=>({rows:[]}));
+ if(!q.rows.length){ws.close(1008,'Account unavailable');return;}const row=q.rows[0],player={id:String(payload.sub),username:row.username,x:0,y:0,z:0,yaw:0,driving:false,vehicleModel:row.selected_vehicle,hasVehicle:row.has_vehicle,fuel:Number(row.fuel),fuelElapsed:0,speed:0,role:row.role,mutedUntil:row.muted_until};
+ for(const [other,info] of clients)if(info.id===player.id)other.close(4000,'Signed in elsewhere');
+ const state={lastChat:0,lastPos:0};ws.isAlive=true;ws.on('pong',()=>ws.isAlive=true);clients.set(ws,player);visiblePlayers.set(ws,new Set());send(ws,{type:'welcome',player,online:clients.size});sendNearby(ws,player);broadcast({type:'presence',username:player.username,online:clients.size},ws);
+ ws.on('message',async raw=>{
+  let msg;try{msg=JSON.parse(raw.toString());}catch{return send(ws,{type:'error',error:'Invalid JSON'});}
+  if(msg.type==='chat'){
+   const text=String(msg.text||'').trim().slice(0,500);if(!text)return;const now=Date.now();if(now-state.lastChat<CHAT_MIN_INTERVAL)return send(ws,{type:'error',error:'Çox sürətli yazırsınız.'});state.lastChat=now;
+   if(player.mutedUntil&&new Date(player.mutedUntil).getTime()>now)return send(ws,{type:'error',error:'Çatda müvəqqəti susdurulmusan.'});if(CHAT_FILTER.test(text))return send(ws,{type:'error',error:'Mesaj qaydalarına uyğun deyil.'});
+   if(text.startsWith('/w ')){const parts=text.slice(3).split(/\s+/),name=parts.shift(),body=parts.join(' ').slice(0,450);if(!name||!body)return send(ws,{type:'error',error:'İstifadə: /w istifadəçi mesaj'});const target=[...clients.entries()].find(([,p])=>p.username.toLowerCase()===name.toLowerCase());if(!target)return send(ws,{type:'error',error:'Oyunçu onlayn deyil.'});try{await pool.query('INSERT INTO private_messages(sender_id,receiver_id,message) VALUES($1,$2,$3)',[player.id,target[1].id,body]);send(ws,{type:'private_message',from:player.username,text:body});send(target[0],{type:'private_message',from:player.username,text:body});}catch{send(ws,{type:'error',error:'Şəxsi mesaj göndərilmədi.'});}return;}
+   if(text.startsWith('/report ')){const parts=text.slice(8).split(/\s+/),name=parts.shift(),reason=parts.join(' ').slice(0,300);if(!name||!reason)return send(ws,{type:'error',error:'İstifadə: /report istifadəçi səbəb'});try{const t=await pool.query('SELECT id FROM players WHERE lower(username)=lower($1)',[name]);if(!t.rowCount)return send(ws,{type:'error',error:'Oyunçu tapılmadı.'});await pool.query('INSERT INTO player_reports(reporter_id,reported_id,reason) VALUES($1,$2,$3)',[player.id,t.rows[0].id,reason]);return send(ws,{type:'system',text:'Şikayət göndərildi.'});}catch{return send(ws,{type:'error',error:'Şikayət göndərilmədi.'});}}
+   if(text.startsWith('/mute ')){if(player.role!=='admin')return send(ws,{type:'error',error:'Bu əmr yalnız admin üçündür.'});const [name,rawMin]=text.slice(6).split(/\s+/),mins=Math.min(1440,Math.max(1,Number(rawMin)||10));try{const r=await pool.query("UPDATE players SET muted_until=NOW()+($2::text||' minutes')::interval WHERE lower(username)=lower($1) RETURNING username",[name,mins]);if(!r.rowCount)return send(ws,{type:'error',error:'Oyunçu tapılmadı.'});const target=[...clients.entries()].find(([,p])=>p.username.toLowerCase()===name.toLowerCase());if(target)target[1].mutedUntil=new Date(Date.now()+mins*60000).toISOString();return send(ws,{type:'system',text:r.rows[0].username+' susduruldu.'});}catch{return send(ws,{type:'error',error:'Mute əmri uğursuz oldu.'});}}
+   try{await pool.query('INSERT INTO chat_messages(player_id,username,message) VALUES($1,$2,$3)',[player.id,player.username,text]);broadcast({type:'chat',username:player.username,text,at:new Date().toISOString()});}catch{send(ws,{type:'error',error:'Mesaj göndərilmədi.'});}
+  }else if(msg.type==='position'){
+   const p=msg.position||{},v=[p.x,p.y,p.z].map(Number);if(!v.every(Number.isFinite)||v.some(n=>Math.abs(n)>10000))return;const now=Date.now();let speed=0;
+   if(state.lastPos){const dt=Math.max(.05,(now-state.lastPos)/1000),max=player.driving?26:10,dist=Math.hypot(v[0]-player.x,v[2]-player.z);if(!isMovementPlausible(player,{x:v[0],z:v[2]},dt,max))return send(ws,{type:'position_reset',x:player.x,z:player.z});speed=dist/dt;}
+   state.lastPos=now;[player.x,player.y,player.z]=v;player.driving=Boolean(msg.driving&&player.hasVehicle&&player.fuel>0);player.vehicleModel=VEHICLE_IDS.has(msg.vehicleModel)?msg.vehicleModel:player.vehicleModel;player.speed=Math.min(26,speed);player.yaw=Number.isFinite(Number(msg.yaw))?Number(msg.yaw):0;if(player.fuel<=0){player.driving=false;player.speed=0;send(ws,{type:'fuel_empty'});}nearbyBroadcast(ws,player);
+  }else if(msg.type==='emote'){const emote=String(msg.emote||'');if(!['dance','sit','wave'].includes(emote)||player.driving)return;broadcast({type:'player_emote',username:player.username,emote},ws);}
+  else if(msg.type==='voice_signal'){const target=[...clients.entries()].find(([,p])=>p.username===msg.to);if(target)send(target[0],{type:'voice_signal',from:player.username,signal:msg.signal});}
+ });
+ ws.on('close',()=>{clients.delete(ws);visiblePlayers.delete(ws);for(const [target,set] of visiblePlayers)if(set.has(player.username)){set.delete(player.username);send(target,{type:'player_left',username:player.username});}broadcast({type:'presence',username:player.username,online:clients.size});});
+ ws.on('error',()=>ws.terminate());
 });
-wss.on('connection', (ws, req) => {
-  const url = new URL(req.url, 'http://localhost');
-  let payload;
-  try { payload = jwt.verify(url.searchParams.get('token') || '', JWT_SECRET, { issuer: 'az-life-rp' }); }
-  catch { ws.close(1008, 'Authentication required'); return; }
-  const player = { id: String(payload.sub), username: payload.username, x: 0, y: 0, z: 0, room: 'baku' };
-  // Eyni hesab üçün yalnız bir aktiv multiplayer sessiyası.
+const fuelTicker=setInterval(async()=>{for(const [ws,p] of clients){if(!p.driving||p.speed<1||ws.readyState!==WebSocket.OPEN)continue;p.fuelElapsed+=10*Math.min(1,p.speed/8);const units=Math.floor(p.fuelElapsed/90);if(!units)continue;p.fuelElapsed-=units*90;try{const r=await pool.query('UPDATE player_profiles SET fuel=GREATEST(0,fuel-$2),updated_at=NOW() WHERE player_id=$1 RETURNING fuel',[p.id,units]);p.fuel=Number(r.rows[0]?.fuel??0);send(ws,{type:'fuel_update',fuel:p.fuel});if(!p.fuel){p.driving=false;p.speed=0;send(ws,{type:'fuel_empty'});}}catch(error){console.error('fuel ticker failed',error.message);}}},10000);fuelTicker.unref();
+aktiv multiplayer sessiyası.
   for (const [other, info] of clients) if (info.id === player.id) other.close(4000, 'Signed in elsewhere');
   const state = { lastChat: 0, lastPosition: 0 };
   ws.isAlive = true;
