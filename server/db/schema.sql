@@ -59,3 +59,20 @@ CREATE TABLE IF NOT EXISTS player_reports (
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS player_reports_open_idx ON player_reports(status,created_at DESC);
+
+-- Case-insensitive username guard; trigger is safe to install even if legacy duplicate casing exists.
+CREATE INDEX IF NOT EXISTS players_username_lower_lookup_idx ON players (lower(username));
+CREATE OR REPLACE FUNCTION prevent_case_insensitive_duplicate_username()
+RETURNS trigger AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext(lower(NEW.username)));
+  IF EXISTS (SELECT 1 FROM players p WHERE lower(p.username)=lower(NEW.username) AND p.id IS DISTINCT FROM NEW.id) THEN
+    RAISE EXCEPTION 'Username already exists (case-insensitive)' USING ERRCODE='23505';
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS players_username_case_insensitive_guard ON players;
+CREATE TRIGGER players_username_case_insensitive_guard
+BEFORE INSERT OR UPDATE OF username ON players
+FOR EACH ROW EXECUTE FUNCTION prevent_case_insensitive_duplicate_username();
