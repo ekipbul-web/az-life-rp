@@ -24,6 +24,7 @@ func _ready() -> void:
 	_build_hud()
 	_setup_environment()
 	_build_city()
+	_build_gta_mobile_district()
 	_setup_player()
 	print("AZ Life RP: world initialized")
 
@@ -42,7 +43,9 @@ func _setup_environment() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, -28, 0)
 	sun.light_energy = 1.15
-	sun.shadow_enabled = false
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 120.0
+	sun.shadow_bias = 0.04
 	add_child(sun)
 
 func _build_city() -> void:
@@ -140,6 +143,7 @@ func _setup_player() -> void:
 	camera.position = player.global_position + Vector3(0, 6.0, 11.0)
 	add_child(camera)
 	camera.look_at(player.global_position + Vector3(0, 1.0, 0), Vector3.UP)
+	camera.fov = 68.0
 	camera.current = true
 	camera.make_current()
 
@@ -323,3 +327,73 @@ func _process(delta: float) -> void:
 	if position_send_timer >= 0.15:
 		position_send_timer = 0.0
 		Network.send_position(player.global_position)
+
+
+# GTA V Mobile istiqamətli əlavə şəhər detalları — mobil üçün yüngül mesh sayı.
+func _detail_box(parent: Node3D, pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	node.mesh = mesh
+	node.position = pos
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 0.72
+	node.material_override = mat
+	parent.add_child(node)
+	return node
+
+func _detail_block(pos: Vector3, width: float, depth: float, floors: int, facade: Color) -> void:
+	var root := Node3D.new()
+	root.position = pos
+	add_child(root)
+	var height := float(floors) * 3.2
+	_detail_box(root, Vector3(0, height * 0.5, 0), Vector3(width, height, depth), facade)
+	_detail_box(root, Vector3(0, height + 0.35, 0), Vector3(width + 0.5, 0.7, depth + 0.5), facade.darkened(0.3))
+	for floor in range(floors):
+		var y := 1.9 + float(floor) * 3.2
+		_detail_box(root, Vector3(0, y - 1.55, -depth * 0.5 - 0.06), Vector3(width + 0.1, 0.14, 0.16), facade.darkened(0.22))
+		var columns := maxi(3, int(width / 3.2))
+		for column in range(columns):
+			var x := -width * 0.5 + (float(column) + 0.5) * width / float(columns)
+			var window_color := Color("#173c50") if (column + floor) % 4 != 0 else Color("#d79b4d")
+			_detail_box(root, Vector3(x, y, -depth * 0.5 - 0.13), Vector3(1.45, 1.72, 0.12), Color("#17252d"))
+			_detail_box(root, Vector3(x, y, -depth * 0.5 - 0.21), Vector3(1.2, 1.48, 0.06), window_color)
+			if column % 2 == 0:
+				_detail_box(root, Vector3(x, y - 0.94, -depth * 0.5 - 0.72), Vector3(1.65, 0.12, 1.05), facade.darkened(0.12))
+				_detail_box(root, Vector3(x, y - 0.48, -depth * 0.5 - 1.25), Vector3(1.65, 0.08, 0.08), Color("#29383d"))
+	_detail_box(root, Vector3(0, 1.35, -depth * 0.5 - 0.18), Vector3(width * 0.72, 2.35, 0.12), Color("#1d5268"))
+	_detail_box(root, Vector3(0, 2.85, -depth * 0.5 - 0.55), Vector3(width * 0.78, 0.2, 0.95), facade.darkened(0.25))
+
+func _build_gta_mobile_district() -> void:
+	# Yan küçələr və səki zolaqları.
+	_add_box(Vector3(0, 0.025, 42), Vector3(CITY_SIZE, 0.05, 14), Color("#303538"))
+	_add_box(Vector3(0, 0.065, 42), Vector3(CITY_SIZE, 0.04, 0.22), Color("#e8d9aa"))
+	_add_box(Vector3(0, 0.13, 33.8), Vector3(CITY_SIZE, 0.24, 2.2), Color("#aaa79d"))
+	_add_box(Vector3(0, 0.13, 50.2), Vector3(CITY_SIZE, 0.24, 2.2), Color("#aaa79d"))
+	for index in range(-8, 9):
+		_add_box(Vector3(float(index) * 7.0, 0.11, 42), Vector3(3.2, 0.035, 0.14), Color("#ded9c8"))
+	# Daha müxtəlif Bakı yaşayış binaları.
+	_detail_block(Vector3(-58, 0, -62), 22, 18, 6, Color("#c8b99e"))
+	_detail_block(Vector3(-84, 0, -24), 18, 20, 5, Color("#aeb9b5"))
+	_detail_block(Vector3(58, 0, -64), 24, 19, 7, Color("#b8c5cb"))
+	_detail_block(Vector3(84, 0, -22), 19, 18, 5, Color("#d2c3a8"))
+	_detail_block(Vector3(-58, 0, 70), 23, 20, 6, Color("#b9b2a5"))
+	_detail_block(Vector3(58, 0, 70), 24, 20, 7, Color("#aebbc1"))
+	# Yaşıllıq və küçə işıqları.
+	for index in range(-4, 5):
+		var x := float(index) * 20.0
+		var trunk := _detail_box(self, Vector3(x, 1.6, 29.0), Vector3(0.45, 3.2, 0.45), Color("#59402c"))
+		var crown := MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		sphere.radius = 1.8
+		sphere.height = 3.6
+		crown.mesh = sphere
+		crown.position = Vector3(x, 4.0, 29.0)
+		var leaves := StandardMaterial3D.new()
+		leaves.albedo_color = Color("#285b3d")
+		crown.material_override = leaves
+		add_child(crown)
+		_detail_box(self, Vector3(x + 2.8, 3.0, 31.0), Vector3(0.16, 6.0, 0.16), Color("#26343b"))
+		_detail_box(self, Vector3(x + 3.2, 5.85, 31.0), Vector3(0.9, 0.12, 0.12), Color("#303c42"))
+		_detail_box(self, Vector3(x + 3.55, 5.78, 31.0), Vector3(0.35, 0.2, 0.3), Color("#f2c77d"))
