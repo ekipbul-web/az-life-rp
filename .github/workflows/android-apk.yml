@@ -8,6 +8,12 @@ on:
       - "game/**"
       - ".github/workflows/android-apk.yml"
 
+  pull_request:
+    branches: [main]
+    paths:
+      - "game/**"
+      - ".github/workflows/android-apk.yml"
+
 permissions:
   contents: read
 
