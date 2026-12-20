@@ -27,6 +27,8 @@ var current_vehicle: CharacterBody3D
 var nearby_vehicles: Array[CharacterBody3D] = []
 var vehicle_speed := 0.0
 var vehicle_fuel: Dictionary = {}
+var selected_vehicle_index := 0
+var vehicle_select_button: Button
 var vehicle_info: Label
 var refuel_button: Button
 
@@ -224,9 +226,14 @@ func _build_hud() -> void:
 	vehicle_button.pressed.connect(_toggle_vehicle)
 	controls.add_child(vehicle_button)
 	refuel_button = Button.new()
-	refuel_button.text = "Yanacaq doldur"
+	refuel_button.text = "Yanacaq"
 	refuel_button.pressed.connect(_refuel_vehicle)
 	controls.add_child(refuel_button)
+	vehicle_select_button = Button.new()
+	vehicle_select_button.text = "Avto seç"
+	vehicle_select_button.custom_minimum_size = Vector2(90, 68)
+	vehicle_select_button.pressed.connect(_cycle_vehicle)
+	controls.add_child(vehicle_select_button)
 	vehicle_info = Label.new()
 	vehicle_info.position = Vector2(18, 310)
 	vehicle_info.custom_minimum_size = Vector2(220, 70)
@@ -254,8 +261,8 @@ func _layout_hud() -> void:
 		hud_chat.position = Vector2(14, h - 116 * scale_factor)
 		hud_chat.size = Vector2(min(300.0 * scale_factor, w * 0.42), 104 * scale_factor)
 	if is_instance_valid(hud_controls):
-		hud_controls.position = Vector2(w - 350 * scale_factor, h - 100 * scale_factor)
-		hud_controls.size = Vector2(334 * scale_factor, 84 * scale_factor)
+		hud_controls.position = Vector2(w - 500 * scale_factor, h - 100 * scale_factor)
+		hud_controls.size = Vector2(484 * scale_factor, 84 * scale_factor)
 	if is_instance_valid(hud_hint):
 		hud_hint.position = Vector2(w * 0.5 - 160 * scale_factor, h - 30 * scale_factor)
 		hud_hint.size = Vector2(320 * scale_factor, 22 * scale_factor)
@@ -432,6 +439,13 @@ func _detail_block(pos: Vector3, width: float, depth: float, floors: int, facade
 	_detail_box(root, Vector3(0, 2.85, -depth * 0.5 - 0.55), Vector3(width * 0.78, 0.2, 0.95), facade.darkened(0.25))
 
 func _build_gta_mobile_district() -> void:
+	# Yanacaqdoldurma məntəqəsi.
+	_add_box(Vector3(34, 0.18, 58), Vector3(20, 0.36, 13), Color("#6d7778"))
+	_add_box(Vector3(34, 3.2, 52), Vector3(18, 0.35, 7), Color("#e4e6df"))
+	_add_box(Vector3(34, 3.0, 52), Vector3(18.2, 0.16, 7.2), Color("#d84c3f"))
+	for pump_x in [29.0, 34.0, 39.0]:
+		_add_box(Vector3(pump_x, 1.0, 57), Vector3(1.2, 2.0, 1.0), Color("#e9ece9"))
+		_add_box(Vector3(pump_x, 1.65, 56.45), Vector3(0.72, 0.42, 0.08), Color("#253f50"))
 	# Yan küçələr və səki zolaqları.
 	_add_box(Vector3(0, 0.025, 42), Vector3(CITY_SIZE, 0.05, 14), Color("#303538"))
 	_add_box(Vector3(0, 0.065, 42), Vector3(CITY_SIZE, 0.04, 0.22), Color("#e8d9aa"))
@@ -537,14 +551,19 @@ func _toggle_vehicle() -> void:
 		_exit_vehicle()
 		return
 	var nearest: CharacterBody3D = null
-	var nearest_distance := 6.0
-	for vehicle in nearby_vehicles:
-		if not is_instance_valid(vehicle):
-			continue
-		var distance := player.global_position.distance_to(vehicle.global_position)
-		if distance < nearest_distance:
-			nearest_distance = distance
-			nearest = vehicle
+	if selected_vehicle_index >= 0 and selected_vehicle_index < nearby_vehicles.size():
+		var selected: CharacterBody3D = nearby_vehicles[selected_vehicle_index]
+		if is_instance_valid(selected) and player.global_position.distance_to(selected.global_position) <= 8.0:
+			nearest = selected
+	if nearest == null:
+		var nearest_distance := 6.0
+		for vehicle in nearby_vehicles:
+			if not is_instance_valid(vehicle):
+				continue
+			var distance := player.global_position.distance_to(vehicle.global_position)
+			if distance < nearest_distance:
+				nearest_distance = distance
+				nearest = vehicle
 	if nearest == null:
 		if is_instance_valid(hud_label):
 			hud_label.text = "Maşına minmək üçün avtomobilə yaxınlaş."
@@ -607,8 +626,17 @@ func _update_vehicle_hud() -> void:
 	else:
 		vehicle_info.text = "AVTOMOBİL: piyada"
 	if is_instance_valid(refuel_button):
-		refuel_button.disabled = not is_instance_valid(current_vehicle) or current_vehicle.global_position.distance_to(Vector3(0, 0, 58)) > 14.0
+		refuel_button.disabled = not is_instance_valid(current_vehicle) or current_vehicle.global_position.distance_to(Vector3(34, 0, 58)) > 14.0
 
+func _cycle_vehicle() -> void:
+	if nearby_vehicles.is_empty():
+		return
+	selected_vehicle_index = (selected_vehicle_index + 1) % nearby_vehicles.size()
+	var selected: CharacterBody3D = nearby_vehicles[selected_vehicle_index]
+	if is_instance_valid(vehicle_select_button):
+		vehicle_select_button.text = "Seç: " + ("Modern" if selected.name == "ModernCar" else "Wedge")
+	if is_instance_valid(hud_label):
+		hud_label.text = "Seçilən avtomobil: " + selected.name + ". Ona yaxınlaş və Min düyməsinə bas."
 func _refuel_vehicle() -> void:
 	if not is_instance_valid(current_vehicle):
 		return
