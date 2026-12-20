@@ -14,6 +14,8 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture';
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera';
 import { SceneLoader } from '@babylonjs/core/Loading/sceneLoader';
+import { buildVisualOverhaul } from './visual-overhaul.js';
+
 
 const API_URL = (import.meta.env.VITE_API_URL || 'https://az-life-rp-api.onrender.com').replace(/\/$/, '');
 const WS_URL = API_URL.replace(/^http/, 'ws') + '/ws';
@@ -178,7 +180,10 @@ for (const mesh of scene.meshes) {
   if (mesh.position.y > 0.35 && mesh.name !== 'World ground') shadowGenerator.addShadowCaster(mesh);
 }
 
-mapStatusEl.textContent = 'AZ LIFE RP • SOSİAL MƏHƏLLƏ';
+buildVisualOverhaul(scene, shadowGenerator);
+scene.imageProcessingConfiguration.exposure = 1.12;
+scene.imageProcessingConfiguration.contrast = 1.22;
+mapStatusEl.textContent = 'AZ LIFE RP • BAKI ŞƏHƏRİ';
 
 // Realist humanoid GLB: model yüklənməsə əvvəlki avatar avtomatik fallback olaraq qalır.
 const CHARACTER_FILE = 'man_player.glb';
