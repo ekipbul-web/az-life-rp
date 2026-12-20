@@ -7,6 +7,9 @@ const BUILDING_COLORS := [
 ]
 
 var player: CharacterBody3D
+var player_animator: AnimationPlayer
+var player_model: Node3D
+var player_animation_state := ""
 var camera: Camera3D
 var hud_label: Label
 var move_input := Vector2.ZERO
@@ -144,6 +147,69 @@ func _add_player_part(parent: Node3D, pos: Vector3, dimensions: Vector3, tint: C
 	part.material_override = material
 	parent.add_child(part)
 
+func _load_player_model(path: String) -> bool:
+	if not ResourceLoader.exists(path):
+		return false
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	var error := document.append_from_file(path, state)
+	if error != OK:
+		push_error("Personaj GLB yüklənmədi: " + path + " error=" + str(error))
+		return false
+	var model := document.generate_scene(state)
+	if model == null:
+		push_error("Personaj səhnəsi yaradıla bilmədi: " + path)
+		return false
+	player_model = model
+	player_model.name = "AverageMan"
+	player.add_child(player_model)
+	var bounds := _get_mesh_bounds(player_model)
+	if bounds.size.length() > 0.001 and bounds.size.y > 0.001:
+		var scale_value := 1.78 / bounds.size.y
+		player_model.scale = Vector3.ONE * scale_value
+		player_model.position = -bounds.get_center() * scale_value
+		player_model.position.y += 0.89
+	player_animator = _find_animation_player(player_model)
+	if player_animator != null:
+		var idle_name := _find_animation_name("Idle")
+		if idle_name != "":
+			player_animator.play(idle_name)
+			player_animation_state = "Idle"
+		else:
+			var first_animation := player_animator.get_animation_list()
+			if not first_animation.is_empty():
+				player_animator.play(first_animation[0])
+	return true
+
+func _find_animation_player(node: Node) -> AnimationPlayer:
+	if node is AnimationPlayer:
+		return node as AnimationPlayer
+	for child in node.get_children():
+		var found := _find_animation_player(child)
+		if found != null:
+			return found
+	return null
+
+func _find_animation_name(fragment: String) -> String:
+	if player_animator == null:
+		return ""
+	for animation_name in player_animator.get_animation_list():
+		if String(animation_name).to_lower().contains(fragment.to_lower()):
+			return String(animation_name)
+	return ""
+
+func _update_player_animation() -> void:
+	if player_animator == null or not is_instance_valid(player) or is_instance_valid(current_vehicle):
+		return
+	var horizontal_speed := Vector2(player.velocity.x, player.velocity.z).length()
+	var wanted := "Run" if horizontal_speed > 5.2 else ("Walk" if horizontal_speed > 0.25 else "Idle")
+	if wanted == player_animation_state:
+		return
+	var animation_name := _find_animation_name(wanted)
+	if animation_name != "":
+		player_animator.play(animation_name, 0.18)
+		player_animation_state = wanted
+
 func _setup_player() -> void:
 	player = get_node_or_null("Player") as CharacterBody3D
 	if player == null:
@@ -153,13 +219,15 @@ func _setup_player() -> void:
 	player.position = Vector3(0, 1.0, 8.0)
 	player.set_script(load("res://scripts/player.gd"))
 
-	# Capsule placeholder əvəzinə sadə RP personajı.
-	_add_player_part(player, Vector3(0, 1.05, 0), Vector3(0.62, 0.82, 0.34), Color("#1766b0"))
-	_add_player_part(player, Vector3(0, 1.72, 0), Vector3(0.42, 0.46, 0.42), Color("#d5a47c"), true)
-	_add_player_part(player, Vector3(-0.43, 1.08, 0), Vector3(0.2, 0.72, 0.22), Color("#d5a47c"))
-	_add_player_part(player, Vector3(0.43, 1.08, 0), Vector3(0.2, 0.72, 0.22), Color("#d5a47c"))
-	_add_player_part(player, Vector3(-0.17, 0.38, 0), Vector3(0.23, 0.72, 0.25), Color("#202a3a"))
-	_add_player_part(player, Vector3(0.17, 0.38, 0), Vector3(0.23, 0.72, 0.25), Color("#202a3a"))
+	# Əsas personaj: rig və hazır animasiyaları olan Average Man GLB.
+	if not _load_player_model("res://assets/characters/man-average.glb"):
+		push_warning("Average Man GLB tapılmadı; müvəqqəti görünüş aktivdir.")
+		_add_player_part(player, Vector3(0, 1.05, 0), Vector3(0.62, 0.82, 0.34), Color("#1766b0"))
+		_add_player_part(player, Vector3(0, 1.72, 0), Vector3(0.42, 0.46, 0.42), Color("#d5a47c"), true)
+		_add_player_part(player, Vector3(-0.43, 1.08, 0), Vector3(0.2, 0.72, 0.22), Color("#d5a47c"))
+		_add_player_part(player, Vector3(0.43, 1.08, 0), Vector3(0.2, 0.72, 0.22), Color("#d5a47c"))
+		_add_player_part(player, Vector3(-0.17, 0.38, 0), Vector3(0.23, 0.72, 0.25), Color("#202a3a"))
+		_add_player_part(player, Vector3(0.17, 0.38, 0), Vector3(0.23, 0.72, 0.25), Color("#202a3a"))
 
 	var collision := CollisionShape3D.new()
 	var shape := CapsuleShape3D.new()
@@ -409,6 +477,8 @@ func _process(delta: float) -> void:
 		camera.look_at(focus + Vector3(0, 1.0, 0), Vector3.UP)
 	if is_instance_valid(current_vehicle):
 		_drive_vehicle(delta)
+	else:
+		_update_player_animation()
 	if player == null or Network.token.is_empty():
 		return
 	position_send_timer += delta
