@@ -44,7 +44,9 @@ actionToggle.onclick = () => {
   actionToggle.textContent = open ? 'BAĞLA' : 'AKSİYA';
 };
 
-const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || matchMedia('(pointer: coarse)').matches;\nconst engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true, antialias: !isMobileDevice, adaptToDeviceRatio: true, powerPreference: 'high-performance' });\nengine.setHardwareScalingLevel(isMobileDevice ? 1.35 : 1);
+const isMobileDevice = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || matchMedia('(pointer: coarse)').matches;
+const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true, antialias: !isMobileDevice, adaptToDeviceRatio: true, powerPreference: 'high-performance' });
+engine.setHardwareScalingLevel(isMobileDevice ? 1.35 : 1);
 const scene = new Scene(engine);
 scene.clearColor = new Color4(0.48, 0.68, 0.79, 1);
 scene.ambientColor = new Color3(0.35, 0.35, 0.35);
