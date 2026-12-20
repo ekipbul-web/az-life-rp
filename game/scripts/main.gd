@@ -368,15 +368,19 @@ func _on_chat_received(sender: String, message: String) -> void:
 
 func _process(delta: float) -> void:
 	if player != null and is_instance_valid(camera):
-		var target := player.global_position + Vector3(0, 6.0, 11.0)
+		var focus := current_vehicle.global_position if is_instance_valid(current_vehicle) else player.global_position
+		var target := focus + Vector3(0, 6.0, 11.0)
 		camera.global_position = camera.global_position.lerp(target, min(1.0, delta * 5.0))
-		camera.look_at(player.global_position + Vector3(0, 1.0, 0), Vector3.UP)
+		camera.look_at(focus + Vector3(0, 1.0, 0), Vector3.UP)
+	if is_instance_valid(current_vehicle):
+		_drive_vehicle(delta)
 	if player == null or Network.token.is_empty():
 		return
 	position_send_timer += delta
 	if position_send_timer >= 0.15:
 		position_send_timer = 0.0
-		Network.send_position(player.global_position)
+		var sync_position := current_vehicle.global_position if is_instance_valid(current_vehicle) else player.global_position
+		Network.send_position(sync_position)
 
 
 # GTA V Mobile istiqamətli əlavə şəhər detalları — mobil üçün yüngül mesh sayı.
