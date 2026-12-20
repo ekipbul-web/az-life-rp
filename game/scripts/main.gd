@@ -51,14 +51,14 @@ func _setup_environment() -> void:
 	env.background_color = Color("#83b9d5")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#b8c9d8")
-	env.ambient_light_energy = 0.7
+	env.ambient_light_energy = 0.48
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	world.environment = env
 	add_child(world)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, -28, 0)
-	sun.light_energy = 1.15
+	sun.light_energy = 0.82
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 120.0
 	sun.shadow_bias = 0.04
@@ -126,6 +126,24 @@ func _add_box(pos: Vector3, size: Vector3, color: Color) -> void:
 	node.material_override = mat
 	add_child(node)
 
+func _add_player_part(parent: Node3D, pos: Vector3, dimensions: Vector3, tint: Color, round_part: bool = false) -> void:
+	var part := MeshInstance3D.new()
+	if round_part:
+		var sphere := SphereMesh.new()
+		sphere.radius = dimensions.x * 0.5
+		sphere.height = dimensions.y
+		part.mesh = sphere
+	else:
+		var mesh := BoxMesh.new()
+		mesh.size = dimensions
+		part.mesh = mesh
+	part.position = pos
+	var material := StandardMaterial3D.new()
+	material.albedo_color = tint
+	material.roughness = 0.82
+	part.material_override = material
+	parent.add_child(part)
+
 func _setup_player() -> void:
 	player = get_node_or_null("Player") as CharacterBody3D
 	if player == null:
@@ -135,16 +153,13 @@ func _setup_player() -> void:
 	player.position = Vector3(0, 1.0, 8.0)
 	player.set_script(load("res://scripts/player.gd"))
 
-	var body := MeshInstance3D.new()
-	var capsule := CapsuleMesh.new()
-	capsule.radius = 0.38
-	capsule.height = 1.8
-	body.mesh = capsule
-	body.position.y = 0.9
-	var material := StandardMaterial3D.new()
-	material.albedo_color = Color("#1766b0")
-	body.material_override = material
-	player.add_child(body)
+	# Capsule placeholder əvəzinə sadə RP personajı.
+	_add_player_part(player, Vector3(0, 1.05, 0), Vector3(0.62, 0.82, 0.34), Color("#1766b0"))
+	_add_player_part(player, Vector3(0, 1.72, 0), Vector3(0.42, 0.46, 0.42), Color("#d5a47c"), true)
+	_add_player_part(player, Vector3(-0.43, 1.08, 0), Vector3(0.2, 0.72, 0.22), Color("#d5a47c"))
+	_add_player_part(player, Vector3(0.43, 1.08, 0), Vector3(0.2, 0.72, 0.22), Color("#d5a47c"))
+	_add_player_part(player, Vector3(-0.17, 0.38, 0), Vector3(0.23, 0.72, 0.25), Color("#202a3a"))
+	_add_player_part(player, Vector3(0.17, 0.38, 0), Vector3(0.23, 0.72, 0.25), Color("#202a3a"))
 
 	var collision := CollisionShape3D.new()
 	var shape := CapsuleShape3D.new()
@@ -213,7 +228,7 @@ func _build_hud() -> void:
 	controls.offset_top = -115
 	controls.offset_right = -16
 	controls.offset_bottom = -16
-	controls.add_theme_constant_override("separation", 8)
+	controls.add_theme_constant_override("separation", 4)
 	root.add_child(controls)
 	hud_controls = controls
 	_add_move_button(controls, "◀", Vector2.LEFT)
@@ -222,7 +237,7 @@ func _build_hud() -> void:
 	_add_move_button(controls, "▶", Vector2.RIGHT)
 	vehicle_button = Button.new()
 	vehicle_button.text = "Min / Düş"
-	vehicle_button.custom_minimum_size = Vector2(112, 68)
+	vehicle_button.custom_minimum_size = Vector2(96, 58)
 	vehicle_button.pressed.connect(_toggle_vehicle)
 	controls.add_child(vehicle_button)
 	refuel_button = Button.new()
@@ -231,7 +246,7 @@ func _build_hud() -> void:
 	controls.add_child(refuel_button)
 	vehicle_select_button = Button.new()
 	vehicle_select_button.text = "Avto seç"
-	vehicle_select_button.custom_minimum_size = Vector2(90, 68)
+	vehicle_select_button.custom_minimum_size = Vector2(78, 58)
 	vehicle_select_button.pressed.connect(_cycle_vehicle)
 	controls.add_child(vehicle_select_button)
 	vehicle_info = Label.new()
@@ -261,8 +276,8 @@ func _layout_hud() -> void:
 		hud_chat.position = Vector2(14, h - 116 * scale_factor)
 		hud_chat.size = Vector2(min(300.0 * scale_factor, w * 0.42), 104 * scale_factor)
 	if is_instance_valid(hud_controls):
-		hud_controls.position = Vector2(w - 500 * scale_factor, h - 100 * scale_factor)
-		hud_controls.size = Vector2(484 * scale_factor, 84 * scale_factor)
+		hud_controls.position = Vector2(w - 464 * scale_factor, h - 88 * scale_factor)
+		hud_controls.size = Vector2(448 * scale_factor, 68 * scale_factor)
 	if is_instance_valid(hud_hint):
 		hud_hint.position = Vector2(w * 0.5 - 160 * scale_factor, h - 30 * scale_factor)
 		hud_hint.size = Vector2(320 * scale_factor, 22 * scale_factor)
@@ -271,7 +286,7 @@ func _layout_hud() -> void:
 func _add_move_button(parent: HBoxContainer, caption: String, direction: Vector2) -> void:
 	var button := Button.new()
 	button.text = caption
-	button.custom_minimum_size = Vector2(52, 68)
+	button.custom_minimum_size = Vector2(44, 58)
 	button.add_theme_font_size_override("font_size", 24)
 	parent.add_child(button)
 	button.button_down.connect(func(): _set_move_direction(direction, true))
@@ -556,7 +571,7 @@ func _toggle_vehicle() -> void:
 		if is_instance_valid(selected) and player.global_position.distance_to(selected.global_position) <= 8.0:
 			nearest = selected
 	if nearest == null:
-		var nearest_distance := 6.0
+		var nearest_distance := 9.0
 		for vehicle in nearby_vehicles:
 			if not is_instance_valid(vehicle):
 				continue
@@ -574,6 +589,7 @@ func _toggle_vehicle() -> void:
 	player.set_physics_process(false)
 	if is_instance_valid(vehicle_button):
 		vehicle_button.text = "Düş"
+	_update_vehicle_hud()
 	if is_instance_valid(hud_label):
 		hud_label.text = "Sürüş: ▲ qaz  ▼ əyləc  ◀ ▶ dön"
 
@@ -588,6 +604,7 @@ func _exit_vehicle() -> void:
 	vehicle_speed = 0.0
 	if is_instance_valid(vehicle_button):
 		vehicle_button.text = "Min / Düş"
+	_update_vehicle_hud()
 	if is_instance_valid(hud_label):
 		hud_label.text = "Avtomobildən düşdün."
 
