@@ -122,7 +122,7 @@ export function buildVisualOverhaul(scene, shadows) {
   }
   for (const mesh of meshes) {
     mesh.receiveShadows = true;
-    if (mesh.position.y > 0.4) shadows.addShadowCaster(mesh);
+    if (mesh.name === 'Residential block' || mesh.name === 'Building podium' || mesh.name === 'Distant Baku skyline') shadows.addShadowCaster(mesh);
   }
   return meshes.length;
 }
