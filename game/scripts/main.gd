@@ -640,7 +640,7 @@ func _cycle_vehicle() -> void:
 func _refuel_vehicle() -> void:
 	if not is_instance_valid(current_vehicle):
 		return
-	if current_vehicle.global_position.distance_to(Vector3(0, 0, 58)) > 14.0:
+	if current_vehicle.global_position.distance_to(Vector3(34, 0, 58)) > 14.0:
 		if is_instance_valid(hud_label):
 			hud_label.text = "Yanacaq doldurmaq üçün yanacaqdoldurma məntəqəsinə get."
 		return
