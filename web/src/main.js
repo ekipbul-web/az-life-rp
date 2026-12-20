@@ -281,9 +281,10 @@ function attachCharacterModel(entity) {
 }
 function animateCharacterModel(entity, mode, dt) {
   if (!entity.modelBones) return;
-  const rate = mode === 'run' ? 13 : 8;
+  const rate = mode === 'run' ? 12.5 : 7.5;
   if (mode === 'walk' || mode === 'run') entity.modelGait += dt * rate;
   const phase = entity.modelGait || 0;
+  const t = performance.now() / 1000;
   for (const [role, node] of Object.entries(entity.modelBones)) {
     node.rotationQuaternion.copyFrom(entity.modelBoneBase[role]);
   }
@@ -292,18 +293,33 @@ function animateCharacterModel(entity, mode, dt) {
     if (node && base) node.rotationQuaternion.copyFrom(base.multiply(Quaternion.RotationAxis(Vector3.Right(), angle)));
   };
   if (mode === 'walk' || mode === 'run') {
-    const swing = Math.sin(phase) * (mode === 'run' ? 0.82 : 0.48);
+    const swing = Math.sin(phase) * (mode === 'run' ? 0.88 : 0.52);
     turn('lThigh', swing); turn('rThigh', -swing);
-    turn('lCalf', Math.max(0, -Math.cos(phase)) * 0.75);
-    turn('rCalf', Math.max(0, Math.cos(phase)) * 0.75);
-    turn('lArm', -swing * 0.65); turn('rArm', swing * 0.65);
-    turn('lFore', mode === 'run' ? 0.45 : 0.18); turn('rFore', mode === 'run' ? 0.45 : 0.18);
+    turn('lCalf', Math.max(0, -Math.cos(phase)) * (mode === 'run' ? 0.95 : 0.62));
+    turn('rCalf', Math.max(0, Math.cos(phase)) * (mode === 'run' ? 0.95 : 0.62));
+    turn('lArm', -swing * 0.72); turn('rArm', swing * 0.72);
+    turn('lFore', mode === 'run' ? 0.38 : 0.12);
+    turn('rFore', mode === 'run' ? 0.38 : 0.12);
   } else if (mode === 'wave') {
-    turn('rArm', 1.7); turn('rFore', 0.55 + Math.sin(performance.now() / 170) * 0.3);
+    turn('rArm', -1.48 + Math.sin(t * 8) * 0.12);
+    turn('rFore', -0.72 + Math.sin(t * 10) * 0.22);
+    turn('lArm', 0.08);
   } else if (mode === 'dance') {
-    const sway = Math.sin(performance.now() / 180);
-    turn('lArm', 1.2 + sway * 0.45); turn('rArm', -1.2 - sway * 0.45);
-    turn('lThigh', sway * 0.3); turn('rThigh', -sway * 0.3);
+    const sway = Math.sin(t * 5);
+    turn('lArm', 1.05 + sway * 0.38); turn('rArm', -1.05 - sway * 0.38);
+    turn('lFore', -0.5 + Math.sin(t * 7) * 0.18);
+    turn('rFore', -0.5 - Math.sin(t * 7) * 0.18);
+    turn('lThigh', sway * 0.32); turn('rThigh', -sway * 0.32);
+    turn('lCalf', Math.max(0, sway) * 0.25); turn('rCalf', Math.max(0, -sway) * 0.25);
+  } else if (mode === 'sit') {
+    turn('lThigh', -1.12); turn('rThigh', -1.12);
+    turn('lCalf', 1.28); turn('rCalf', 1.28);
+    turn('lArm', -0.22); turn('rArm', -0.22);
+    turn('lFore', -0.32); turn('rFore', -0.32);
+  } else {
+    const breath = Math.sin(t * 1.7) * 0.025;
+    turn('lArm', breath); turn('rArm', -breath);
+    turn('lFore', 0.035); turn('rFore', 0.035);
   }
 }
 const characterReady = SceneLoader.LoadAssetContainerAsync(import.meta.env.BASE_URL + 'assets/', CHARACTER_FILE, scene)
