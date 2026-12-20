@@ -16,6 +16,12 @@ var auth_status: Label
 var chat_log: RichTextLabel
 var chat_entry: LineEdit
 var position_send_timer := 0.0
+var hud_root: Control
+var hud_top: Control
+var hud_account: Control
+var hud_chat: Control
+var hud_controls: Control
+var hud_hint: Label
 
 func _ready() -> void:
 	Network.auth_result.connect(_on_auth_result)
@@ -157,11 +163,13 @@ func _build_hud() -> void:
 	layer.add_child(root)
 	_build_account_ui(root)
 	_build_chat_ui(root)
+	hud_root = root
 
 	var top := PanelContainer.new()
 	top.position = Vector2(18, 16)
 	top.custom_minimum_size = Vector2(290, 68)
 	root.add_child(top)
+	hud_top = top
 	var heading := VBoxContainer.new()
 	top.add_child(heading)
 	var title := Label.new()
@@ -184,6 +192,7 @@ func _build_hud() -> void:
 	hint.offset_bottom = -12
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(hint)
+	hud_hint = hint
 
 	var controls := HBoxContainer.new()
 	controls.anchor_left = 1.0
@@ -196,10 +205,39 @@ func _build_hud() -> void:
 	controls.offset_bottom = -16
 	controls.add_theme_constant_override("separation", 8)
 	root.add_child(controls)
+	hud_controls = controls
 	_add_move_button(controls, "◀", Vector2.LEFT)
 	_add_move_button(controls, "▲", Vector2.UP)
 	_add_move_button(controls, "▼", Vector2.DOWN)
 	_add_move_button(controls, "▶", Vector2.RIGHT)
+	_layout_hud()
+	get_viewport().size_changed.connect(_layout_hud)
+
+
+func _layout_hud() -> void:
+	if hud_root == null or not is_instance_valid(hud_root):
+		return
+	var viewport_size := get_viewport().get_visible_rect().size
+	var w := viewport_size.x
+	var h := viewport_size.y
+	var compact := w < 700.0 or h < 420.0
+	var scale_factor := clampf(min(w / 900.0, h / 520.0), 0.72, 1.0) if compact else 1.0
+	if is_instance_valid(hud_top):
+		hud_top.position = Vector2(14, 12)
+		hud_top.custom_minimum_size = Vector2(260, 58) * scale_factor
+	if is_instance_valid(hud_account):
+		hud_account.position = Vector2(14, 82) * scale_factor
+		hud_account.custom_minimum_size = Vector2(260, 188) * scale_factor
+	if is_instance_valid(hud_chat):
+		hud_chat.position = Vector2(14, h - 116 * scale_factor)
+		hud_chat.size = Vector2(min(300.0 * scale_factor, w * 0.42), 104 * scale_factor)
+	if is_instance_valid(hud_controls):
+		hud_controls.position = Vector2(w - 238 * scale_factor, h - 100 * scale_factor)
+		hud_controls.size = Vector2(224 * scale_factor, 84 * scale_factor)
+	if is_instance_valid(hud_hint):
+		hud_hint.position = Vector2(w * 0.5 - 160 * scale_factor, h - 30 * scale_factor)
+		hud_hint.size = Vector2(320 * scale_factor, 22 * scale_factor)
+		hud_hint.add_theme_font_size_override("font_size", 10 if compact else 12)
 
 func _add_move_button(parent: HBoxContainer, caption: String, direction: Vector2) -> void:
 	var button := Button.new()
@@ -224,6 +262,7 @@ func _build_account_ui(root: Control) -> void:
 	panel.position = Vector2(18, 98)
 	panel.custom_minimum_size = Vector2(285, 205)
 	root.add_child(panel)
+	hud_account = panel
 	var box := VBoxContainer.new()
 	panel.add_child(box)
 	var title := Label.new()
@@ -267,6 +306,7 @@ func _build_chat_ui(root: Control) -> void:
 	panel.offset_right = 300
 	panel.offset_bottom = -118
 	root.add_child(panel)
+	hud_chat = panel
 	var box := VBoxContainer.new()
 	panel.add_child(box)
 	var heading := Label.new()
