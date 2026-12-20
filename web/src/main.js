@@ -534,6 +534,32 @@ for (const x of [-0.68, 0.68]) {
 }
 box('Front license plate', 0, 0.57, -2.22, 0.56, 0.16, 0.025, materials.white, car);
 box('Rear license plate', 0, 0.57, 2.22, 0.56, 0.16, 0.025, materials.white, car);
+// Cabin detailing: dashboard, seats, steering wheel, console and interior trim.
+const interiorMat = mat('Charcoal leather interior', [0.045, 0.055, 0.068], 0.72);
+const seatMat = mat('Seat leather', [0.075, 0.09, 0.11], 0.58);
+const stitchMat = mat('Interior satin stitching', [0.24, 0.28, 0.31], 0.45);
+box('Dashboard upper', 0, 1.19, -0.77, 1.48, 0.20, 0.38, interiorMat, car);
+box('Dashboard fascia', 0, 1.08, -0.72, 1.38, 0.13, 0.18, stitchMat, car);
+box('Center display', 0, 1.27, -0.88, 0.42, 0.20, 0.035, materials.glass, car);
+box('Center console', 0, 0.91, -0.12, 0.42, 0.16, 1.05, interiorMat, car);
+box('Gear selector', 0, 1.02, -0.24, 0.12, 0.22, 0.14, carTrim, car);
+for (const x of [-0.48, 0.48]) {
+  box('Front seat cushion', x, 0.99, 0.18, 0.62, 0.18, 0.68, seatMat, car);
+  box('Front seat back', x, 1.34, 0.48, 0.62, 0.68, 0.18, seatMat, car);
+  box('Front headrest', x, 1.76, 0.48, 0.38, 0.22, 0.16, seatMat, car);
+  box('Rear seat cushion', x * 0.78, 1.00, 1.25, 0.68, 0.16, 0.58, seatMat, car);
+  box('Rear seat back', x * 0.78, 1.30, 1.48, 0.68, 0.48, 0.16, seatMat, car);
+}
+const steeringWheel = MeshBuilder.CreateTorus('Steering wheel', { diameter: 0.48, thickness: 0.045, tessellation: 20 }, scene);
+steeringWheel.position.set(-0.48, 1.31, -0.65); steeringWheel.rotation.x = Math.PI / 2; steeringWheel.material = interiorMat; steeringWheel.parent = car;
+box('Steering column', -0.48, 1.18, -0.51, 0.10, 0.12, 0.28, interiorMat, car);
+box('Rear view mirror', 0, 1.83, -0.77, 0.34, 0.07, 0.10, carTrim, car);
+box('Roof antenna', 0.48, 1.92, 0.66, 0.035, 0.20, 0.035, interiorMat, car);
+for (const side of [-1, 1]) {
+  box('Door inner trim', side * 0.79, 1.04, 0.28, 0.08, 0.42, 1.36, interiorMat, car);
+  box('Door armrest', side * 0.82, 1.12, 0.30, 0.08, 0.07, 0.62, stitchMat, car);
+  box('Door window switch', side * 0.86, 1.17, 0.05, 0.035, 0.035, 0.18, carTrim, car);
+}
 const wheels = [];
 for (const x of [-1, 1]) for (const z of [-1.35, 1.35]) {
   const pivot = new TransformNode('Wheel steering pivot', scene);
