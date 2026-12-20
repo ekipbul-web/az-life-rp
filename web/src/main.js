@@ -1048,27 +1048,43 @@ engine.runRenderLoop(() => {
   for(const [name,vehicle] of remoteCars){const target=remoteCarTargets.get(name);if(target){Vector3.LerpToRef(vehicle.root.position,target.position,Math.min(1,dt*9),vehicle.root.position);let a=target.yaw-vehicle.root.rotation.y;a=Math.atan2(Math.sin(a),Math.cos(a));vehicle.root.rotation.y+=a*Math.min(1,dt*10);}}
   if (!document.querySelector('#auth').classList.contains('hidden')) { scene.render(); return; }
   if (driving) {
+    // Smooth arcade-physics: gradual acceleration, reverse gear, braking and speed-sensitive steering.
     const throttle = -moveY;
-    if (profile.fuel <= 0) carSpeed = 0;
-    else {
-      const maxSpeed = sprinting ? 22 : 13;
-      carSpeed += throttle * dt * 12; carSpeed = Math.max(-6, Math.min(maxSpeed, carSpeed));
-
+    const forwardLimit = sprinting ? 32 : 25;
+    const reverseLimit = 8;
+    if (profile.fuel <= 0) {
+      carSpeed = Math.max(0, carSpeed - 12 * dt);
+    } else if (braking) {
+      const brakeForce = 24 * dt;
+      carSpeed = Math.abs(carSpeed) <= brakeForce ? 0 : carSpeed - Math.sign(carSpeed) * brakeForce;
+    } else if (Math.abs(throttle) > 0.08) {
+      const sameDirection = Math.sign(throttle) === Math.sign(carSpeed) || Math.abs(carSpeed) < 0.35;
+      const acceleration = sameDirection ? 15 : 25;
+      carSpeed += throttle * acceleration * dt;
+      carSpeed = Math.max(-reverseLimit, Math.min(forwardLimit, carSpeed));
+    } else {
+      carSpeed *= Math.pow(0.34, dt);
+      if (Math.abs(carSpeed) < 0.06) carSpeed = 0;
     }
-    if (braking) carSpeed *= Math.pow(0.012, dt); else if (Math.abs(throttle) < 0.05) carSpeed *= Math.pow(0.08, dt);
-    brakeLampMat.emissiveColor = braking ? new Color3(0.95, 0.025, 0.008) : new Color3(0.025, 0.002, 0.001);
-    const steering = moveX * Math.min(1, Math.abs(carSpeed) / 5);
-    carYaw += steering * dt * 1.5 * (Math.abs(carSpeed) / 13);
+    const speedRatio = Math.min(1, Math.abs(carSpeed) / forwardLimit);
+    const steering = moveX * Math.min(1, Math.abs(carSpeed) / 2.2);
+    const reverseDirection = carSpeed < -0.2 ? -1 : 1;
+    carYaw += steering * reverseDirection * dt * (0.55 + speedRatio * 1.15);
     car.rotation.y = carYaw;
     wheels.forEach(w => { if (w.front) w.pivot.rotation.y = steering * 0.42; });
     for (const wheelNode of activeVehicleWheels) {
       wheelNode.rotation.x += carSpeed * dt * 0.55;
       if (/front/i.test(wheelNode.name || '')) wheelNode.rotation.y = steering * 0.28;
     }
-    carBody.position.y = 0.78 + Math.sin(performance.now() / 95) * Math.min(0.018, Math.abs(carSpeed) * 0.0008);
+    const suspension = Math.sin(performance.now() / 95) * Math.min(0.022, Math.abs(carSpeed) * 0.0007);
+    carBody.position.y = 0.78 + suspension;
     const nx = car.position.x - Math.sin(carYaw) * carSpeed * dt, nz = car.position.z - Math.cos(carYaw) * carSpeed * dt;
     const blocked = colliders.some(b => nx + 1.3 > b.minX && nx - 1.3 < b.maxX && nz + 2.3 > b.minZ && nz - 2.3 < b.maxZ);
-    if (Math.abs(nx) < 82 && Math.abs(nz) < 82 && !blocked) { car.position.x = nx; car.position.z = nz; } else carSpeed = 0;
+    if (Math.abs(nx) < 82 && Math.abs(nz) < 82 && !blocked) {
+      car.position.x = nx; car.position.z = nz;
+    } else {
+      carSpeed = 0;
+    }
     player.position.copyFrom(car.position); camera.target.copyFrom(player.position);
     wheels.forEach(w => w.roll.rotate(Vector3.Right(), carSpeed * dt * 2));
     speedEl.textContent = selectedVehicleName + ' · ' + Math.round(Math.abs(carSpeed) * 3.6) + ' km/s · ' + profile.fuel + '%';
