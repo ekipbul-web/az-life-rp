@@ -22,6 +22,10 @@ var hud_account: Control
 var hud_chat: Control
 var hud_controls: Control
 var hud_hint: Label
+var vehicle_button: Button
+var current_vehicle: CharacterBody3D
+var nearby_vehicles: Array[CharacterBody3D] = []
+var vehicle_speed := 0.0
 
 func _ready() -> void:
 	Network.auth_result.connect(_on_auth_result)
@@ -211,6 +215,11 @@ func _build_hud() -> void:
 	_add_move_button(controls, "▲", Vector2.UP)
 	_add_move_button(controls, "▼", Vector2.DOWN)
 	_add_move_button(controls, "▶", Vector2.RIGHT)
+	vehicle_button = Button.new()
+	vehicle_button.text = "Min / Düş"
+	vehicle_button.custom_minimum_size = Vector2(112, 68)
+	vehicle_button.pressed.connect(_toggle_vehicle)
+	controls.add_child(vehicle_button)
 	_layout_hud()
 	get_viewport().size_changed.connect(_layout_hud)
 
@@ -234,7 +243,7 @@ func _layout_hud() -> void:
 		hud_chat.size = Vector2(min(300.0 * scale_factor, w * 0.42), 104 * scale_factor)
 	if is_instance_valid(hud_controls):
 		hud_controls.position = Vector2(w - 238 * scale_factor, h - 100 * scale_factor)
-		hud_controls.size = Vector2(224 * scale_factor, 84 * scale_factor)
+		hud_controls.size = Vector2(350 * scale_factor, 84 * scale_factor)
 	if is_instance_valid(hud_hint):
 		hud_hint.position = Vector2(w * 0.5 - 160 * scale_factor, h - 30 * scale_factor)
 		hud_hint.size = Vector2(320 * scale_factor, 22 * scale_factor)
@@ -441,7 +450,7 @@ func _build_gta_mobile_district() -> void:
 
 
 # İdxal edilmiş GLB avtomobilləri: Godot onları material və teksturaları ilə yükləyir.
-func _load_vehicle_model(path: String, display_name: String, world_pos: Vector3, yaw_degrees: float, target_length: float = 5.0) -> Node3D:
+func _load_vehicle_model(path: String, display_name: String, world_pos: Vector3, yaw_degrees: float, target_length: float = 5.0) -> CharacterBody3D:
 	if not ResourceLoader.exists(path):
 		push_warning("Avtomobil modeli tapılmadı: " + path)
 		return null
@@ -455,11 +464,18 @@ func _load_vehicle_model(path: String, display_name: String, world_pos: Vector3,
 	if model == null:
 		push_error("GLB səhnəsi yaradıla bilmədi: " + path)
 		return null
-	var vehicle := Node3D.new()
+	var vehicle := CharacterBody3D.new()
 	vehicle.name = display_name
 	vehicle.position = world_pos
 	vehicle.rotation_degrees.y = yaw_degrees
 	vehicle.add_child(model)
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(2.1, 1.45, 4.8)
+	collision.shape = shape
+	collision.position.y = 0.72
+	vehicle.add_child(collision)
+	vehicle.position.y = 0.0
 	add_child(vehicle)
 	var bounds := _get_mesh_bounds(model)
 	if bounds.size.length() > 0.001:
@@ -469,6 +485,7 @@ func _load_vehicle_model(path: String, display_name: String, world_pos: Vector3,
 			model.scale = Vector3.ONE * scale_value
 			model.position = -bounds.get_center() * scale_value
 			model.position.y += (bounds.size.y * scale_value) * 0.5
+	nearby_vehicles.append(vehicle)
 	return vehicle
 
 func _get_mesh_bounds(node: Node) -> AABB:
@@ -496,3 +513,64 @@ func _spawn_imported_vehicles() -> void:
 	# Maşınlar yol kənarında dayanacaq yerlərində nümayiş olunur.
 	_load_vehicle_model("res://assets/vehicles/realistic-modern-car.glb", "ModernCar", Vector3(-7.0, 0.15, 19.0), 90.0, 5.2)
 	_load_vehicle_model("res://assets/vehicles/1980s-wedge-sports-car.glb", "WedgeSportsCar", Vector3(7.0, 0.15, 19.0), -90.0, 5.0)
+
+
+func _toggle_vehicle() -> void:
+	if is_instance_valid(current_vehicle):
+		_exit_vehicle()
+		return
+	var nearest: CharacterBody3D = null
+	var nearest_distance := 6.0
+	for vehicle in nearby_vehicles:
+		if not is_instance_valid(vehicle):
+			continue
+		var distance := player.global_position.distance_to(vehicle.global_position)
+		if distance < nearest_distance:
+			nearest_distance = distance
+			nearest = vehicle
+	if nearest == null:
+		if is_instance_valid(hud_label):
+			hud_label.text = "Maşına minmək üçün avtomobilə yaxınlaş."
+		return
+	current_vehicle = nearest
+	vehicle_speed = 0.0
+	player.visible = false
+	player.set_physics_process(false)
+	if is_instance_valid(vehicle_button):
+		vehicle_button.text = "Düş"
+	if is_instance_valid(hud_label):
+		hud_label.text = "Sürüş: ▲ qaz  ▼ əyləc  ◀ ▶ dön"
+
+func _exit_vehicle() -> void:
+	if not is_instance_valid(current_vehicle):
+		return
+	player.global_position = current_vehicle.global_position + current_vehicle.global_transform.basis.x * 2.5 + Vector3.UP
+	player.visible = true
+	player.set_physics_process(true)
+	current_vehicle.velocity = Vector3.ZERO
+	current_vehicle = null
+	vehicle_speed = 0.0
+	if is_instance_valid(vehicle_button):
+		vehicle_button.text = "Min / Düş"
+	if is_instance_valid(hud_label):
+		hud_label.text = "Avtomobildən düşdün."
+
+func _drive_vehicle(delta: float) -> void:
+	var keyboard := Vector2(
+		Input.get_action_strength("move_right") - Input.get_action_strength("move_left"),
+		Input.get_action_strength("move_back") - Input.get_action_strength("move_forward")
+	)
+	var input_vector := keyboard if keyboard.length() > 0.05 else move_input
+	var throttle := -input_vector.y
+	var steering := input_vector.x
+	if absf(throttle) > 0.05:
+		vehicle_speed = move_toward(vehicle_speed, throttle * 22.0, 13.0 * delta)
+	else:
+		vehicle_speed = move_toward(vehicle_speed, 0.0, 5.0 * delta)
+	if absf(vehicle_speed) > 0.5:
+		current_vehicle.rotation.y -= steering * signf(vehicle_speed) * 1.65 * delta
+	var forward := -current_vehicle.global_transform.basis.z
+	current_vehicle.velocity.x = forward.x * vehicle_speed
+	current_vehicle.velocity.z = forward.z * vehicle_speed
+	current_vehicle.velocity.y = -2.0
+	current_vehicle.move_and_slide()
