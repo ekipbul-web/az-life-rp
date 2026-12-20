@@ -26,6 +26,9 @@ var vehicle_button: Button
 var current_vehicle: CharacterBody3D
 var nearby_vehicles: Array[CharacterBody3D] = []
 var vehicle_speed := 0.0
+var vehicle_fuel: Dictionary = {}
+var vehicle_info: Label
+var refuel_button: Button
 
 func _ready() -> void:
 	Network.auth_result.connect(_on_auth_result)
@@ -220,6 +223,15 @@ func _build_hud() -> void:
 	vehicle_button.custom_minimum_size = Vector2(112, 68)
 	vehicle_button.pressed.connect(_toggle_vehicle)
 	controls.add_child(vehicle_button)
+	refuel_button = Button.new()
+	refuel_button.text = "Yanacaq doldur"
+	refuel_button.pressed.connect(_refuel_vehicle)
+	controls.add_child(refuel_button)
+	vehicle_info = Label.new()
+	vehicle_info.position = Vector2(18, 310)
+	vehicle_info.custom_minimum_size = Vector2(220, 70)
+	vehicle_info.add_theme_font_size_override("font_size", 18)
+	root.add_child(vehicle_info)
 	_layout_hud()
 	get_viewport().size_changed.connect(_layout_hud)
 
@@ -242,8 +254,8 @@ func _layout_hud() -> void:
 		hud_chat.position = Vector2(14, h - 116 * scale_factor)
 		hud_chat.size = Vector2(min(300.0 * scale_factor, w * 0.42), 104 * scale_factor)
 	if is_instance_valid(hud_controls):
-		hud_controls.position = Vector2(w - 238 * scale_factor, h - 100 * scale_factor)
-		hud_controls.size = Vector2(350 * scale_factor, 84 * scale_factor)
+		hud_controls.position = Vector2(w - 350 * scale_factor, h - 100 * scale_factor)
+		hud_controls.size = Vector2(334 * scale_factor, 84 * scale_factor)
 	if is_instance_valid(hud_hint):
 		hud_hint.position = Vector2(w * 0.5 - 160 * scale_factor, h - 30 * scale_factor)
 		hud_hint.size = Vector2(320 * scale_factor, 22 * scale_factor)
@@ -490,6 +502,7 @@ func _load_vehicle_model(path: String, display_name: String, world_pos: Vector3,
 			model.position = -bounds.get_center() * scale_value
 			model.position.y += (bounds.size.y * scale_value) * 0.5
 	nearby_vehicles.append(vehicle)
+	vehicle_fuel[vehicle.get_instance_id()] = 100.0
 	return vehicle
 
 func _get_mesh_bounds(node: Node) -> AABB:
@@ -560,21 +573,50 @@ func _exit_vehicle() -> void:
 		hud_label.text = "Avtomobildən düşdün."
 
 func _drive_vehicle(delta: float) -> void:
-	var keyboard := Vector2(
-		Input.get_action_strength("move_right") - Input.get_action_strength("move_left"),
-		Input.get_action_strength("move_back") - Input.get_action_strength("move_forward")
-	)
+	var keyboard := Vector2(Input.get_action_strength("move_right") - Input.get_action_strength("move_left"), Input.get_action_strength("move_back") - Input.get_action_strength("move_forward"))
 	var input_vector := keyboard if keyboard.length() > 0.05 else move_input
 	var throttle := -input_vector.y
 	var steering := input_vector.x
+	var fuel := float(vehicle_fuel.get(current_vehicle.get_instance_id(), 100.0))
+	if fuel <= 0.0:
+		throttle = minf(throttle, 0.0)
 	if absf(throttle) > 0.05:
-		vehicle_speed = move_toward(vehicle_speed, throttle * 22.0, 13.0 * delta)
+		var target_speed := throttle * (26.0 if throttle > 0.0 else 10.0)
+		vehicle_speed = move_toward(vehicle_speed, target_speed, (10.0 if throttle > 0.0 else 17.0) * delta)
 	else:
-		vehicle_speed = move_toward(vehicle_speed, 0.0, 5.0 * delta)
-	if absf(vehicle_speed) > 0.5:
-		current_vehicle.rotation.y -= steering * signf(vehicle_speed) * 1.65 * delta
+		vehicle_speed = move_toward(vehicle_speed, 0.0, 3.2 * delta)
+	var steering_strength := clampf(absf(vehicle_speed) / 8.0, 0.12, 1.0)
+	if absf(vehicle_speed) > 0.35:
+		current_vehicle.rotation.y -= steering * signf(vehicle_speed) * 1.25 * steering_strength * delta
 	var forward := -current_vehicle.global_transform.basis.z
-	current_vehicle.velocity.x = forward.x * vehicle_speed
-	current_vehicle.velocity.z = forward.z * vehicle_speed
+	current_vehicle.velocity.x = move_toward(current_vehicle.velocity.x, forward.x * vehicle_speed, 24.0 * delta)
+	current_vehicle.velocity.z = move_toward(current_vehicle.velocity.z, forward.z * vehicle_speed, 24.0 * delta)
 	current_vehicle.velocity.y = -2.0
 	current_vehicle.move_and_slide()
+	if absf(vehicle_speed) > 0.5:
+		fuel = maxf(0.0, fuel - (0.018 + absf(vehicle_speed) * 0.0012) * delta)
+		vehicle_fuel[current_vehicle.get_instance_id()] = fuel
+	_update_vehicle_hud()
+
+func _update_vehicle_hud() -> void:
+	if not is_instance_valid(vehicle_info):
+		return
+	if is_instance_valid(current_vehicle):
+		var fuel := float(vehicle_fuel.get(current_vehicle.get_instance_id(), 100.0))
+		vehicle_info.text = "SÜRƏT  %03d km/saat\nYANACAQ  %d%%" % [int(absf(vehicle_speed) * 3.6), int(fuel)]
+	else:
+		vehicle_info.text = "AVTOMOBİL: piyada"
+	if is_instance_valid(refuel_button):
+		refuel_button.disabled = not is_instance_valid(current_vehicle) or current_vehicle.global_position.distance_to(Vector3(0, 0, 58)) > 14.0
+
+func _refuel_vehicle() -> void:
+	if not is_instance_valid(current_vehicle):
+		return
+	if current_vehicle.global_position.distance_to(Vector3(0, 0, 58)) > 14.0:
+		if is_instance_valid(hud_label):
+			hud_label.text = "Yanacaq doldurmaq üçün yanacaqdoldurma məntəqəsinə get."
+		return
+	vehicle_fuel[current_vehicle.get_instance_id()] = 100.0
+	_update_vehicle_hud()
+	if is_instance_valid(hud_label):
+		hud_label.text = "Yanacaq çəni dolduruldu."
