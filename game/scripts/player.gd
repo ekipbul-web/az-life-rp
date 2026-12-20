@@ -2,6 +2,9 @@ extends CharacterBody3D
 
 @export var move_speed: float = 8.0
 @export var gravity: float = 22.0
+@export var acceleration: float = 30.0
+@export var deceleration: float = 38.0
+@export var turn_speed: float = 12.0
 var mobile_input := Vector2.ZERO
 
 func set_mobile_input(value: Vector2) -> void:
@@ -30,8 +33,13 @@ func _physics_process(delta: float) -> void:
 	var direction := right * input_vector.x + forward * -input_vector.y
 	if direction.length() > 1.0:
 		direction = direction.normalized()
-	velocity.x = direction.x * move_speed
-	velocity.z = direction.z * move_speed
+	var target_velocity := direction * move_speed
+	var rate := acceleration if direction.length() > 0.05 else deceleration
+	velocity.x = move_toward(velocity.x, target_velocity.x, rate * delta)
+	velocity.z = move_toward(velocity.z, target_velocity.z, rate * delta)
+	if direction.length() > 0.08:
+		var target_yaw := atan2(direction.x, direction.z)
+		rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, turn_speed * delta))
 	if not is_on_floor():
 		velocity.y -= gravity * delta
 	else:
