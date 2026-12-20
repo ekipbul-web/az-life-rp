@@ -31,6 +31,7 @@ func _ready() -> void:
 	_setup_environment()
 	_build_city()
 	_build_gta_mobile_district()
+	_spawn_imported_vehicles()
 	_setup_player()
 	print("AZ Life RP: world initialized")
 
@@ -437,3 +438,61 @@ func _build_gta_mobile_district() -> void:
 		_detail_box(self, Vector3(x + 2.8, 3.0, 31.0), Vector3(0.16, 6.0, 0.16), Color("#26343b"))
 		_detail_box(self, Vector3(x + 3.2, 5.85, 31.0), Vector3(0.9, 0.12, 0.12), Color("#303c42"))
 		_detail_box(self, Vector3(x + 3.55, 5.78, 31.0), Vector3(0.35, 0.2, 0.3), Color("#f2c77d"))
+
+
+# İdxal edilmiş GLB avtomobilləri: Godot onları material və teksturaları ilə yükləyir.
+func _load_vehicle_model(path: String, display_name: String, world_pos: Vector3, yaw_degrees: float, target_length: float = 5.0) -> Node3D:
+	if not ResourceLoader.exists(path):
+		push_warning("Avtomobil modeli tapılmadı: " + path)
+		return null
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	var error := document.append_from_file(path, state)
+	if error != OK:
+		push_error("GLB yüklənmədi: " + path + " error=" + str(error))
+		return null
+	var model := document.generate_scene(state)
+	if model == null:
+		push_error("GLB səhnəsi yaradıla bilmədi: " + path)
+		return null
+	var vehicle := Node3D.new()
+	vehicle.name = display_name
+	vehicle.position = world_pos
+	vehicle.rotation_degrees.y = yaw_degrees
+	vehicle.add_child(model)
+	add_child(vehicle)
+	var bounds := _get_mesh_bounds(model)
+	if bounds.size.length() > 0.001:
+		var longest := maxf(bounds.size.x, maxf(bounds.size.y, bounds.size.z))
+		if longest > 0.001:
+			var scale_value := target_length / longest
+			model.scale = Vector3.ONE * scale_value
+			model.position = -bounds.get_center() * scale_value
+			model.position.y += (bounds.size.y * scale_value) * 0.5
+	return vehicle
+
+func _get_mesh_bounds(node: Node) -> AABB:
+	var combined := AABB()
+	var has_bounds := false
+	if node is MeshInstance3D and node.mesh != null:
+		var current := (node as MeshInstance3D).get_aabb()
+		var transform := (node as MeshInstance3D).transform
+		current = transform * current
+		combined = current
+		has_bounds = true
+	for child in node.get_children():
+		if child is Node3D:
+			var child_bounds := _get_mesh_bounds(child)
+			if child_bounds.size.length() > 0.001:
+				var transformed := (child as Node3D).transform * child_bounds
+				if has_bounds:
+					combined = combined.merge(transformed)
+				else:
+					combined = transformed
+					has_bounds = true
+	return combined if has_bounds else AABB()
+
+func _spawn_imported_vehicles() -> void:
+	# Maşınlar yol kənarında dayanacaq yerlərində nümayiş olunur.
+	_load_vehicle_model("res://assets/vehicles/realistic-modern-car.glb", "ModernCar", Vector3(-7.0, 0.15, 19.0), 90.0, 5.2)
+	_load_vehicle_model("res://assets/vehicles/1980s-wedge-sports-car.glb", "WedgeSportsCar", Vector3(7.0, 0.15, 19.0), -90.0, 5.0)
