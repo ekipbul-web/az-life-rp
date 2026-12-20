@@ -695,9 +695,33 @@ driveButton.onclick = () => {
 const remote=new Map(),remoteTargets=new Map(),remoteCars=new Map(),remoteCarTargets=new Map();
 function createRemoteCar(name){
  const root=new TransformNode('Remote vehicle '+name,scene);
- box('Remote car body '+name,0,.72,0,1.9,.58,3.9,materials.car,root);
- box('Remote car cabin '+name,0,1.22,.12,1.55,.62,1.85,materials.glass,root);
- for(const side of [-1,1])for(const z of [-1,1]){const tire=cylinder('Remote tyre '+name,side*.96,.43,z,.68,.22,materials.rubber,root);tire.rotation.z=Math.PI/2;}
+ const paint=mat('Remote vehicle paint '+name,[.07,.19,.31],.32);
+ const trim=mat('Remote vehicle trim '+name,[.48,.54,.58],.28);
+ const glass=mat('Remote vehicle glass '+name,[.025,.075,.11],.2);
+ const lamps=mat('Remote vehicle lamps '+name,[.8,.9,1],.2);lamps.emissiveColor=new Color3(.25,.32,.4);
+ box('Remote car chassis '+name,0,.48,0,1.9,.3,4.1,materials.rubber,root);
+ box('Remote car body '+name,0,.72,0,1.96,.58,4.0,paint,root);
+ box('Remote car hood '+name,0,1.02,-1.28,1.82,.12,1.28,paint,root);
+ box('Remote car trunk '+name,0,1.0,1.45,1.8,.12,.82,paint,root);
+ box('Remote car cabin '+name,0,1.38,.12,1.62,.72,1.92,glass,root);
+ box('Remote front glass '+name,0,1.4,-.88,1.44,.56,.04,materials.glass,root);
+ box('Remote rear glass '+name,0,1.4,1.1,1.4,.54,.04,materials.glass,root);
+ for(const side of [-1,1]){
+   box('Remote side glass '+name,side*.82,1.4,.02,.035,.48,1.55,glass,root);
+   box('Remote window pillar '+name,side*.85,1.4,.12,.06,.68,.1,trim,root);
+   box('Remote mirror '+name,side*.98,1.28,-.72,.2,.13,.22,paint,root);
+   box('Remote side skirt '+name,side*.92,.43,0,.1,.12,2.5,materials.rubber,root);
+ }
+ for(const side of [-1,1]){
+   box('Remote headlamp '+name,side*.66,.89,-2.02,.42,.16,.05,lamps,root);
+   box('Remote tail lamp '+name,side*.66,.88,2.02,.4,.16,.05,tailMat,root);
+ }
+ box('Remote front bumper '+name,0,.49,-2.05,1.94,.18,.14,trim,root);
+ box('Remote rear bumper '+name,0,.49,2.05,1.94,.18,.14,trim,root);
+ for(const side of [-1,1])for(const z of [-1.34,1.34]){
+   const tire=cylinder('Remote tyre '+name,side*.96,.43,z,.7,.22,materials.rubber,root);tire.rotation.z=Math.PI/2;
+   const rim=cylinder('Remote alloy '+name,side*.975,.43,z,.4,.235,trim,root);rim.rotation.z=Math.PI/2;
+ }
  createWorldLabel(root,name,2.05);root.getChildMeshes().forEach(mesh=>shadowGenerator.addShadowCaster(mesh));return {root};
 }
 function disposeRemote(name){
