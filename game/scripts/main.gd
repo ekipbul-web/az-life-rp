@@ -237,16 +237,17 @@ func _build_hud() -> void:
 	_add_move_button(controls, "▶", Vector2.RIGHT)
 	vehicle_button = Button.new()
 	vehicle_button.text = "Min / Düş"
-	vehicle_button.custom_minimum_size = Vector2(96, 58)
+	vehicle_button.custom_minimum_size = Vector2(88, 58)
 	vehicle_button.pressed.connect(_toggle_vehicle)
 	controls.add_child(vehicle_button)
 	refuel_button = Button.new()
 	refuel_button.text = "Yanacaq"
+	refuel_button.custom_minimum_size = Vector2(72, 58)
 	refuel_button.pressed.connect(_refuel_vehicle)
 	controls.add_child(refuel_button)
 	vehicle_select_button = Button.new()
 	vehicle_select_button.text = "Avto seç"
-	vehicle_select_button.custom_minimum_size = Vector2(78, 58)
+	vehicle_select_button.custom_minimum_size = Vector2(72, 58)
 	vehicle_select_button.pressed.connect(_cycle_vehicle)
 	controls.add_child(vehicle_select_button)
 	vehicle_info = Label.new()
@@ -286,7 +287,7 @@ func _layout_hud() -> void:
 func _add_move_button(parent: HBoxContainer, caption: String, direction: Vector2) -> void:
 	var button := Button.new()
 	button.text = caption
-	button.custom_minimum_size = Vector2(44, 58)
+	button.custom_minimum_size = Vector2(40, 58)
 	button.add_theme_font_size_override("font_size", 24)
 	parent.add_child(button)
 	button.button_down.connect(func(): _set_move_direction(direction, true))
