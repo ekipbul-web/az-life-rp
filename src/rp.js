@@ -22,6 +22,17 @@ const CAYXANA = [
 const NAMES = { hunger: 'Aclıq', thirst: 'Susuzluq', energy: 'Enerji' };
 const cl = (v) => Math.max(0, Math.min(100, v));
 
+async function accountApi(path, options = {}) {
+  const server = localStorage.getItem('azrp_selected_server') || 'az1';
+  const token = localStorage.getItem('azrp_account_token_' + server) || localStorage.getItem('azrp_account_token_v1') || '';
+  if (!token) throw new Error('Əvvəlcə hesaba daxil ol.');
+  const response = await fetch('https://az-life-rp-api.onrender.com' + path, { ...options, headers: { 'Content-Type': 'application/json', 'X-Game-Server': server, Authorization: 'Bearer ' + token, ...(options.headers || {}) } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Server xətası: ' + response.status);
+  return data;
+}
+
+
 function foodShop(g, title, list) {
   UI.openModal(title, (b) => {
     const money = h('div', 'muted', ''); b.appendChild(money);
@@ -40,11 +51,32 @@ function foodShop(g, title, list) {
 function bankMenu(g) {
   UI.openModal('🏦 Aze Bank — ATM', (b) => {
     const info = h('div', 'kv'); b.appendChild(info);
+    const status = h('div', 'muted', 'Server balansı yüklənir…'); b.appendChild(status);
+    let busy = false;
     const upd = () => { info.innerHTML = `<span>Nağd</span><b>₼ ${fmt(g.S.cash)}</b><span>Bank hesabı</span><b>₼ ${fmt(g.S.bank)}</b>`; };
-    upd();
-    const row = (label, fn) => { const r = h('div', 'row'); r.style.margin = '1vmin 0'; r.style.flexWrap = 'wrap'; r.appendChild(h('div', '', label)); r.style.gap = '1vmin'; fn(r); b.appendChild(r); };
-    row('Yatır:', (r) => [50, 200, 1000, 'Hamısı'].forEach((a) => { const x = h('button', 'btn small', a === 'Hamısı' ? a : '₼ ' + a); x.onclick = () => { const v = a === 'Hamısı' ? Math.floor(g.S.cash) : a; if (v <= 0 || g.S.cash < v) return UI.toast('Kifayət qədər nağd yoxdur.', 'err'); g.S.cash -= v; g.S.bank += v; sfx.money(); upd(); }; r.appendChild(x); }));
-    row('Çıxar:', (r) => [50, 200, 1000, 'Hamısı'].forEach((a) => { const x = h('button', 'btn small', a === 'Hamısı' ? a : '₼ ' + a); x.onclick = () => { const v = a === 'Hamısı' ? Math.floor(g.S.bank) : a; if (v <= 0 || g.S.bank < v) return UI.toast('Hesabda kifayət qədər vəsait yoxdur.', 'err'); g.S.bank -= v; g.S.cash += v; sfx.money(); upd(); }; r.appendChild(x); }));
+    const sync = async () => { const data = await accountApi('/api/profile'); g.S.cash = Number(data.profile.cash); g.S.bank = Number(data.profile.bank); upd(); };
+    const row = (label, action) => {
+      const r = h('div', 'row'); r.style.margin = '1vmin 0'; r.style.flexWrap = 'wrap'; r.appendChild(h('div', '', label)); r.style.gap = '1vmin';
+      [50, 200, 1000, 'Hamısı'].forEach((choice) => {
+        const button = h('button', 'btn small', choice === 'Hamısı' ? choice : '₼ ' + choice);
+        button.onclick = async () => {
+          if (busy) return;
+          const amount = choice === 'Hamısı' ? Math.floor(action === 'deposit' ? g.S.cash : g.S.bank) : choice;
+          if (amount < 1) return UI.toast('Köçürmək üçün kifayət qədər balans yoxdur.', 'err');
+          busy = true; button.disabled = true; status.textContent = 'Əməliyyat serverdə yoxlanılır…';
+          try {
+            const data = await accountApi('/api/profile/bank', { method: 'POST', body: JSON.stringify({ action, amount }) });
+            g.S.cash = Number(data.profile.cash); g.S.bank = Number(data.profile.bank); upd(); g.save(); sfx.money();
+            status.textContent = 'Əməliyyat uğurla tamamlandı və serverdə qeydə alındı.';
+          } catch (error) { status.textContent = error.message; UI.toast(error.message, 'err'); await sync().catch(() => {}); }
+          finally { busy = false; button.disabled = false; }
+        };
+        r.appendChild(button);
+      });
+      b.appendChild(r);
+    };
+    row('Nağddan banka yatır:', 'deposit'); row('Bankdan nağd çıxar:', 'withdraw');
+    sync().then(() => { status.textContent = 'Balans serverlə sinxronlaşdırıldı.'; }).catch(error => { status.textContent = error.message; });
   });
 }
 
