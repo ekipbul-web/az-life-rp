@@ -163,6 +163,15 @@ app.patch('/api/profile/game-state', requireAuth, async (req,res) => {
   catch(error){ console.error('game state save failed',error.message); res.status(500).json({error:'Oyun məlumatları serverə yazılmadı.'}); }
 });
 
+app.get('/api/profile/transactions',requireAuth,async(req,res)=>{
+  const limit=Math.max(1,Math.min(50,Number(req.query.limit)||20));
+  try{
+    const q=await pool.query('SELECT id,cash_delta,bank_delta,cash_after,bank_after,created_at FROM economy_transactions WHERE player_id=$1 ORDER BY id DESC LIMIT $2',[req.player.sub,limit]);
+    res.json({transactions:q.rows.map(row=>({id:Number(row.id),cashDelta:Number(row.cash_delta),bankDelta:Number(row.bank_delta),cashAfter:Number(row.cash_after),bankAfter:Number(row.bank_after),createdAt:row.created_at}))});
+  }catch(error){console.error('economy history failed',error.message);res.status(500).json({error:'Əməliyyat tarixçəsi yüklənmədi.'});}
+});
+
+
 const FACTIONS = {
   police:{name:'Bakı Polisi',job:'Polis',icon:'🚔',description:'Şəhər patrulu və ictimai təhlükəsizlik.'},
   ems:{name:'EMS / Təcili yardım',job:'Həkim',icon:'🚑',description:'Tibbi yardım və xəstəxana çağırışları.'},
