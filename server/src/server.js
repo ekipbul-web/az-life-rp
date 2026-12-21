@@ -94,6 +94,7 @@ app.post('/api/auth/register', async (req, res) => {
     const hash = await bcrypt.hash(password, 12);
     const result = await pool.query('INSERT INTO players(username,password_hash) VALUES($1,$2) RETURNING id,username', [username, hash]);
     const player = result.rows[0];
+    if(player.banned_until && new Date(player.banned_until)>new Date())return res.status(403).json({error:'Hesabın müvəqqəti bloklanıb.'});
     const token = jwt.sign({ sub: String(player.id), username: player.username, serverId:req.serverId }, JWT_SECRET, { expiresIn: '7d', issuer: 'az-life-rp' });
     res.status(201).json({ token, player });
   } catch (error) {
@@ -106,14 +107,49 @@ app.post('/api/auth/login', async (req, res) => {
   const username = String(req.body?.username || '').trim();
   const password = String(req.body?.password || '');
   try {
-    const result = await pool.query('SELECT id,username,password_hash FROM players WHERE lower(username)=lower($1) ORDER BY id ASC LIMIT 1', [username]);
+    const result = await pool.query('SELECT id,username,password_hash,banned_until FROM players WHERE lower(username)=lower($1) ORDER BY id ASC LIMIT 1', [username]);
     const player = result.rows[0];
     if (!player || !(await bcrypt.compare(password, player.password_hash))) return res.status(401).json({ error: 'İstifadəçi adı və ya şifrə yanlışdır.' });
+    if(player.banned_until && new Date(player.banned_until)>new Date())return res.status(403).json({error:'Hesabın müvəqqəti bloklanıb.'});
     const token = jwt.sign({ sub: String(player.id), username: player.username, serverId:req.serverId }, JWT_SECRET, { expiresIn: '7d', issuer: 'az-life-rp' });
     res.json({ token, player: { id: player.id, username: player.username } });
   } catch (error) { console.error('login failed', error.message); res.status(500).json({ error: 'Giriş mümkün olmadı.' }); }
 });
 
+
+const ADMIN_RANKS = [
+ 'Project Management','Curator of the Project','Deputy Curator of the Project','Technical Administrator',
+ 'Chief Administrator','Deputy Chief Administrator','Senior Administrator','Server Administrator',
+ 'Junior Administrator','Admin Assistent'
+];
+const ORG_ROLES = ['LSPD Leader of the Organization','EMS Leader of the Organization','News Leader of the Organization','LSPD Deputy Leader of the Organization','EMS Deputy Leader of the Organization','News Deputy Leader of the Organization'];
+const ADMIN_PERMISSIONS = {
+ 'Project Management':['*'],
+ 'Curator of the Project':['admin.users.view','admin.roles.assign','admin.reports.manage','admin.moderation.*','admin.announce','admin.audit.view','admin.server.manage'],
+ 'Deputy Curator of the Project':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.moderation.*','admin.announce','admin.audit.view'],
+ 'Technical Administrator':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.moderation.*','admin.announce','admin.audit.view','admin.server.manage'],
+ 'Chief Administrator':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.moderation.*','admin.announce','admin.audit.view'],
+ 'Deputy Chief Administrator':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.moderation.*','admin.announce','admin.audit.view'],
+ 'Senior Administrator':['admin.users.view','admin.reports.manage','admin.moderation.mute','admin.moderation.kick','admin.moderation.freeze','admin.announce'],
+ 'Server Administrator':['admin.users.view','admin.reports.manage','admin.moderation.mute','admin.moderation.kick','admin.moderation.freeze'],
+ 'Junior Administrator':['admin.users.view','admin.reports.manage','admin.moderation.mute'],
+ 'Admin Assistent':['admin.users.view','admin.reports.manage']
+};
+function roleLevel(role){return ADMIN_RANKS.indexOf(role)+1;}
+function isAdminRole(role){return roleLevel(role)>0;}
+function hasPermission(role,permission){
+ const list=ADMIN_PERMISSIONS[role]||[];
+ return list.includes('*')||list.includes(permission)||list.includes(permission.split('.').slice(0,2).join('.')+'.*');
+}
+async function getActorRole(id){const q=await pool.query('SELECT role FROM players WHERE id=$1',[id]);return q.rows[0]?.role||'player';}
+async function requirePermission(req,res,permission){
+ const role=await getActorRole(req.player.sub);
+ if(!hasPermission(role,permission)){res.status(403).json({error:'Bu əməliyyat üçün səlahiyyətin yoxdur.'});return null;}
+ req.player.role=role;return role;
+}
+async function auditAdmin(actor,target,action,details={},serverId='az1'){
+ await pool.query('INSERT INTO admin_action_logs(actor_id,target_id,action,details,server_id) VALUES($1,$2,$3,$4::jsonb,$5)',[actor,target,action,JSON.stringify(details),serverId]);
+}
 
 function requireAuth(req, res, next) {
   const header = String(req.headers.authorization || '');
@@ -207,10 +243,51 @@ app.post('/api/factions/apply',requireAuth,async(req,res)=>{
   res.status(201).json({ok:true,joined:false,message:'Müraciətin rəhbərliyə göndərildi.'});
  }catch(error){console.error('faction application failed',error.message);res.status(500).json({error:'Müraciət göndərilmədi.'});}
 });
+
+app.get('/api/admin/me',requireAuth,async(req,res)=>{
+ const role=await getActorRole(req.player.sub);
+ res.json({role,isAdmin:isAdminRole(role),permissions:ADMIN_PERMISSIONS[role]||[],ranks:ADMIN_RANKS,organizationRoles:ORG_ROLES});
+});
+app.get('/api/admin/users',requireAuth,async(req,res)=>{
+ if(!await requirePermission(req,res,'admin.users.view'))return;
+ const q=await pool.query('SELECT id,username,role,created_at,banned_until,muted_until FROM players ORDER BY id DESC LIMIT 100');
+ res.json({users:q.rows});
+});
+app.post('/api/admin/roles/assign',requireAuth,async(req,res)=>{
+ const actorRole=await getActorRole(req.player.sub);
+ if(!hasPermission(actorRole,'admin.roles.assign')&&!hasPermission(actorRole,'admin.roles.assign.lower'))return res.status(403).json({error:'Rütbə vermək səlahiyyətin yoxdur.'});
+ const targetName=String(req.body?.username||'').trim(),newRole=String(req.body?.role||'player');
+ if(!targetName||(!ADMIN_RANKS.includes(newRole)&&!ORG_ROLES.includes(newRole)&&newRole!=='player'))return res.status(400).json({error:'İstifadəçi və ya rütbə düzgün deyil.'});
+ const actorLevel=roleLevel(actorRole),newLevel=roleLevel(newRole);
+ if(actorRole!=='Project Management'&&(!newLevel||newLevel<=actorLevel))return res.status(403).json({error:'Yalnız özündən aşağı admin rütbəsi verə bilərsən.'});
+ if(actorRole==='Project Management'&&newRole==='Project Management'&&targetName.toLowerCase()!==String(req.player.username||'').toLowerCase())return res.status(403).json({error:'Project Management rütbəsini başqasına ötürmək olmaz.'});
+ const q=await pool.query('UPDATE players SET role=$2 WHERE lower(username)=lower($1) RETURNING id,username,role',[targetName,newRole]);
+ if(!q.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});
+ await auditAdmin(req.player.sub,q.rows[0].id,'role_assign',{role:newRole},req.serverId);
+ res.json({user:q.rows[0]});
+});
+app.get('/api/admin/audit',requireAuth,async(req,res)=>{
+ if(!await requirePermission(req,res,'admin.audit.view'))return;
+ const q=await pool.query(`SELECT l.id,a.username AS actor,t.username AS target,l.action,l.details,l.server_id,l.created_at FROM admin_action_logs l LEFT JOIN players a ON a.id=l.actor_id LEFT JOIN players t ON t.id=l.target_id ORDER BY l.id DESC LIMIT 100`);
+ res.json({logs:q.rows});
+});
+app.post('/api/admin/moderate',requireAuth,async(req,res)=>{
+ const action=String(req.body?.action||''),username=String(req.body?.username||'').trim();
+ const permission=action==='mute'?'admin.moderation.mute':action==='kick'?'admin.moderation.kick':action==='freeze'?'admin.moderation.freeze':null;
+ if(!permission||!username)return res.status(400).json({error:'Əmr düzgün deyil.'});
+ const role=await getActorRole(req.player.sub);if(!hasPermission(role,permission))return res.status(403).json({error:'Bu əmri icra etmək səlahiyyətin yoxdur.'});
+ const target=await pool.query('SELECT id,username FROM players WHERE lower(username)=lower($1)',[username]);
+ if(!target.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});
+ if(String(target.rows[0].id)===String(req.player.sub))return res.status(400).json({error:'Öz hesabına bu əmri tətbiq edə bilməzsən.'});
+ if(action==='mute')await pool.query("UPDATE players SET muted_until=NOW()+INTERVAL '10 minutes' WHERE id=$1",[target.rows[0].id]);
+ if(action==='kick'||action==='freeze'){const p=onlinePlayer(target.rows[0].id);if(p){if(action==='kick'){for(const [ws,v] of clients)if(v.id===String(target.rows[0].id))ws.close(4001,'Kicked by administrator');}else p.frozen=true;}}
+ await auditAdmin(req.player.sub,target.rows[0].id,action,{},req.serverId);
+ res.json({ok:true,action,username:target.rows[0].username});
+});
+
 app.get('/api/factions/applications',requireAuth,async(req,res)=>{
  try{
-  const admin=await pool.query("SELECT role FROM players WHERE id=$1",[req.player.sub]);
-  if(admin.rows[0]?.role!=='admin')return res.status(403).json({error:'Bu bölmə yalnız admin üçündür.'});
+  if(!await requirePermission(req,res,'admin.reports.manage'))return;
   const q=await pool.query("SELECT a.id,p.username,a.faction_key,a.note,a.created_at FROM faction_applications a JOIN players p ON p.id=a.player_id WHERE a.status='pending' ORDER BY a.created_at");
   res.json({applications:q.rows});
  }catch(error){console.error('faction applications failed',error.message);res.status(500).json({error:'Müraciətlər yüklənmədi.'});}
@@ -464,10 +541,10 @@ wss.on('connection',async(ws,req)=>{
    if(player.mutedUntil&&new Date(player.mutedUntil).getTime()>now)return send(ws,{type:'error',error:'Çatda müvəqqəti susdurulmusan.'});if(CHAT_FILTER.test(text))return send(ws,{type:'error',error:'Mesaj qaydalarına uyğun deyil.'});
    if(text.startsWith('/w ')){const parts=text.slice(3).split(/\s+/),name=parts.shift(),body=parts.join(' ').slice(0,450);if(!name||!body)return send(ws,{type:'error',error:'İstifadə: /w istifadəçi mesaj'});const target=[...clients.entries()].find(([,p])=>p.serverId===player.serverId&&p.username.toLowerCase()===name.toLowerCase());if(!target)return send(ws,{type:'error',error:'Oyunçu onlayn deyil.'});try{await pool.query('INSERT INTO private_messages(sender_id,receiver_id,message) VALUES($1,$2,$3)',[player.id,target[1].id,body]);send(ws,{type:'private_message',from:player.username,text:body});send(target[0],{type:'private_message',from:player.username,text:body});}catch{send(ws,{type:'error',error:'Şəxsi mesaj göndərilmədi.'});}return;}
    if(text.startsWith('/report ')){const parts=text.slice(8).split(/\s+/),name=parts.shift(),reason=parts.join(' ').slice(0,300);if(!name||!reason)return send(ws,{type:'error',error:'İstifadə: /report istifadəçi səbəb'});try{const t=await pool.query('SELECT id FROM players WHERE lower(username)=lower($1)',[name]);if(!t.rowCount)return send(ws,{type:'error',error:'Oyunçu tapılmadı.'});await pool.query('INSERT INTO player_reports(reporter_id,reported_id,reason) VALUES($1,$2,$3)',[player.id,t.rows[0].id,reason]);return send(ws,{type:'system',text:'Şikayət göndərildi.'});}catch{return send(ws,{type:'error',error:'Şikayət göndərilmədi.'});}}
-   if(text.startsWith('/mute ')){if(player.role!=='admin')return send(ws,{type:'error',error:'Bu əmr yalnız admin üçündür.'});const [name,rawMin]=text.slice(6).split(/\s+/),mins=Math.min(1440,Math.max(1,Number(rawMin)||10));try{const r=await pool.query("UPDATE players SET muted_until=NOW()+($2::text||' minutes')::interval WHERE lower(username)=lower($1) RETURNING username",[name,mins]);if(!r.rowCount)return send(ws,{type:'error',error:'Oyunçu tapılmadı.'});const target=[...clients.entries()].find(([,p])=>p.serverId===player.serverId&&p.username.toLowerCase()===name.toLowerCase());if(target)target[1].mutedUntil=new Date(Date.now()+mins*60000).toISOString();return send(ws,{type:'system',text:r.rows[0].username+' susduruldu.'});}catch{return send(ws,{type:'error',error:'Mute əmri uğursuz oldu.'});}}
+   if(text.startsWith('/')){const parts=text.slice(1).trim().split(/\s+/),command=(parts.shift()||'').toLowerCase(),targetName=parts[0];const actorRole=await getActorRole(player.id);const perms=ADMIN_PERMISSIONS[actorRole]||[];const allowed=perm=>perms.includes('*')||perms.includes(perm)||perms.includes(perm.split('.').slice(0,2).join('.')+'.*');if(!isAdminRole(actorRole))return send(ws,{type:'error',error:'Admin komandaları yalnız səlahiyyətli adminlər üçündür.'});if(command==='mute'&&allowed('admin.moderation.mute')){const mins=Math.min(1440,Math.max(1,Number(parts[1])||10));try{const r=await pool.query("UPDATE players SET muted_until=NOW()+($2::text||' minutes')::interval WHERE lower(username)=lower($1) RETURNING id,username",[targetName,mins]);if(!r.rowCount)return send(ws,{type:'error',error:'Oyunçu tapılmadı.'});const target=[...clients.entries()].find(([,p])=>p.serverId===player.serverId&&p.username.toLowerCase()===targetName.toLowerCase());if(target)target[1].mutedUntil=new Date(Date.now()+mins*60000).toISOString();await auditAdmin(player.id,r.rows[0].id,'mute',{minutes:mins},player.serverId);return send(ws,{type:'system',text:r.rows[0].username+' susduruldu.'});}catch{return send(ws,{type:'error',error:'Mute əmri uğursuz oldu.'});}}if(command==='kick'&&allowed('admin.moderation.kick')){const target=[...clients.entries()].find(([,p])=>p.serverId===player.serverId&&p.username.toLowerCase()===String(targetName||'').toLowerCase());if(!target)return send(ws,{type:'error',error:'Oyunçu onlayn deyil.'});await auditAdmin(player.id,target[1].id,'kick',{},player.serverId);target[0].close(4001,'Kicked by administrator');return send(ws,{type:'system',text:targetName+' serverdən çıxarıldı.'});}if(command==='freeze'&&allowed('admin.moderation.freeze')){const target=[...clients.values()].find(p=>p.serverId===player.serverId&&p.username.toLowerCase()===String(targetName||'').toLowerCase());if(!target)return send(ws,{type:'error',error:'Oyunçu onlayn deyil.'});target.frozen=true;await auditAdmin(player.id,target.id,'freeze',{},player.serverId);return send(ws,{type:'system',text:targetName+' donduruldu.'});}if(command==='unfreeze'&&allowed('admin.moderation.freeze')){const target=[...clients.values()].find(p=>p.serverId===player.serverId&&p.username.toLowerCase()===String(targetName||'').toLowerCase());if(!target)return send(ws,{type:'error',error:'Oyunçu onlayn deyil.'});target.frozen=false;await auditAdmin(player.id,target.id,'unfreeze',{},player.serverId);return send(ws,{type:'system',text:targetName+' azad edildi.'});}if(command==='announce'&&allowed('admin.announce')){const announcement=parts.join(' ').slice(0,300);if(!announcement)return send(ws,{type:'error',error:'İstifadə: /announce mesaj'});broadcast({type:'system',text:'[ADMIN] '+announcement},null,player.serverId);await auditAdmin(player.id,null,'announce',{message:announcement},player.serverId);return;}return send(ws,{type:'error',error:'Naməlum əmr və ya bu əmri icra etmək səlahiyyətin yoxdur.'});}const [name,rawMin]=text.slice(6).split(/\s+/),mins=Math.min(1440,Math.max(1,Number(rawMin)||10));try{const r=await pool.query("UPDATE players SET muted_until=NOW()+($2::text||' minutes')::interval WHERE lower(username)=lower($1) RETURNING username",[name,mins]);if(!r.rowCount)return send(ws,{type:'error',error:'Oyunçu tapılmadı.'});const target=[...clients.entries()].find(([,p])=>p.serverId===player.serverId&&p.username.toLowerCase()===name.toLowerCase());if(target)target[1].mutedUntil=new Date(Date.now()+mins*60000).toISOString();return send(ws,{type:'system',text:r.rows[0].username+' susduruldu.'});}catch{return send(ws,{type:'error',error:'Mute əmri uğursuz oldu.'});}}
    try{await pool.query('INSERT INTO chat_messages(player_id,username,message) VALUES($1,$2,$3)',[player.id,player.username,text]);broadcast({type:'chat',username:player.username,text,at:new Date().toISOString()},ws,player.serverId);}catch{send(ws,{type:'error',error:'Mesaj göndərilmədi.'});}
   }else if(msg.type==='position'){
-   const p=msg.position||{},v=[p.x,p.y,p.z].map(Number);if(!v.every(Number.isFinite)||Math.abs(v[0])>92||Math.abs(v[2])>92||v[1]<-2||v[1]>10)return send(ws,{type:'position_reset',x:player.x,z:player.z});const now=Date.now();let speed=0;
+   const p=msg.position||{},v=[p.x,p.y,p.z].map(Number);if(!v.every(Number.isFinite)||Math.abs(v[0])>92||Math.abs(v[2])>92||v[1]<-2||v[1]>10)return send(ws,{type:'position_reset',x:player.x,z:player.z});const now=Date.now();if(player.frozen){send(ws,{type:'position_reset',x:player.x,z:player.z});return;}let speed=0;
    if(state.lastPos){const dt=Math.max(.05,(now-state.lastPos)/1000),max=player.driving?26:10,dist=Math.hypot(v[0]-player.x,v[2]-player.z);if(!isMovementPlausible(player,{x:v[0],z:v[2]},dt,max))return send(ws,{type:'position_reset',x:player.x,z:player.z});speed=dist/dt;}
    state.lastPos=now;[player.x,player.y,player.z]=v;player.driving=Boolean(msg.driving&&player.hasVehicle&&player.fuel>0);player.vehicleModel=VEHICLE_IDS.has(msg.vehicleModel)?msg.vehicleModel:player.vehicleModel;player.speed=Math.min(26,speed);player.yaw=Number.isFinite(Number(msg.yaw))?Number(msg.yaw):0;if(player.fuel<=0){player.driving=false;player.speed=0;send(ws,{type:'fuel_empty'});}nearbyBroadcast(ws,player);
   }else if(msg.type==='emote'){const emote=String(msg.emote||'');if(!['dance','sit','wave'].includes(emote)||player.driving)return;broadcast({type:'player_emote',username:player.username,emote},ws,player.serverId);}
