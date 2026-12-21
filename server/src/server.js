@@ -434,8 +434,8 @@ wss.on('connection',async(ws,req)=>{
  const q=await serverContext.run({serverId:payload.serverId},()=>pool.query(`SELECT p.username,p.role,p.muted_until,COALESCE(pp.vehicle IS NOT NULL,false) AS has_vehicle,COALESCE(pp.selected_vehicle,'default') AS selected_vehicle,COALESCE(pp.fuel,100) AS fuel FROM players p LEFT JOIN player_profiles pp ON pp.player_id=p.id WHERE p.id=$1`,[payload.sub])).catch(()=>({rows:[]}));
  if(!q.rows.length){ws.close(1008,'Account unavailable');return;}const row=q.rows[0],player={id:String(payload.sub),username:row.username,x:0,y:0,z:0,yaw:0,driving:false,vehicleModel:row.selected_vehicle,hasVehicle:row.has_vehicle,fuel:Number(row.fuel),fuelElapsed:0,speed:0,role:row.role,mutedUntil:row.muted_until};
  for(const [other,info] of clients)if(info.id===player.id)other.close(4000,'Signed in elsewhere');
- const state={lastChat:0,lastPos:0};ws.isAlive=true;ws.on('pong',()=>ws.isAlive=true);clients.set(ws,player);visiblePlayers.set(ws,new Set());send(ws,{type:'welcome',player,online:clients.size});sendNearby(ws,player);broadcast({type:'presence',username:player.username,online:clients.size},ws);
- ws.on('message',async raw=>{
+ const state={lastChat:0,lastPos:0};player.serverId=payload.serverId;ws.isAlive=true;ws.on('pong',()=>ws.isAlive=true);clients.set(ws,player);visiblePlayers.set(ws,new Set());send(ws,{type:'welcome',player,online:clients.size});sendNearby(ws,player);broadcast({type:'presence',username:player.username,online:clients.size},ws);
+ ws.on('message',raw=>serverContext.run({serverId:payload.serverId},async()=>{
   let msg;try{msg=JSON.parse(raw.toString());}catch{return send(ws,{type:'error',error:'Invalid JSON'});}
   if(msg.type==='chat'){
    const text=String(msg.text||'').trim().slice(0,500);if(!text)return;const now=Date.now();if(now-state.lastChat<CHAT_MIN_INTERVAL)return send(ws,{type:'error',error:'Çox sürətli yazırsınız.'});state.lastChat=now;
@@ -450,11 +450,11 @@ wss.on('connection',async(ws,req)=>{
    state.lastPos=now;[player.x,player.y,player.z]=v;player.driving=Boolean(msg.driving&&player.hasVehicle&&player.fuel>0);player.vehicleModel=VEHICLE_IDS.has(msg.vehicleModel)?msg.vehicleModel:player.vehicleModel;player.speed=Math.min(26,speed);player.yaw=Number.isFinite(Number(msg.yaw))?Number(msg.yaw):0;if(player.fuel<=0){player.driving=false;player.speed=0;send(ws,{type:'fuel_empty'});}nearbyBroadcast(ws,player);
   }else if(msg.type==='emote'){const emote=String(msg.emote||'');if(!['dance','sit','wave'].includes(emote)||player.driving)return;broadcast({type:'player_emote',username:player.username,emote},ws);}
   else if(msg.type==='voice_signal'){const target=[...clients.entries()].find(([,p])=>p.username===msg.to);if(target)send(target[0],{type:'voice_signal',from:player.username,signal:msg.signal});}
- });
+ }));
  ws.on('close',()=>{clients.delete(ws);visiblePlayers.delete(ws);for(const [target,set] of visiblePlayers)if(set.has(player.username)){set.delete(player.username);send(target,{type:'player_left',username:player.username});}broadcast({type:'presence',username:player.username,online:clients.size});});
  ws.on('error',()=>ws.terminate());
 });
-const fuelTicker=setInterval(async()=>{for(const [ws,p] of clients){if(!p.driving||p.speed<1||ws.readyState!==WebSocket.OPEN)continue;p.fuelElapsed+=10*Math.min(1,p.speed/8);const units=Math.floor(p.fuelElapsed/90);if(!units)continue;p.fuelElapsed-=units*90;try{const r=await pool.query('UPDATE player_profiles SET fuel=GREATEST(0,fuel-$2),updated_at=NOW() WHERE player_id=$1 RETURNING fuel',[p.id,units]);p.fuel=Number(r.rows[0]?.fuel??0);send(ws,{type:'fuel_update',fuel:p.fuel});if(!p.fuel){p.driving=false;p.speed=0;send(ws,{type:'fuel_empty'});}}catch(error){console.error('fuel ticker failed',error.message);}}},10000);fuelTicker.unref();
+const fuelTicker=setInterval(async()=>{for(const [ws,p] of clients){if(!p.driving||p.speed<1||ws.readyState!==WebSocket.OPEN)continue;p.fuelElapsed+=10*Math.min(1,p.speed/8);const units=Math.floor(p.fuelElapsed/90);if(!units)continue;p.fuelElapsed-=units*90;try{const r=await serverContext.run({serverId:p.serverId||'az1'},()=>pool.query('UPDATE player_profiles SET fuel=GREATEST(0,fuel-$2),updated_at=NOW() WHERE player_id=$1 RETURNING fuel',[p.id,units]));p.fuel=Number(r.rows[0]?.fuel??0);send(ws,{type:'fuel_update',fuel:p.fuel});if(!p.fuel){p.driving=false;p.speed=0;send(ws,{type:'fuel_empty'});}}catch(error){console.error('fuel ticker failed',error.message);}}},10000);fuelTicker.unref();
 const heartbeat = setInterval(() => {
   for (const ws of wss.clients) {
     if (ws.isAlive === false) { ws.terminate(); continue; }
