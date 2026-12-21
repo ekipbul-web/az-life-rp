@@ -137,6 +137,78 @@ app.patch('/api/profile/game-state', requireAuth, async (req,res) => {
   try { await ensureProfile(req.player.sub); await pool.query('UPDATE player_profiles SET game_state=$2::jsonb,updated_at=NOW() WHERE player_id=$1',[req.player.sub,JSON.stringify(safe)]); res.json({ok:true,savedAt:new Date().toISOString()}); }
   catch(error){ console.error('game state save failed',error.message); res.status(500).json({error:'Oyun məlumatları serverə yazılmadı.'}); }
 });
+
+const FACTIONS = {
+  police:{name:'Bakı Polisi',job:'Polis',icon:'🚔',description:'Şəhər patrulu və ictimai təhlükəsizlik.'},
+  ems:{name:'EMS / Təcili yardım',job:'Həkim',icon:'🚑',description:'Tibbi yardım və xəstəxana çağırışları.'},
+  mechanic:{name:'Mexaniklər',job:'Mexanik',icon:'🔧',description:'Avtomobil texniki xidməti və yardım.'},
+  taxi:{name:'Taksi xidməti',job:'Taksi',icon:'🚕',description:'Sərnişin daşıma və şəhər xidməti.'},
+  courier:{name:'Kuryer xidməti',job:'Market işçisi',icon:'📦',description:'Şəhər daxili çatdırılma.'}
+};
+app.get('/api/factions',requireAuth,async(req,res)=>{
+ try{
+  const [m,a]=await Promise.all([
+   pool.query('SELECT faction_key,rank_key,joined_at FROM faction_members WHERE player_id=$1',[req.player.sub]),
+   pool.query("SELECT faction_key,status,created_at FROM faction_applications WHERE player_id=$1 ORDER BY created_at DESC LIMIT 1",[req.player.sub])
+  ]);
+  res.json({factions:Object.entries(FACTIONS).map(([key,v])=>({key,...v})),membership:m.rows[0]||null,application:a.rows[0]||null});
+ }catch(error){console.error('factions list failed',error.message);res.status(500).json({error:'Fraksiyalar yüklənmədi.'});}
+});
+app.post('/api/factions/apply',requireAuth,async(req,res)=>{
+ const key=String(req.body?.faction||'');const faction=FACTIONS[key];
+ if(!faction)return res.status(400).json({error:'Fraksiya seçimi düzgün deyil.'});
+ const note=String(req.body?.note||'').replace(/[<>]/g,'').trim().slice(0,240);
+ try{
+  await ensureProfile(req.player.sub);
+  const member=await pool.query('SELECT faction_key FROM faction_members WHERE player_id=$1',[req.player.sub]);
+  if(member.rowCount)return res.status(409).json({error:'Artıq bir fraksiyanın üzvüsən.'});
+  const pending=await pool.query("SELECT id FROM faction_applications WHERE player_id=$1 AND status='pending'",[req.player.sub]);
+  if(pending.rowCount)return res.status(409).json({error:'Artıq baxılmamış müraciətin var.'});
+  if(key==='taxi'||key==='courier'){
+   await pool.query('INSERT INTO faction_members(player_id,faction_key,rank_key) VALUES($1,$2,$3)',[req.player.sub,key,'worker']);
+   await pool.query('UPDATE player_profiles SET job=$2,task_progress=0,mission_step=0,updated_at=NOW() WHERE player_id=$1',[req.player.sub,faction.job]);
+   return res.status(201).json({ok:true,joined:true,message:'Xidmətə qəbul olundun.'});
+  }
+  await pool.query('INSERT INTO faction_applications(player_id,faction_key,note) VALUES($1,$2,$3)',[req.player.sub,key,note]);
+  res.status(201).json({ok:true,joined:false,message:'Müraciətin rəhbərliyə göndərildi.'});
+ }catch(error){console.error('faction application failed',error.message);res.status(500).json({error:'Müraciət göndərilmədi.'});}
+});
+app.get('/api/factions/applications',requireAuth,async(req,res)=>{
+ try{
+  const admin=await pool.query("SELECT role FROM players WHERE id=$1",[req.player.sub]);
+  if(admin.rows[0]?.role!=='admin')return res.status(403).json({error:'Bu bölmə yalnız admin üçündür.'});
+  const q=await pool.query("SELECT a.id,p.username,a.faction_key,a.note,a.created_at FROM faction_applications a JOIN players p ON p.id=a.player_id WHERE a.status='pending' ORDER BY a.created_at");
+  res.json({applications:q.rows});
+ }catch(error){console.error('faction applications failed',error.message);res.status(500).json({error:'Müraciətlər yüklənmədi.'});}
+});
+app.post('/api/factions/applications/:id/review',requireAuth,async(req,res)=>{
+ const id=Number(req.params.id),decision=String(req.body?.decision||'');
+ if(!Number.isSafeInteger(id)||id<1||!['approve','reject'].includes(decision))return res.status(400).json({error:'Sorğu düzgün deyil.'});
+ const db=await pool.connect();
+ try{
+  const admin=await db.query("SELECT role FROM players WHERE id=$1",[req.player.sub]);
+  if(admin.rows[0]?.role!=='admin'){db.release();return res.status(403).json({error:'Bu əməliyyat yalnız admin üçündür.'});}
+  await db.query('BEGIN');
+  const q=await db.query("SELECT a.*,p.id AS target_id FROM faction_applications a JOIN players p ON p.id=a.player_id WHERE a.id=$1 AND a.status='pending' FOR UPDATE",[id]);
+  if(!q.rowCount){await db.query('ROLLBACK');db.release();return res.status(404).json({error:'Gözləyən müraciət tapılmadı.'});}
+  const a=q.rows[0],f=FACTIONS[a.faction_key];
+  if(decision==='approve'){
+   await db.query('INSERT INTO faction_members(player_id,faction_key,rank_key) VALUES($1,$2,$3) ON CONFLICT(player_id) DO NOTHING',[a.player_id,a.faction_key,'recruit']);
+   await db.query('UPDATE player_profiles SET job=$2,task_progress=0,mission_step=0,updated_at=NOW() WHERE player_id=$1',[a.player_id,f.job]);
+  }
+  await db.query("UPDATE faction_applications SET status=$2,reviewed_at=NOW(),reviewed_by=$3 WHERE id=$1",[id,decision==='approve'?'approved':'rejected',req.player.sub]);
+  await db.query('COMMIT');res.json({ok:true,decision});
+ }catch(error){await db.query('ROLLBACK').catch(()=>{});console.error('faction review failed',error.message);res.status(500).json({error:'Müraciətə baxılmadı.'});}finally{db.release();}
+});
+app.post('/api/factions/leave',requireAuth,async(req,res)=>{
+ try{
+  const q=await pool.query('DELETE FROM faction_members WHERE player_id=$1 RETURNING faction_key',[req.player.sub]);
+  if(!q.rowCount)return res.status(409).json({error:'Heç bir fraksiyanın üzvü deyilsən.'});
+  await pool.query("UPDATE player_profiles SET job='İşsiz',task_progress=0,mission_step=0,updated_at=NOW() WHERE player_id=$1",[req.player.sub]);
+  res.json({ok:true});
+ }catch(error){console.error('faction leave failed',error.message);res.status(500).json({error:'Fraksiyadan çıxmaq mümkün olmadı.'});}
+});
+
 app.patch('/api/profile/job', requireAuth, async (req, res) => {
   const job = String(req.body?.job || '');
   if (!JOBS.includes(job)) return res.status(400).json({ error: 'Bu peşə mövcud deyil.' });

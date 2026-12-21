@@ -99,7 +99,7 @@ export class Game {
     this.player.char.root.position.set(pos.x, this.world.groundHeight(pos.x, pos.z), pos.z); this.player.heading = pos.h; this.player.char.root.rotation.y = pos.h;
     this.player.car = null; this.player.char.root.visible = true;
     for (const e of S.cars || []) this.spawnOwnedCar(e);
-    this.hour = S.hour ?? 9; S.job = null;
+    this.hour = S.hour ?? 9;
     this.cam.yaw = pos.h + Math.PI; this.cam.pitch = 0.3;
     this.camera.position.set(pos.x - Math.sin(pos.h) * 4.2, 2.6, pos.z - Math.cos(pos.h) * 4.2);
     this.setMode('play');

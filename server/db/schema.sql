@@ -87,3 +87,24 @@ CREATE TABLE IF NOT EXISTS player_achievements (
 );
 
 ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS game_state JSONB;
+
+ 
+-- Faction membership and applications (server-authoritative).
+CREATE TABLE IF NOT EXISTS faction_members (
+  player_id BIGINT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+  faction_key VARCHAR(24) NOT NULL CHECK (faction_key IN ('police','ems','mechanic','taxi','courier')),
+  rank_key VARCHAR(24) NOT NULL DEFAULT 'recruit',
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS faction_members_faction_idx ON faction_members(faction_key);
+CREATE TABLE IF NOT EXISTS faction_applications (
+  id BIGSERIAL PRIMARY KEY,
+  player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  faction_key VARCHAR(24) NOT NULL CHECK (faction_key IN ('police','ems','mechanic','taxi','courier')),
+  note VARCHAR(240) NOT NULL DEFAULT '',
+  status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  reviewed_at TIMESTAMPTZ,
+  reviewed_by BIGINT REFERENCES players(id) ON DELETE SET NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS faction_application_one_pending_idx ON faction_applications(player_id) WHERE status='pending';

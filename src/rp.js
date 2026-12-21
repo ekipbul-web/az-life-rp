@@ -169,7 +169,7 @@ export function handlePOI(g, poi) {
 }
 
 export function openPhone(g) {
-  const tabs = ['👤 Profil', '💰 Maliyyə', '🚗 Maşınlar', '⚙ Ayarlar'];
+  const tabs = ['👤 Profil', '💰 Maliyyə', '🚗 Maşınlar', '⚙ Ayarlar', '🏢 Fraksiyalar'];
   UI.openModal('📱 Telefon', (b) => {
     const bar = h('div', 'tabs'); const body = h('div'); b.appendChild(bar); b.appendChild(body);
     const S = g.S;
@@ -187,7 +187,7 @@ export function openPhone(g) {
         const owned = g.cars.filter((c) => c.owned);
         if (!owned.length) body.appendChild(h('div', 'muted', 'Hələ maşının yoxdur. Avtosalona get.'));
         for (const c of owned) body.appendChild(itemRow('🚘', c.spec.name, `Yanacaq ${c.fuel.toFixed(0)} / ${c.spec.tank} L`, null, 'Çağır', () => callCar(g, c)));
-      } else {
+      } else if (i === 3) {
         const q = h('div', 'tabs'); ['low', 'med', 'high'].forEach((k) => { const bt = h('button', 'btn small' + (g.settings.quality === k ? ' on' : ''), { low: 'Aşağı', med: 'Orta', high: 'Yüksək' }[k]); bt.onclick = () => { g.applyQuality(k); render(3); }; q.appendChild(bt); });
         body.appendChild(h('div', 'lbl', 'Qrafika')); body.appendChild(q);
         const slider = (label, val, min, max, step, fn) => { const l = h('label', '', `${label}<input type="range" min="${min}" max="${max}" step="${step}" value="${val}" style="width:100%"/>`); l.querySelector('input').oninput = (e) => fn(+e.target.value); body.appendChild(l); };
@@ -197,6 +197,28 @@ export function openPhone(g) {
         const sv = h('button', 'btn small', '💾 Saxla'); sv.onclick = () => { g.save(); UI.toast('Yadda saxlanıldı.', 'ok'); };
         const mn = h('button', 'btn small', '🏠 Ana menyu'); mn.onclick = () => { g.save(); UI.closeModal(); location.reload(); };
         row.append(sv, mn); body.appendChild(row);
+      } else {
+        const token = localStorage.getItem('azrp_account_token_v1') || '';
+        const api = async (path, options={}) => { const r=await fetch('https://az-life-rp-api.onrender.com'+path,{...options,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...(options.headers||{})}}); const d=await r.json().catch(()=>({})); if(!r.ok)throw new Error(d.error||'Server xətası'); return d; };
+        const content = h('div','muted','Fraksiya məlumatları yüklənir…'); body.appendChild(content);
+        const load = async () => {
+          try {
+            const data=await api('/api/factions'); body.innerHTML='';
+            const current=data.membership, application=data.application;
+            if(current){const f=data.factions.find(x=>x.key===current.faction_key);const card=h('div','idcard');card.appendChild(h('h3','',f?.icon+' '+(f?.name||current.faction_key)));card.appendChild(h('div','muted','Rütbə: '+current.rank_key));card.appendChild(h('div','muted','Status: aktiv üzv'));body.appendChild(card);
+              const leave=h('button','btn','Fraksiyadan çıx');leave.onclick=async()=>{if(!confirm('Fraksiyadan çıxmaq istəyirsən?'))return;try{await api('/api/factions/leave',{method:'POST',body:'{}'});S.job=null;g.save();UI.toast('Fraksiyadan çıxdın.','ok');load();}catch(e){UI.toast(e.message,'err');}};body.appendChild(leave);
+            } else {
+              if(application?.status==='pending')body.appendChild(h('div','muted','⏳ Müraciətin rəhbərlik tərəfindən yoxlanılır.'));
+              else if(application?.status==='rejected')body.appendChild(h('div','muted','Son müraciətin rədd edilib. Yenidən müraciət edə bilərsən.'));
+              else if(application?.status==='approved')body.appendChild(h('div','muted','Müraciətin təsdiqlənib. Yenidən yüklə.'));
+              data.factions.forEach(f=>{
+                const card=h('div','item');card.appendChild(h('div','ic',f.icon));const info=h('div','tx');info.appendChild(h('b','',f.name));info.appendChild(h('span','',f.description));card.appendChild(info);
+                const button=h('button','btn small',f.key==='taxi'||f.key==='courier'?'Qoşul':'Müraciət');button.disabled=!!(application?.status==='pending');button.onclick=async()=>{try{const out=await api('/api/factions/apply',{method:'POST',body:JSON.stringify({faction:f.key})});UI.toast(out.message,'ok');load();}catch(e){UI.toast(e.message,'err');}};card.appendChild(button);body.appendChild(card);
+              });
+            }
+          } catch(e){body.innerHTML='';body.appendChild(h('div','muted',e.message));}
+        };
+        load();
       }
     };
     tabs.forEach((t, i) => { const bt = h('button', 'btn small', t); bt.onclick = () => render(i); bar.appendChild(bt); });
