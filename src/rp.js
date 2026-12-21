@@ -270,7 +270,6 @@ export function openPhone(g) {
           } catch(e){body.innerHTML='';body.appendChild(h('div','muted',e.message));}
         };
         load();
-      }
       } else {
         const status=h('div','muted','Gündəlik mükafat məlumatı yüklənir…');body.appendChild(status);
         const panel=h('div','idcard');body.appendChild(panel);
