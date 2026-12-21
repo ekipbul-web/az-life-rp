@@ -58,8 +58,12 @@ export class Character {
     this.mixer.stopAllAction();
     this.root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.pose(); });
     this.root.updateMatrixWorld(true);
-    const shirt = new THREE.MeshStandardMaterial({ color: look.shirt, roughness: 0.85 });
-    const pants = new THREE.MeshStandardMaterial({ color: look.pants, roughness: 0.9 });
+    const newsUniform = look.uniform === 'news';
+    const shirt = new THREE.MeshStandardMaterial({ color: newsUniform ? 0x101b2c : look.shirt, roughness: 0.78, metalness: 0.04 });
+    const pants = new THREE.MeshStandardMaterial({ color: newsUniform ? 0x171d29 : look.pants, roughness: 0.9 });
+    const tie = new THREE.MeshStandardMaterial({ color: 0x8f1d32, roughness: 0.62 });
+    const trim = new THREE.MeshStandardMaterial({ color: 0xc6a45b, metalness: 0.58, roughness: 0.32 });
+    const white = new THREE.MeshStandardMaterial({ color: 0xe8edf2, roughness: 0.75 });
     const shoes = new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.6 });
     const seg = (a, b, rA, rB, mat, o = {}) => this._seg(a, b, rA, rB, mat, o);
     // torso + pelvis
@@ -73,6 +77,17 @@ export class Character {
       seg(`${S}UpLeg`, `${S}Leg`, 0.108, 0.078, pants, { ext0: 0.03 });
       seg(`${S}Leg`, `${S}Foot`, 0.079, 0.064, pants, { ext1: -0.035 });
       seg(`${S}Foot`, `${S}Toe_End`, 0.055, 0.047, shoes, { ext0: 0.045, ext1: 0.035 });
+    }
+    if (newsUniform) {
+      // Tailored broadcast blazer details: shirt front, burgundy tie, gold press pin and shoulder trim.
+      seg('Spine', 'Neck', 0.026, 0.012, white, { ext0: -0.012, ext1: -0.02, sx: 0.38, sz: 0.2 });
+      seg('Spine', 'Neck', 0.018, 0.009, tie, { ext0: -0.025, ext1: -0.045, sx: 0.62, sz: 0.32 });
+      for (const side of ['Left', 'Right']) {
+        seg(`${side}Shoulder`, 'Neck', 0.018, 0.008, trim, { ext0: 0.025, ext1: -0.035 });
+      }
+      this._box('Spine', [0.045, 0.065, 0.018], trim, [0.105, 0.13, 0.105]);
+      this._box('Spine', [0.026, 0.038, 0.012], white, [-0.105, 0.13, 0.105]);
+      this._box('Spine', [0.07, 0.018, 0.018], trim, [0, 0.19, 0.105]);
     }
     this.mixer.setTime(prevT);
     if (this.current) this.actions[this.current].reset().play();
@@ -93,6 +108,11 @@ export class Character {
     m.quaternion.setFromUnitVectors(Y, lb.sub(la).normalize());
     if (o.sx) m.scale.set(o.sx, 1, o.sz || 1);
     m.castShadow = true; a.add(m); this.clothes.push(m);
+  }
+  _box(bone, size, mat, offset = [0, 0, 0]) {
+    const a = this.bones[bone]; if (!a) return;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(...size), mat);
+    m.position.set(...offset); m.castShadow = true; a.add(m); this.clothes.push(m);
   }
   _sphere(bone, r, mat) {
     const a = this.bones[bone]; if (!a) return;
