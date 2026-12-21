@@ -20,6 +20,27 @@ async function api(path, options = {}) {
   if (!response.ok) throw new Error(data.error || 'Server xətası: ' + response.status);
   return data;
 }
+
+async function refreshAdminButton(){
+ const button=$('btnAdmin');if(!button)return;
+ if(!accountToken){button.classList.add('hidden');return;}
+ try{const d=await api('/api/admin/me');button.classList.toggle('hidden',!d.isAdmin);button.textContent='🛡️ '+d.role;}
+ catch{button.classList.add('hidden');}
+}
+function adminMenu(){
+ UI.openModal('🛡️ AZ Life RP · Admin Control Center',async body=>{
+  const status=UI.h('div','muted','Səlahiyyətlər serverdə yoxlanılır…');body.appendChild(status);
+  try{
+   const me=await api('/api/admin/me');if(!me.isAdmin){status.textContent='Bu hesabın admin səlahiyyəti yoxdur.';return;}
+   status.textContent='Rütbə: '+me.role+' · Bütün əmrlər serverdə icazə ilə yoxlanılır.';
+   const tabs=UI.h('div','row');const usersBtn=UI.h('button','btn','Oyunçular / Rütbələr');const auditBtn=UI.h('button','btn','Audit jurnalı');tabs.append(usersBtn,auditBtn);body.appendChild(tabs);
+   const content=UI.h('div','');body.appendChild(content);
+   const loadUsers=async()=>{content.innerHTML='';const d=await api('/api/admin/users');for(const u of d.users){const card=UI.h('div','card');card.appendChild(UI.h('b','',u.username));card.appendChild(UI.h('div','muted','Cari rütbə: '+u.role));const role=UI.h('select','field');for(const r of ['player',...me.ranks,...me.organizationRoles]){const opt=document.createElement('option');opt.value=r;opt.textContent=r;role.appendChild(opt);}role.value=u.role;const assign=UI.h('button','btn small','Rütbəni dəyiş');assign.onclick=async()=>{try{const org=me.organizationRoles.includes(role.value);await api(org?'/api/admin/org-roles/assign':'/api/admin/roles/assign',{method:'POST',body:JSON.stringify(org?{username:u.username,faction:role.value.startsWith('LSPD')?'police':role.value.startsWith('EMS')?'ems':'news',rank:role.value.includes('Deputy')?'deputy_leader':'leader'}:{username:u.username,role:role.value})});UI.toast('Rütbə yeniləndi.','ok');await loadUsers();}catch(e){UI.toast(e.message,'err');}};card.append(role,assign);content.appendChild(card);}};
+   usersBtn.onclick=()=>loadUsers();auditBtn.onclick=async()=>{content.innerHTML='';const d=await api('/api/admin/audit');for(const log of d.logs)content.appendChild(UI.h('div','card',new Date(log.created_at).toLocaleString()+' · '+(log.actor||'System')+' → '+(log.target||'—')+' · '+log.action));};await loadUsers();
+  }catch(e){status.textContent=e.message;}
+ });
+}
+
 function serverMenu() { UI.openModal('🌐 Server seçimi', body => { body.appendChild(UI.h('div','muted','Hər serverin hesabları, pulu və oyun dünyası ayrıdır.')); for(const [id,label,desc] of [['az1','AZ#1','Azərbaycan · Bakı'],['tr1','TR#1','Türkiyə · ayrıca server']]){const b=UI.h('button','btn wide'+(selectedServer===id?' primary':''),label+' — '+desc);b.onclick=()=>{selectedServer=id;localStorage.setItem('azrp_selected_server',id);accountToken=localStorage.getItem(tokenKey())||'';UI.closeModal();const s=$('btnServer');if(s)s.textContent='🌐 '+(id==='az1'?'AZ#1':'TR#1');UI.toast('Server seçildi: '+label);};body.appendChild(b);} }); }
 function accountMenu() {
   UI.openModal('AZ Life RP hesabı', (body) => {
@@ -27,7 +48,7 @@ function accountMenu() {
     const username=UI.h('input','field'); username.placeholder='İstifadəçi adı'; username.autocomplete='username';
     const password=UI.h('input','field'); password.placeholder='Şifrə (ən azı 8 simvol)'; password.type='password'; password.autocomplete='current-password';
     const status=UI.h('div','muted'); const row=UI.h('div','row');
-    const run=async(mode)=>{try{const d=await api('/api/auth/'+mode,{method:'POST',body:JSON.stringify({username:username.value.trim(),password:password.value})});accountToken=d.token;localStorage.setItem(tokenKey(),accountToken);status.textContent='Hesaba qoşuldun: '+d.player.username;UI.closeModal();UI.toast('Hesaba uğurla daxil oldun.','ok');UI.show('btnContinue',true);UI.show('btnNew',true);}catch(e){status.textContent=e.message;UI.toast(e.message,'err');}};
+    const run=async(mode)=>{try{const d=await api('/api/auth/'+mode,{method:'POST',body:JSON.stringify({username:username.value.trim(),password:password.value})});accountToken=d.token;localStorage.setItem(tokenKey(),accountToken);status.textContent='Hesaba qoşuldun: '+d.player.username;UI.closeModal();UI.toast('Hesaba uğurla daxil oldun.','ok');UI.show('btnContinue',true);UI.show('btnNew',true);refreshAdminButton();}catch(e){status.textContent=e.message;UI.toast(e.message,'err');}};
     const login=UI.h('button','btn primary','Daxil ol');login.onclick=()=>run('login');
     const register=UI.h('button','btn','Qeydiyyat');register.onclick=()=>run('register');row.append(login,register);body.append(username,password,row,status);
     if(accountToken){const logout=UI.h('button','btn small','Hesabdan çıx');logout.onclick=()=>{accountToken='';localStorage.removeItem(tokenKey());UI.closeModal();UI.toast('Hesabdan çıxıldı.');};body.appendChild(logout);}
@@ -62,6 +83,8 @@ async function boot() {
   setTimeout(goMenu, 250);
 
   $('btnAccount').onclick = accountMenu;
+  $('btnAdmin').onclick = adminMenu;
+  refreshAdminButton();
   $('btnServer').onclick = serverMenu;
   $('btnServer').textContent='🌐 '+(selectedServer==='az1'?'AZ#1':'TR#1');
   $('btnContinue').onclick = async () => { initAudio(); if(!accountToken){accountMenu();return;} try{const d=await api('/api/profile/game-state');if(d.state)game.beginGame({...defaultState(),...d.state},false);else if(game.hasSave())game.beginGame({...defaultState(),...game.loadJSON('azerplife_save_v1')},false);else{game.openCreator();return;}multiplayer.start();}catch(e){UI.toast(e.message,'err');accountMenu();} };
