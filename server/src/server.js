@@ -178,6 +178,31 @@ app.get('/api/profile', requireAuth, async (req, res) => {
     res.json({ profile: profilePayload(result.rows[0]) });
   } catch (error) { console.error('profile failed', error.message); res.status(500).json({ error: 'Profil yüklənmədi.' }); }
 });
+app.get('/api/profile/daily-reward', requireAuth, async (req,res) => {
+  try {
+    await ensureProfile(req.player.sub);
+    const r = await pool.query("SELECT daily_streak,last_daily_claim_at,(last_daily_claim_at::date=CURRENT_DATE) AS claimed_today FROM player_profiles WHERE player_id=$1",[req.player.sub]);
+    const row=r.rows[0];
+    res.json({streak:Number(row.daily_streak||0),claimedToday:Boolean(row.claimed_today),nextReward:250,weeklyBonus:1000});
+  } catch(error) { console.error('daily reward status failed',error.message); res.status(500).json({error:'Gündəlik mükafat məlumatı yüklənmədi.'}); }
+});
+app.post('/api/profile/daily-reward/claim', requireAuth, async (req,res) => {
+  try {
+    await ensureProfile(req.player.sub);
+    const r=await pool.query(`UPDATE player_profiles
+      SET daily_streak=CASE WHEN last_daily_claim_at::date=CURRENT_DATE-1 THEN LEAST(daily_streak+1,7) ELSE 1 END,
+          cash=cash+250+CASE WHEN last_daily_claim_at::date=CURRENT_DATE-1 AND daily_streak=6 THEN 1000 ELSE 0 END,
+          last_daily_claim_at=NOW(),updated_at=NOW()
+      WHERE player_id=$1 AND (last_daily_claim_at IS NULL OR last_daily_claim_at::date<CURRENT_DATE)
+      RETURNING cash,bank,daily_streak,last_daily_claim_at`,[req.player.sub]);
+    if(!r.rowCount) {
+      const current=await pool.query('SELECT cash,bank,daily_streak FROM player_profiles WHERE player_id=$1',[req.player.sub]);
+      return res.status(409).json({error:'Bugünkü gündəlik mükafatı artıq götürmüsən.',claimedToday:true,profile:current.rows[0]});
+    }
+    const row=r.rows[0], streak=Number(row.daily_streak), reward=250+(streak===7?1000:0);
+    res.json({claimed:true,reward,streak,profile:{cash:row.cash,bank:row.bank}});
+  } catch(error) { console.error('daily reward claim failed',error.message); res.status(500).json({error:'Mükafat götürülmədi.'}); }
+});
 app.get('/api/profile/game-state', requireAuth, async (req,res) => {
   try {
     await ensureProfile(req.player.sub);
