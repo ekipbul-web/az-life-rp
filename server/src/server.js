@@ -126,12 +126,12 @@ const ORG_ROLES = ['LSPD Leader of the Organization','EMS Leader of the Organiza
 const ADMIN_PERMISSIONS = {
  'Project Management':['*'],
  'Curator of the Project':['admin.users.view','admin.roles.assign','admin.reports.manage','admin.factions.manage','admin.moderation.*','admin.announce','admin.audit.view','admin.server.manage'],
- 'Deputy Curator of the Project':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.moderation.*','admin.announce','admin.audit.view'],
- 'Technical Administrator':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.moderation.*','admin.announce','admin.audit.view','admin.server.manage'],
- 'Chief Administrator':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.moderation.*','admin.moderation.ban','admin.announce','admin.audit.view'],
- 'Deputy Chief Administrator':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.moderation.*','admin.moderation.ban','admin.announce','admin.audit.view'],
+ 'Deputy Curator of the Project':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.factions.manage','admin.moderation.*','admin.announce','admin.audit.view'],
+ 'Technical Administrator':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.factions.manage','admin.moderation.*','admin.announce','admin.audit.view','admin.server.manage'],
+ 'Chief Administrator':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.factions.manage','admin.moderation.*','admin.moderation.ban','admin.announce','admin.audit.view'],
+ 'Deputy Chief Administrator':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.factions.manage','admin.moderation.*','admin.moderation.ban','admin.announce','admin.audit.view'],
  'Senior Administrator':['admin.users.view','admin.reports.manage','admin.factions.manage','admin.moderation.mute','admin.moderation.kick','admin.moderation.freeze','admin.announce'],
- 'Server Administrator':['admin.users.view','admin.reports.manage','admin.moderation.mute','admin.moderation.kick','admin.moderation.freeze'],
+ 'Server Administrator':['admin.users.view','admin.reports.manage','admin.factions.manage','admin.moderation.mute','admin.moderation.kick','admin.moderation.freeze'],
  'Junior Administrator':['admin.users.view','admin.reports.manage','admin.moderation.mute'],
  'Admin Assistent':['admin.users.view','admin.reports.manage']
 };
