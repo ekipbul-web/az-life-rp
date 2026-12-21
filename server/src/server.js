@@ -542,7 +542,8 @@ guestWss.on('connection', (ws,req) => {
       if(![x,z,h].every(Number.isFinite)||Math.abs(x)>2000||Math.abs(z)>2000||Math.abs(h)>100)return;
       p.x=x;p.z=z;p.h=h;
       const vehicleId=String(msg.vehicle?.id||'');
-      p.car=['modern','wedge'].includes(vehicleId)?{id:vehicleId,x,z,h}:null;
+      const speed=Number(msg.vehicle?.speed);
+      p.car=['modern','wedge'].includes(vehicleId)?{id:vehicleId,x,z,h,speed:Number.isFinite(speed)?Math.max(-12,Math.min(42,speed)):0}:null;
       guestBroadcast(p.room,{type:'state',player:{id:p.id,x,z,h,car:p.car}},ws);
     } else if(msg.type==='voice_signal'){
       const targetId=String(msg.to||''),target=[...guestClients.entries()].find(([,other])=>other.id===targetId);
