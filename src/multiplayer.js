@@ -28,7 +28,8 @@ export class Multiplayer {
       return;
     }
     try {
-      const ws = new WebSocket(WS_URL);
+      const serverId=localStorage.getItem('azrp_selected_server')||'az1';
+      const ws = new WebSocket(WS_URL+(WS_URL.includes('?')?'&':'?')+'server='+encodeURIComponent(serverId));
       this.socket = ws;
       ws.addEventListener('open', () => {
         const s = this.game.S;
