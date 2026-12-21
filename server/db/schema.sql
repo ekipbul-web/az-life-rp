@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS player_profiles (
   fuel SMALLINT NOT NULL DEFAULT 100 CHECK (fuel BETWEEN 0 AND 100),
   hair VARCHAR(24) NOT NULL DEFAULT 'Qara',
   outfit VARCHAR(24) NOT NULL DEFAULT 'Şəhər geyimi',
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  game_state JSONB
 );
 
 
@@ -84,3 +85,5 @@ CREATE TABLE IF NOT EXISTS player_achievements (
  unlocked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  PRIMARY KEY(player_id,achievement_key)
 );
+
+ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS game_state JSONB;

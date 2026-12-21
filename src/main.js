@@ -9,6 +9,28 @@ import { Multiplayer } from './multiplayer.js';
 
 const $ = UI.$;
 const canvas = $('gl');
+const API_URL = (import.meta.env.VITE_RP_API_URL || 'https://az-life-rp-api.onrender.com').replace(/\\/$/, '');
+const TOKEN_KEY = 'azrp_account_token_v1';
+let accountToken = localStorage.getItem(TOKEN_KEY) || '';
+let saveSyncTimer = 0;
+async function api(path, options = {}) {
+  const response = await fetch(API_URL + path, { ...options, headers: { 'Content-Type': 'application/json', ...(accountToken ? { Authorization: 'Bearer ' + accountToken } : {}), ...(options.headers || {}) } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Server xətası: ' + response.status);
+  return data;
+}
+function accountMenu() {
+  UI.openModal('AZ Life RP hesabı', (body) => {
+    body.appendChild(UI.h('div', 'muted', 'Hesab yarat və ya mövcud hesabına daxil ol.'));
+    const username=UI.h('input','field'); username.placeholder='İstifadəçi adı'; username.autocomplete='username';
+    const password=UI.h('input','field'); password.placeholder='Şifrə (ən azı 8 simvol)'; password.type='password'; password.autocomplete='current-password';
+    const status=UI.h('div','muted'); const row=UI.h('div','row');
+    const run=async(mode)=>{try{const d=await api('/api/auth/'+mode,{method:'POST',body:JSON.stringify({username:username.value.trim(),password:password.value})});accountToken=d.token;localStorage.setItem(TOKEN_KEY,accountToken);status.textContent='Hesaba qoşuldun: '+d.player.username;UI.closeModal();UI.toast('Hesaba uğurla daxil oldun.','ok');UI.show('btnContinue',true);UI.show('btnNew',true);}catch(e){status.textContent=e.message;UI.toast(e.message,'err');}};
+    const login=UI.h('button','btn primary','Daxil ol');login.onclick=()=>run('login');
+    const register=UI.h('button','btn','Qeydiyyat');register.onclick=()=>run('register');row.append(login,register);body.append(username,password,row,status);
+    if(accountToken){const logout=UI.h('button','btn small','Hesabdan çıx');logout.onclick=()=>{accountToken='';localStorage.removeItem(TOKEN_KEY);UI.closeModal();UI.toast('Hesabdan çıxıldı.');};body.appendChild(logout);}
+  });
+}
 
 async function boot() {
   initInput();
@@ -25,6 +47,8 @@ async function boot() {
   window.__game = game;
   const multiplayer = new Multiplayer(game);
   window.__multiplayer = multiplayer;
+  const originalSave = game.save.bind(game);
+  game.save = () => { originalSave(); if (!accountToken || !game.S || game.mode !== 'play') return; clearTimeout(saveSyncTimer); saveSyncTimer=setTimeout(()=>api('/api/profile/game-state',{method:'PATCH',body:JSON.stringify({state:{...game.S,pos:{x:game.player.char.root.position.x,z:game.player.char.root.position.z,h:game.player.heading},cars:game.cars.filter(c=>c.owned).map(c=>({id:c.id,fuel:c.fuel,x:c.pos.x,z:c.pos.z,h:c.h}))}})}).catch(e=>console.warn('Server save failed',e.message)),900); };
   const originalSendChat = game.sendChat.bind(game);
   game.sendChat = (message) => { originalSendChat(message); multiplayer.sendChat(message); };
   $('loadBar').style.width = '100%';
@@ -35,10 +59,11 @@ async function boot() {
   };
   setTimeout(goMenu, 250);
 
-  $('btnContinue').onclick = () => { initAudio(); game.beginGame({ ...defaultState(), ...game.loadJSON('azerplife_save_v1') }, false); multiplayer.start(); };
-  $('btnNew').onclick = () => { initAudio(); game.openCreator(); };
+  $('btnAccount').onclick = accountMenu;
+  $('btnContinue').onclick = async () => { initAudio(); if(!accountToken){accountMenu();return;} try{const d=await api('/api/profile/game-state');if(d.state)game.beginGame({...defaultState(),...d.state},false);else if(game.hasSave())game.beginGame({...defaultState(),...game.loadJSON('azerplife_save_v1')},false);else{game.openCreator();return;}multiplayer.start();}catch(e){UI.toast(e.message,'err');accountMenu();} };
+  $('btnNew').onclick = () => { if(!accountToken){accountMenu();return;} initAudio(); game.openCreator(); };
   $('btnBackMenu').onclick = () => { game.setMode('menu'); UI.show('btnContinue', game.hasSave()); };
-  $('btnStart').onclick = () => { if (game.finishCreator()) multiplayer.start(); };
+  $('btnStart').onclick = () => { if(!accountToken){accountMenu();return;} if(game.finishCreator()){game.save();multiplayer.start();} };
   $('inAge').oninput = (e) => { $('ageVal').textContent = e.target.value; };
   $('inJacket').onchange = (e) => { game.draft.look.jacket = e.target.checked; game.player.char.setLook(game.draft.look); };
 
