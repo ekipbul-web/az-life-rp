@@ -169,12 +169,12 @@ async function ensureProfile(playerId) {
   await pool.query('INSERT INTO player_profiles(player_id) VALUES($1) ON CONFLICT(player_id) DO NOTHING', [playerId]);
 }
 function profilePayload(row) {
-  return { cash: row.cash, bank: row.bank, job: row.job, taskProgress: row.task_progress, home: row.home, vehicle: row.vehicle, selectedVehicle: row.selected_vehicle || 'default', missionCount: Number(row.mission_completed_count || 0), fuel: row.fuel, hair: row.hair, outfit: row.outfit };
+  return { cash: row.cash, bank: row.bank, job: row.job, taskProgress: row.task_progress, home: row.home, vehicle: row.vehicle, selectedVehicle: row.selected_vehicle || 'default', missionCount: Number(row.mission_completed_count || 0), fuel: row.fuel, license: Boolean(row.has_license), hair: row.hair, outfit: row.outfit };
 }
 app.get('/api/profile', requireAuth, async (req, res) => {
   try {
     await ensureProfile(req.player.sub);
-    const result = await pool.query('SELECT cash,bank,job,task_progress,home,vehicle,selected_vehicle,mission_completed_count,fuel,hair,outfit FROM player_profiles WHERE player_id=$1', [req.player.sub]);
+    const result = await pool.query('SELECT cash,bank,job,task_progress,home,vehicle,selected_vehicle,mission_completed_count,fuel,has_license,hair,outfit FROM player_profiles WHERE player_id=$1', [req.player.sub]);
     res.json({ profile: profilePayload(result.rows[0]) });
   } catch (error) { console.error('profile failed', error.message); res.status(500).json({ error: 'Profil yüklənmədi.' }); }
 });
@@ -206,10 +206,10 @@ app.post('/api/profile/daily-reward/claim', requireAuth, async (req,res) => {
 app.get('/api/profile/game-state', requireAuth, async (req,res) => {
   try {
     await ensureProfile(req.player.sub);
-    const r=await pool.query('SELECT game_state,cash,bank,job,home,vehicle,selected_vehicle,fuel,hair,outfit FROM player_profiles WHERE player_id=$1',[req.player.sub]);
+    const r=await pool.query('SELECT game_state,cash,bank,job,home,vehicle,selected_vehicle,fuel,has_license,hair,outfit FROM player_profiles WHERE player_id=$1',[req.player.sub]);
     const row=r.rows[0], state=row?.game_state;
     if(!state)return res.json({state:null,profile:profilePayload(row)});
-    const canonical={...state,cash:Number(row.cash),bank:Number(row.bank),job:row.job,home:row.home,vehicle:row.vehicle,selectedVehicle:row.selected_vehicle||'default',fuel:Number(row.fuel),look:{...(state.look||{}),hair:row.hair,outfit:row.outfit}};
+    const canonical={...state,cash:Number(row.cash),bank:Number(row.bank),job:row.job,home:row.home,vehicle:row.vehicle,selectedVehicle:row.selected_vehicle||'default',fuel:Number(row.fuel),license:Boolean(row.has_license),look:{...(state.look||{}),hair:row.hair,outfit:row.outfit}};
     // A client may save car positions, but cannot create vehicle ownership or more than one owned vehicle.
     canonical.cars=row.vehicle&&Array.isArray(state.cars)?state.cars.slice(0,1).map(c=>({...c,id:row.selected_vehicle||'default',fuel:Number(row.fuel)})):[];
     res.json({state:canonical,profile:profilePayload(row)});
@@ -225,7 +225,7 @@ app.patch('/api/profile/game-state', requireAuth, async (req,res) => {
   const safe={name:String(state.name||'').replace(/[^\\p{L}\\p{M}\\s'-]/gu,'').trim().slice(0,30),surname:String(state.surname||'').replace(/[^\\p{L}\\p{M}\\s'-]/gu,'').trim().slice(0,30),age:Math.max(18,Math.min(65,Math.trunc(Number(state.age)||25))),look:safeLook,health:Math.max(0,Math.min(100,Number(state.health)||100)),hunger:Math.max(0,Math.min(100,Number(state.hunger)||100)),thirst:Math.max(0,Math.min(100,Number(state.thirst)||100)),energy:Math.max(0,Math.min(100,Number(state.energy)||100)),hour:Math.max(0,Math.min(24,Number(state.hour)||9)),stats:{rides:Math.max(0,Math.min(100000,Math.trunc(Number(rawStats.rides)||0))),parcels:Math.max(0,Math.min(100000,Math.trunc(Number(rawStats.parcels)||0))),earned:Math.max(0,Math.min(100000000,Number(rawStats.earned)||0))},fin:String(state.fin||'').replace(/[^A-Z0-9]/gi,'').slice(0,12),created:Math.max(0,Math.min(Date.now(),Number(state.created)||Date.now())),pos:state.pos&&typeof state.pos==='object'?{x:Math.max(-500,Math.min(500,Number(state.pos.x)||0)),z:Math.max(-500,Math.min(500,Number(state.pos.z)||0)),h:Math.max(-Math.PI*4,Math.min(Math.PI*4,Number(state.pos.h)||0))}:null,cars:Array.isArray(state.cars)?state.cars.slice(0,1).map(c=>({id:String(c.id||'').slice(0,24),x:Math.max(-500,Math.min(500,Number(c.x)||0)),z:Math.max(-500,Math.min(500,Number(c.z)||0)),h:Math.max(-Math.PI*4,Math.min(Math.PI*4,Number(c.h)||0)})):[]};
   try {
     await ensureProfile(req.player.sub);
-    const r=await pool.query('UPDATE player_profiles SET game_state=$2::jsonb,updated_at=NOW() WHERE player_id=$1 RETURNING cash,bank,job,home,vehicle,selected_vehicle,fuel,hair,outfit',[req.player.sub,JSON.stringify(safe)]);
+    const r=await pool.query('UPDATE player_profiles SET game_state=$2::jsonb,updated_at=NOW() WHERE player_id=$1 RETURNING cash,bank,job,home,vehicle,selected_vehicle,fuel,has_license,hair,outfit',[req.player.sub,JSON.stringify(safe)]);
     const row=r.rows[0];
     res.json({ok:true,savedAt:new Date().toISOString(),profile:profilePayload(row),state:{...safe,cash:Number(row.cash),bank:Number(row.bank),job:row.job,home:row.home,vehicle:row.vehicle,selectedVehicle:row.selected_vehicle||'default',fuel:Number(row.fuel),cars:row.vehicle?safe.cars.map(c=>({...c,id:row.selected_vehicle||'default',fuel:Number(row.fuel)})):[]}});
   }
@@ -390,7 +390,7 @@ app.patch('/api/profile/job', requireAuth, async (req, res) => {
   if (!JOBS.includes(job)) return res.status(400).json({ error: 'Bu peşə mövcud deyil.' });
   try {
     await ensureProfile(req.player.sub);
-    const r = await pool.query('UPDATE player_profiles SET job=$2,task_progress=0,mission_step=0,updated_at=NOW() WHERE player_id=$1 RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,hair,outfit', [req.player.sub, job]);
+    const r = await pool.query('UPDATE player_profiles SET job=$2,task_progress=0,mission_step=0,updated_at=NOW() WHERE player_id=$1 RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,has_license,hair,outfit', [req.player.sub, job]);
     res.json({ profile: profilePayload(r.rows[0]) });
   } catch (error) { console.error('job update failed', error.message); res.status(500).json({ error: 'Peşə dəyişdirilmədi.' }); }
 });
@@ -410,7 +410,7 @@ app.post('/api/missions/complete',requireAuth,async(req,res)=>{
  try{await ensureProfile(req.player.sub);const player=onlinePlayer(req.player.sub);if(!player)return res.status(409).json({error:'Missiya üçün oyuna qoşulmalısan.'});
  const q=await pool.query('SELECT job,task_progress,mission_step FROM player_profiles WHERE player_id=$1',[req.player.sub]);const row=q.rows[0],route=MISSION_ROUTES[row.job]||[];if(!route.length)return res.status(400).json({error:'Əvvəl peşə seç.'});
  const step=Number(row.mission_step||0)%route.length,target=route[step];if(!isNearPosition(player,target,8))return res.status(400).json({error:'Missiya nöqtəsinə yaxınlaş və tapşırığı orada tamamla.'});
- const payout=missionPayout(row.task_progress);const u=await pool.query(`UPDATE player_profiles SET cash=cash+$3+CASE WHEN mission_completed_count=9 THEN 500 ELSE 0 END,mission_completed_count=mission_completed_count+1,task_progress=CASE WHEN task_progress=2 THEN 0 ELSE task_progress+1 END,mission_step=(mission_step+1)%$2,last_task_at=NOW(),updated_at=NOW() WHERE player_id=$1 AND (last_task_at IS NULL OR last_task_at<NOW()-INTERVAL '35 seconds') RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,hair,outfit,mission_step`,[req.player.sub,route.length,payout]);
+ const payout=missionPayout(row.task_progress);const u=await pool.query(`UPDATE player_profiles SET cash=cash+$3+CASE WHEN mission_completed_count=9 THEN 500 ELSE 0 END,mission_completed_count=mission_completed_count+1,task_progress=CASE WHEN task_progress=2 THEN 0 ELSE task_progress+1 END,mission_step=(mission_step+1)%$2,last_task_at=NOW(),updated_at=NOW() WHERE player_id=$1 AND (last_task_at IS NULL OR last_task_at<NOW()-INTERVAL '35 seconds') RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,has_license,hair,outfit,mission_step`,[req.player.sub,route.length,payout]);
  if(!u.rowCount)return res.status(429).json({error:'Növbəti missiya üçün 35 saniyə gözlə.'});const achievement=Number(u.rows[0].mission_completed_count)===10;if(achievement)await pool.query("INSERT INTO player_achievements(player_id,achievement_key) VALUES($1,'first_10_missions') ON CONFLICT DO NOTHING",[req.player.sub]);const reward=payout+(achievement?500:0);const next=Number(u.rows[0].mission_step)%route.length;res.json({profile:profilePayload(u.rows[0]),reward,achievement,mission:route[next],step:next+1,total:route.length});
  }catch(error){console.error('mission completion failed',error.message);res.status(500).json({error:'Missiya tamamlanmadı.'});}
 });
@@ -419,7 +419,7 @@ app.post('/api/profile/vehicle/buy', requireAuth, async (req, res) => {
     await ensureProfile(req.player.sub);
     const r = await pool.query(`UPDATE player_profiles SET cash=cash-3500,vehicle='Bakı Sedan',updated_at=NOW()
       WHERE player_id=$1 AND cash>=3500 AND vehicle IS NULL
-      RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit`, [req.player.sub]);
+      RETURNING cash,bank,job,task_progress,home,vehicle,fuel,has_license,hair,outfit`, [req.player.sub]);
     if (!r.rowCount) {
       const check = await pool.query('SELECT cash,vehicle FROM player_profiles WHERE player_id=$1', [req.player.sub]);
       return res.status(409).json({ error: check.rows[0].vehicle ? 'Artıq qarajında avtomobil var.' : 'Avtomobil üçün 3,500 ₼ lazımdır.' });
@@ -430,7 +430,7 @@ app.post('/api/profile/vehicle/buy', requireAuth, async (req, res) => {
 });
 app.patch('/api/profile/vehicle/select',requireAuth,async(req,res)=>{
  const selected=String(req.body?.selectedVehicle||'default');if(!['default','bmw1','bmw3'].includes(selected))return res.status(400).json({error:'Avtomobil seçimi düzgün deyil.'});
- try{await ensureProfile(req.player.sub);const r=await pool.query("UPDATE player_profiles SET selected_vehicle=$2,updated_at=NOW() WHERE player_id=$1 AND vehicle IS NOT NULL RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,hair,outfit",[req.player.sub,selected]);if(!r.rowCount)return res.status(409).json({error:'Əvvəl qarajdan avtomobil al.'});const online=onlinePlayer(req.player.sub);if(online)online.vehicleModel=selected;res.json({profile:profilePayload(r.rows[0])});}
+ try{await ensureProfile(req.player.sub);const r=await pool.query("UPDATE player_profiles SET selected_vehicle=$2,updated_at=NOW() WHERE player_id=$1 AND vehicle IS NOT NULL RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,has_license,hair,outfit",[req.player.sub,selected]);if(!r.rowCount)return res.status(409).json({error:'Əvvəl qarajdan avtomobil al.'});const online=onlinePlayer(req.player.sub);if(online)online.vehicleModel=selected;res.json({profile:profilePayload(r.rows[0])});}
  catch(error){console.error('vehicle selection failed',error.message);res.status(500).json({error:'Avtomobil seçimi yadda saxlanmadı.'});}
 });
 app.post('/api/profile/home/rent', requireAuth, async (req, res) => {
@@ -438,7 +438,7 @@ app.post('/api/profile/home/rent', requireAuth, async (req, res) => {
     await ensureProfile(req.player.sub);
     const r = await pool.query(`UPDATE player_profiles SET cash=cash-1200,home='Mərkəz mənzili',updated_at=NOW()
       WHERE player_id=$1 AND cash>=1200 AND home IS NULL
-      RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit`, [req.player.sub]);
+      RETURNING cash,bank,job,task_progress,home,vehicle,fuel,has_license,hair,outfit`, [req.player.sub]);
     if (!r.rowCount) {
       const check = await pool.query('SELECT cash,home FROM player_profiles WHERE player_id=$1', [req.player.sub]);
       return res.status(409).json({ error: check.rows[0].home ? 'Artıq kirayə evin var.' : 'Kirayə üçün 1,200 ₼ lazımdır.' });
@@ -460,9 +460,9 @@ app.post('/api/profile/purchase',requireAuth,async(req,res)=>{
  if(!item)return res.status(400).json({error:'Məhsul seçimi düzgün deyil.'});
  try{
   await ensureProfile(req.player.sub);
-  const patch=key==='treatment'?{health:100}:key==='license'?{license:true}:item.effects;
-  const r=await pool.query(`UPDATE player_profiles SET cash=cash-$2,game_state=COALESCE(game_state,'{}'::jsonb)||$3::jsonb,updated_at=NOW()
-   WHERE player_id=$1 AND cash >= $2 RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,hair,outfit,mission_completed_count`,[req.player.sub,Math.ceil(item.price*100)/100,JSON.stringify(patch)]);
+  const patch=key==='treatment'?{health:100}:key==='license'?{}:item.effects;
+  const r=await pool.query(`UPDATE player_profiles SET cash=cash-$2,has_license=has_license OR $4,game_state=COALESCE(game_state,'{}'::jsonb)||$3::jsonb,updated_at=NOW()
+   WHERE player_id=$1 AND cash >= $2 RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,has_license,hair,outfit,mission_completed_count`,[req.player.sub,Math.ceil(item.price*100)/100,JSON.stringify(patch),key==='license']);
   if(!r.rowCount)return res.status(409).json({error:'Nağd balansın bu alış üçün kifayət etmir.'});
   res.json({purchased:true,item:key,price:item.price,effects:item.effects,profile:profilePayload(r.rows[0])});
  }catch(error){console.error('RP purchase failed',error.message);res.status(500).json({error:'Alış serverdə tamamlanmadı.'});}
@@ -486,8 +486,8 @@ app.post('/api/profile/bank', requireAuth, async (req, res) => {
   try {
     await ensureProfile(req.player.sub);
     const sql = action === 'deposit'
-      ? 'UPDATE player_profiles SET cash=cash-$2,bank=bank+$2,updated_at=NOW() WHERE player_id=$1 AND cash >= $2 RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit'
-      : 'UPDATE player_profiles SET cash=cash+$2,bank=bank-$2,updated_at=NOW() WHERE player_id=$1 AND bank >= $2 RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit';
+      ? 'UPDATE player_profiles SET cash=cash-$2,bank=bank+$2,updated_at=NOW() WHERE player_id=$1 AND cash >= $2 RETURNING cash,bank,job,task_progress,home,vehicle,fuel,has_license,hair,outfit'
+      : 'UPDATE player_profiles SET cash=cash+$2,bank=bank-$2,updated_at=NOW() WHERE player_id=$1 AND bank >= $2 RETURNING cash,bank,job,task_progress,home,vehicle,fuel,has_license,hair,outfit';
     const r = await pool.query(sql, [req.player.sub, amount]);
     if (!r.rowCount) return res.status(409).json({ error: action === 'deposit' ? 'Nağd pulun kifayət etmir.' : 'Bank balansın kifayət etmir.' });
     res.json({ profile: profilePayload(r.rows[0]) });
@@ -496,7 +496,7 @@ app.post('/api/profile/bank', requireAuth, async (req, res) => {
 app.post('/api/profile/fuel/refill',requireAuth,async(req,res)=>{
  const player=onlinePlayer(req.player.sub);if(!player||Math.hypot(player.x+44,player.z-32)>12)return res.status(400).json({error:'Yanacağı doldurmaq üçün serverdə qeydə alınan mövqeyinlə yanacaq məntəqəsinə get.'});
  if(player.driving)return res.status(400).json({error:'Yanacaq doldurmazdan əvvəl avtomobildən düş.'});
- try{await ensureProfile(req.player.sub);const r=await pool.query(`UPDATE player_profiles SET cash=cash-300,fuel=100,updated_at=NOW() WHERE player_id=$1 AND vehicle IS NOT NULL AND cash>=300 AND fuel<100 RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,hair,outfit`,[req.player.sub]);if(!r.rowCount)return res.status(409).json({error:'Yanacaq doldurmaq üçün avtomobil, 300 ₼ və boş yanacaq çəni lazımdır.'});player.fuel=100;player.fuelElapsed=0;res.json({profile:profilePayload(r.rows[0])});}
+ try{await ensureProfile(req.player.sub);const r=await pool.query(`UPDATE player_profiles SET cash=cash-300,fuel=100,updated_at=NOW() WHERE player_id=$1 AND vehicle IS NOT NULL AND cash>=300 AND fuel<100 RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,has_license,hair,outfit`,[req.player.sub]);if(!r.rowCount)return res.status(409).json({error:'Yanacaq doldurmaq üçün avtomobil, 300 ₼ və boş yanacaq çəni lazımdır.'});player.fuel=100;player.fuelElapsed=0;res.json({profile:profilePayload(r.rows[0])});}
  catch(error){console.error('fuel refill failed',error.message);res.status(500).json({error:'Yanacaq doldurulmadı.'});}
 });
 // Yanacaq sərfi serverdə WebSocket hərəkətindən hesablanır; client fuel/use endpoint-i yoxdur.
@@ -506,7 +506,7 @@ app.patch('/api/profile/appearance', requireAuth, async (req, res) => {
   if (!hair && !outfit) return res.status(400).json({ error: 'Görünüş seçimi düzgün deyil.' });
   try {
     await ensureProfile(req.player.sub);
-    const r = await pool.query('UPDATE player_profiles SET hair=COALESCE($2,hair),outfit=COALESCE($3,outfit),updated_at=NOW() WHERE player_id=$1 RETURNING cash,bank,job,task_progress,home,vehicle,fuel,hair,outfit', [req.player.sub,hair,outfit]);
+    const r = await pool.query('UPDATE player_profiles SET hair=COALESCE($2,hair),outfit=COALESCE($3,outfit),updated_at=NOW() WHERE player_id=$1 RETURNING cash,bank,job,task_progress,home,vehicle,fuel,has_license,hair,outfit', [req.player.sub,hair,outfit]);
     res.json({ profile: profilePayload(r.rows[0]) });
   } catch (error) { console.error('appearance update failed', error.message); res.status(500).json({ error: 'Görünüş yadda saxlanmadı.' }); }
 });
