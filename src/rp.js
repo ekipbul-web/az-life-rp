@@ -198,8 +198,9 @@ export function openPhone(g) {
         const mn = h('button', 'btn small', '🏠 Ana menyu'); mn.onclick = () => { g.save(); UI.closeModal(); location.reload(); };
         row.append(sv, mn); body.appendChild(row);
       } else {
-        const token = localStorage.getItem('azrp_account_token_v1') || '';
-        const api = async (path, options={}) => { const r=await fetch('https://az-life-rp-api.onrender.com'+path,{...options,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...(options.headers||{})}}); const d=await r.json().catch(()=>({})); if(!r.ok)throw new Error(d.error||'Server xətası'); return d; };
+        const selectedServer = localStorage.getItem('azrp_selected_server') || 'az1';
+        const token = localStorage.getItem('azrp_account_token_' + selectedServer) || localStorage.getItem('azrp_account_token_v1') || '';
+        const api = async (path, options={}) => { const r=await fetch('https://az-life-rp-api.onrender.com'+path,{...options,headers:{'Content-Type':'application/json','X-Game-Server':selectedServer,Authorization:'Bearer '+token,...(options.headers||{})}}); const d=await r.json().catch(()=>({})); if(!r.ok)throw new Error(d.error||'Server xətası'); return d; };
         const content = h('div','muted','Fraksiya məlumatları yüklənir…'); body.appendChild(content);
         const load = async () => {
           try {
