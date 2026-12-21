@@ -165,3 +165,6 @@ ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS daily_streak SMALLINT NOT N
 ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS last_daily_claim_at TIMESTAMPTZ;
 
 ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS has_license BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE player_profiles ALTER COLUMN selected_vehicle SET DEFAULT 'modern';
+UPDATE player_profiles SET selected_vehicle='modern' WHERE selected_vehicle='default';
