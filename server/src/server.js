@@ -284,6 +284,7 @@ app.post('/api/admin/org-roles/assign',requireAuth,async(req,res)=>{
  if(!['police','ems','news'].includes(faction)||!['leader','deputy_leader','member'].includes(rank)||!username)return res.status(400).json({error:'Təşkilat və rütbə düzgün deyil.'});
  const target=await pool.query('SELECT id FROM players WHERE lower(username)=lower($1)',[username]);
  if(!target.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});
+ if(!canModerateRole(actorRole,target.rows[0].role))return res.status(403).json({error:'Özünə bərabər və ya daha yüksək rütbəli adminə təşkilat rütbəsi verə bilməzsən.'});
  const factionJob={police:'Polis',ems:'Həkim',news:'Xəbər'};
  await pool.query('INSERT INTO faction_members(player_id,faction_key,rank_key) VALUES($1,$2,$3) ON CONFLICT(player_id) DO UPDATE SET faction_key=EXCLUDED.faction_key,rank_key=EXCLUDED.rank_key',[target.rows[0].id,faction,rank]);
  await pool.query('UPDATE player_profiles SET job=$2,updated_at=NOW() WHERE player_id=$1',[target.rows[0].id,factionJob[faction]]);
@@ -301,7 +302,7 @@ app.post('/api/admin/moderate',requireAuth,async(req,res)=>{
  const permission=action==='mute'?'admin.moderation.mute':action==='kick'?'admin.moderation.kick':action==='freeze'?'admin.moderation.freeze':action==='ban'?'admin.moderation.ban':action==='unban'?'admin.moderation.ban':null;
  if(!permission||!username)return res.status(400).json({error:'Əmr düzgün deyil.'});
  const role=await getActorRole(req.player.sub);if(!hasPermission(role,permission))return res.status(403).json({error:'Bu əmri icra etmək səlahiyyətin yoxdur.'});
- const target=await pool.query('SELECT id,username FROM players WHERE lower(username)=lower($1)',[username]);
+ const target=await pool.query('SELECT id,username,role FROM players WHERE lower(username)=lower($1)',[username]);
  if(!target.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});
  if(String(target.rows[0].id)===String(req.player.sub))return res.status(400).json({error:'Öz hesabına bu əmri tətbiq edə bilməzsən.'});
  if(!canModerateRole(role,target.rows[0].role))return res.status(403).json({error:'Bu rütbədəki adminə müdaxilə etmək səlahiyyətin yoxdur.'});
