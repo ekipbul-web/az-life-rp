@@ -14,7 +14,7 @@ const SAVE_KEY = 'azerplife_save_v1', SET_KEY = 'azerplife_settings_v1';
 const FIN_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
-const cleanPersonName = (v) => String(v ?? '').replace(/[^\\p{L}\\p{M}\\s'-]/gu, '').replace(/\\s+/g, ' ').trim().slice(0, 30);
+const cleanPersonName = (v) => String(v ?? '').replace(/[^\p{L}\p{M}\s'-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 30);
 
 export function defaultState() {
   let fin = ''; for (let i = 0; i < 7; i++) fin += FIN_CHARS[Math.floor(Math.random() * FIN_CHARS.length)];
