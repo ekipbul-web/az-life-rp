@@ -108,3 +108,28 @@ CREATE TABLE IF NOT EXISTS faction_applications (
   reviewed_by BIGINT REFERENCES players(id) ON DELETE SET NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS faction_application_one_pending_idx ON faction_applications(player_id) WHERE status='pending';
+
+
+-- Immutable audit trail for server-authoritative wallet changes.
+CREATE TABLE IF NOT EXISTS economy_transactions (
+  id BIGSERIAL PRIMARY KEY,
+  player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  cash_delta INTEGER NOT NULL DEFAULT 0,
+  bank_delta INTEGER NOT NULL DEFAULT 0,
+  cash_after INTEGER NOT NULL,
+  bank_after INTEGER NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS economy_transactions_player_created_idx ON economy_transactions(player_id, created_at DESC);
+CREATE OR REPLACE FUNCTION log_player_economy_change() RETURNS trigger AS $$
+BEGIN
+  IF NEW.cash IS DISTINCT FROM OLD.cash OR NEW.bank IS DISTINCT FROM OLD.bank THEN
+    INSERT INTO economy_transactions(player_id,cash_delta,bank_delta,cash_after,bank_after)
+    VALUES(NEW.player_id,NEW.cash-OLD.cash,NEW.bank-OLD.bank,NEW.cash,NEW.bank);
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS player_economy_audit ON player_profiles;
+CREATE TRIGGER player_economy_audit AFTER UPDATE OF cash,bank ON player_profiles
+FOR EACH ROW EXECUTE FUNCTION log_player_economy_change();
