@@ -294,7 +294,7 @@ guestWss.on('connection', ws => {
         pants: /^#[0-9a-f]{6}$/i.test(msg.look.pants) ? msg.look.pants : '#1f2937',
         jacket: !!msg.look.jacket
       } : null;
-      const p = { id:randomUUID(), room, name:String(msg.name||'Oyunçu').replace(/[^\\p{L}\\p{M}\\s'-]/gu,'').replace(/\\s+/g,' ').trim().slice(0,28)||'Oyunçu', x:0,z:0,h:0,car:false,look,lastUpdate:0,lastChat:0 };
+      const p = { id:randomUUID(), room, name:String(msg.name||'Oyunçu').replace(/[^\p{L}\p{M}\s'-]/gu,'').replace(/\s+/g,' ').trim().slice(0,28)||'Oyunçu', x:0,z:0,h:0,car:false,look,lastUpdate:0,lastChat:0 };
       if (!guestRooms.has(room)) guestRooms.set(room,new Map());
       guestRooms.get(room).set(p.id,p); guestClients.set(ws,p);
       guestSend(ws,{type:'welcome',id:p.id,players:guestSnapshot(room).filter(q=>q.id!==p.id)});
