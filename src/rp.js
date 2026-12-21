@@ -126,8 +126,11 @@ function civic(g) {
   UI.openModal('🏛 Vətəndaş Xidməti', (b) => {
     const S = g.S;
     b.appendChild(itemRow('🪪', 'Şəxsiyyət vəsiqəsi', 'Vəsiqəni göstər', null, 'Bax', () => idCard(g)));
-    b.appendChild(itemRow('🚘', 'Sürücülük vəsiqəsi', S.license ? 'Artıq var' : 'Maşın sürmək və taksi üçün lazımdır', 60, S.license ? 'Var ✔' : 'Al', () => {
-      const button=null; accountApi('/api/profile/purchase',{method:'POST',body:JSON.stringify({item:'license'})}).then(data=>{S.cash=Number(data.profile.cash);S.license=true;g.save();sfx.buy();UI.toast('✅ Sürücülük vəsiqən hazırdır!','ok');UI.closeModal();}).catch(error=>UI.toast(error.message,'err'));
+    b.appendChild(itemRow('🚘', 'Sürücülük vəsiqəsi', S.license ? 'Artıq var' : 'Maşın sürmək və taksi üçün lazımdır', 60, S.license ? 'Var ✔' : 'Al', async(button) => {
+      if(button)button.disabled=true;
+      try{const data=await accountApi('/api/profile/purchase',{method:'POST',body:JSON.stringify({item:'license'})});S.cash=Number(data.profile.cash);S.license=true;g.save();sfx.buy();UI.toast('✅ Sürücülük vəsiqən hazırdır!','ok');UI.closeModal();}
+      catch(error){UI.toast(error.message,'err');}
+      finally{if(button)button.disabled=false;}
     }, S.license));
     b.appendChild(h('div', 'muted', 'İş axtarırsan? Taksi Parkı (🚕) və Kuryer Anbarı (📦) xəritədə qeyd olunub.'));
   });
@@ -287,7 +290,7 @@ export function openPhone(g) {
           } catch(e){body.innerHTML='';body.appendChild(h('div','muted',e.message));}
         };
         load();
-      } else {
+      } else if (i === 5) {
         const status=h('div','muted','Gündəlik mükafat məlumatı yüklənir…');body.appendChild(status);
         const panel=h('div','idcard');body.appendChild(panel);
         const claim=h('button','btn primary wide','🎁 250 ₼ mükafatı götür');body.appendChild(claim);
@@ -325,8 +328,7 @@ export function openPhone(g) {
           for(const a of d.achievements){const labels={first_10_missions:'🎯 İlk 10 missiya'};body.appendChild(h('div','item',labels[a.key]||a.key));}
         }catch(e){status.textContent=e.message;}};
         load();
-      } else {
-        const status=h('div','muted','Gündəlik mükafat məlumatı yüklənir…');
+      }
     };
     tabs.forEach((t, i) => { const bt = h('button', 'btn small', t); bt.onclick = () => render(i); bar.appendChild(bt); });
     render(0);
