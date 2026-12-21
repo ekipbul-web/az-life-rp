@@ -95,7 +95,7 @@ export class Multiplayer {
       remote.vehicle=new Car(vehicle.id,this.game.scene); remote.vehicle.owned=false; remote.vehicle.ai=false;
     }
     remote.character.root.visible=false;
-    remote.vehicleTarget.set(Number(vehicle.x)||0,0,Number(vehicle.z)||0); remote.vehicleHeading=Number(vehicle.h)||0;
+    remote.vehicleTarget.set(Number(vehicle.x)||0,0,Number(vehicle.z)||0); remote.vehicleHeading=Number(vehicle.h)||0; remote.vehicleSpeed=Math.max(-12,Math.min(42,Number(vehicle.speed)||0));
   }
 
   removeRemote(id) {
@@ -121,13 +121,13 @@ export class Multiplayer {
     this.sendTimer += dt;
     if (this.connected && this.sendTimer >= 0.1 && this.socket?.readyState === WebSocket.OPEN) {
       this.sendTimer = 0;
-      this.socket.send(JSON.stringify({ type:'state', x:pos.x, z:pos.z, h:p.car?p.car.h:p.heading, vehicle:p.car?{id:p.car.id}:null }));
+      this.socket.send(JSON.stringify({ type:'state', x:pos.x, z:pos.z, h:p.car?p.car.h:p.heading, vehicle:p.car?{id:p.car.id,speed:Number(p.car.speed)||0}:null }));
     }
     this.voiceCheck+=dt; if(this.voiceEnabled&&this.voiceCheck>=0.5){this.voiceCheck=0;this.syncVoicePeers();}
     for (const r of this.remote.values()) {
       const d = r.target.distanceTo(r.character.root.position);
       if(!r.vehicle){r.character.root.position.lerp(r.target,Math.min(1,dt*12));r.character.root.rotation.y+= (r.heading-r.character.root.rotation.y)*Math.min(1,dt*10);r.character.locomote(d>0.035?Math.min(5,d/Math.max(dt,0.001)):0);r.character.update(dt);}
-      else {r.vehicle.pos.lerp(r.vehicleTarget,Math.min(1,dt*12));r.vehicle.h+=((r.vehicleHeading-r.vehicle.h+Math.PI*3)%(Math.PI*2)-Math.PI)*Math.min(1,dt*10);r.vehicle.obj.rotation.y=r.vehicle.h;r.vehicle.pos.y=this.game.world.groundHeight(r.vehicle.pos.x,r.vehicle.pos.z);}
+      else {r.vehicle.pos.lerp(r.vehicleTarget,Math.min(1,dt*12));r.vehicle.h+=((r.vehicleHeading-r.vehicle.h+Math.PI*3)%(Math.PI*2)-Math.PI)*Math.min(1,dt*10);r.vehicle.speed+=(r.vehicleSpeed-r.vehicle.speed)*Math.min(1,dt*8);r.vehicle.obj.rotation.y=r.vehicle.h;r.vehicle.pos.y=this.game.world.groundHeight(r.vehicle.pos.x,r.vehicle.pos.z);const lean=Math.max(-0.07,Math.min(0.07,-r.vehicle.speed*0.0018));r.vehicle.roll+=(lean-r.vehicle.roll)*Math.min(1,dt*6);r.vehicle.inner.rotation.z=r.vehicle.roll;}
     }
   }
 
