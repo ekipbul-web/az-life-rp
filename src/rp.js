@@ -5,19 +5,19 @@ import { SKINS, HAIRS, SHIRTS, PANTS } from './character.js';
 import { sfx, setVolume } from './audio.js';
 
 const MARKET = [
-  { icon: '💧', name: 'Su (0.5 L)', price: 1, fx: { thirst: 35 } },
-  { icon: '🍞', name: 'Çörək', price: 1.2, fx: { hunger: 25 } },
-  { icon: '🥪', name: 'Sendviç', price: 3.5, fx: { hunger: 45 } },
-  { icon: '🥤', name: 'Kola', price: 1.5, fx: { thirst: 25, energy: 6 } },
-  { icon: '🍫', name: 'Şokolad', price: 1.2, fx: { hunger: 10, energy: 10 } },
-  { icon: '🔋', name: 'Enerji içkisi', price: 3, fx: { energy: 35, thirst: 10 } },
+  { icon: '💧', name: 'Su (0.5 L)', key: 'water', price: 1, fx: { thirst: 35 } },
+  { icon: '🍞', name: 'Çörək', key: 'bread', price: 2, fx: { hunger: 25 } },
+  { icon: '🥪', name: 'Sendviç', key: 'sandwich', price: 4, fx: { hunger: 45 } },
+  { icon: '🥤', name: 'Kola', key: 'cola', price: 2, fx: { thirst: 25, energy: 6 } },
+  { icon: '🍫', name: 'Şokolad', key: 'chocolate', price: 2, fx: { hunger: 10, energy: 10 } },
+  { icon: '🔋', name: 'Enerji içkisi', key: 'energy_drink', price: 3, fx: { energy: 35, thirst: 10 } },
 ];
 const CAYXANA = [
-  { icon: '🍵', name: 'Armudu çay', price: 1.5, fx: { thirst: 25, energy: 12 } },
-  { icon: '🍬', name: 'Şəkərbura', price: 3, fx: { hunger: 20, energy: 8 } },
-  { icon: '🥟', name: 'Düşbərə', price: 7.5, fx: { hunger: 60 } },
-  { icon: '🍲', name: 'Plov', price: 9, fx: { hunger: 75 } },
-  { icon: '🍢', name: 'Lülə kabab', price: 11, fx: { hunger: 80, energy: 5 } },
+  { icon: '🍵', name: 'Armudu çay', key: 'tea', price: 2, fx: { thirst: 25, energy: 12 } },
+  { icon: '🍬', name: 'Şəkərbura', key: 'shekerbura', price: 3, fx: { hunger: 20, energy: 8 } },
+  { icon: '🥟', name: 'Düşbərə', key: 'dushbara', price: 8, fx: { hunger: 60 } },
+  { icon: '🍲', name: 'Plov', key: 'plov', price: 9, fx: { hunger: 75 } },
+  { icon: '🍢', name: 'Lülə kabab', key: 'kebab', price: 11, fx: { hunger: 80, energy: 5 } },
 ];
 const NAMES = { hunger: 'Aclıq', thirst: 'Susuzluq', energy: 'Enerji' };
 const cl = (v) => Math.max(0, Math.min(100, v));
@@ -35,14 +35,19 @@ async function accountApi(path, options = {}) {
 
 function foodShop(g, title, list) {
   UI.openModal(title, (b) => {
-    const money = h('div', 'muted', ''); b.appendChild(money);
-    const upd = () => { money.textContent = `Nağd: ₼ ${fmt(g.S.cash)}`; };
-    upd();
-    for (const it of list) {
-      b.appendChild(itemRow(it.icon, it.name, Object.entries(it.fx).map(([k, v]) => `${NAMES[k]} +${v}`).join(' · '), it.price, 'Al', () => {
-        if (!g.pay(it.price)) return;
-        for (const [k, v] of Object.entries(it.fx)) g.S[k] = cl(g.S[k] + v);
-        UI.toast(`${it.icon} ${it.name} — afiyət olsun!`, 'ok'); upd();
+    const money=h('div','muted','');b.appendChild(money);
+    const status=h('div','muted','Alışlar serverdə təsdiqlənir.');b.appendChild(status);
+    const upd=()=>{money.textContent=`Nağd: ₼ ${fmt(g.S.cash)}`;};upd();
+    for(const it of list){
+      b.appendChild(itemRow(it.icon,it.name,Object.entries(it.fx).map(([k,v])=>`${NAMES[k]} +${v}`).join(' · '),it.price,'Al',async(button)=>{
+        if(button)button.disabled=true;
+        try{
+          const data=await accountApi('/api/profile/purchase',{method:'POST',body:JSON.stringify({item:it.key})});
+          g.S.cash=Number(data.profile.cash);
+          for(const [k,v] of Object.entries(data.effects||{}))if(k in g.S)g.S[k]=k==='health'?Number(v):cl(g.S[k]+Number(v));
+          g.save();sfx.buy();UI.toast(`${it.icon} ${it.name} — afiyət olsun!`,'ok');upd();
+        }catch(error){UI.toast(error.message,'err');}
+        finally{if(button)button.disabled=false;}
       }));
     }
   });
@@ -121,8 +126,11 @@ function civic(g) {
   UI.openModal('🏛 Vətəndaş Xidməti', (b) => {
     const S = g.S;
     b.appendChild(itemRow('🪪', 'Şəxsiyyət vəsiqəsi', 'Vəsiqəni göstər', null, 'Bax', () => idCard(g)));
-    b.appendChild(itemRow('🚘', 'Sürücülük vəsiqəsi', S.license ? 'Artıq var' : 'Maşın sürmək və taksi üçün lazımdır', 60, S.license ? 'Var ✔' : 'Al', () => {
-      if (!g.pay(60)) return; S.license = true; UI.toast('✅ Sürücülük vəsiqən hazırdır!', 'ok'); UI.closeModal(); g.save();
+    b.appendChild(itemRow('🚘', 'Sürücülük vəsiqəsi', S.license ? 'Artıq var' : 'Maşın sürmək və taksi üçün lazımdır', 60, S.license ? 'Var ✔' : 'Al', async(button) => {
+      if(button)button.disabled=true;
+      try{const data=await accountApi('/api/profile/purchase',{method:'POST',body:JSON.stringify({item:'license'})});S.cash=Number(data.profile.cash);S.license=true;g.save();sfx.buy();UI.toast('✅ Sürücülük vəsiqən hazırdır!','ok');UI.closeModal();}
+      catch(error){UI.toast(error.message,'err');}
+      finally{if(button)button.disabled=false;}
     }, S.license));
     b.appendChild(h('div', 'muted', 'İş axtarırsan? Taksi Parkı (🚕) və Kuryer Anbarı (📦) xəritədə qeyd olunub.'));
   });
@@ -141,7 +149,8 @@ function idCard(g) {
 
 function hospital(g) {
   UI.openModal('🏥 Xəstəxana', (b) => {
-    b.appendChild(itemRow('💊', 'Müalicə', `Can: ${Math.round(g.S.health)}%`, 25, 'Müalicə ol', () => { if (g.S.health >= 99) return UI.toast('Tam sağlamsan.'); if (!g.pay(25)) return; g.S.health = 100; UI.toast('Tam sağaldın ❤️', 'ok'); UI.closeModal(); }));
+    const status=h('div','muted',`Can: ${Math.round(g.S.health)}% · Müalicə 25 ₼`);b.appendChild(status);
+    b.appendChild(itemRow('💊','Müalicə','Serverdə təsdiqlənən tam bərpa',25,'Müalicə ol',async(button)=>{if(g.S.health>=99)return UI.toast('Tam sağlamsan.');if(button)button.disabled=true;try{const d=await accountApi('/api/profile/purchase',{method:'POST',body:JSON.stringify({item:'treatment'})});g.S.cash=Number(d.profile.cash);g.S.health=100;g.save();sfx.buy();UI.toast('Tam sağaldın ❤️','ok');status.textContent='Can: 100%';}catch(e){UI.toast(e.message,'err');}finally{if(button)button.disabled=false;}}));
   });
 }
 
@@ -155,9 +164,13 @@ function gas(g) {
       const free = car.company;
       for (const L of [10, 25, 'Tam']) {
         const need = car.spec.tank - car.fuel, liters = L === 'Tam' ? need : Math.min(L, need), cost = free ? 0 : liters * price;
-        b.appendChild(itemRow('⛽', L === 'Tam' ? 'Tam doldur' : `${L} litr`, `${liters.toFixed(1)} L`, Math.round(cost * 100) / 100, 'Doldur', () => {
+        b.appendChild(itemRow('⛽', L === 'Tam' ? 'Tam doldur' : `${L} litr`, free ? `${liters.toFixed(1)} L · şirkət hesabına` : 'Serverdə tam doldurma · 300 ₼', free ? 0 : 300, 'Doldur', async(button) => {
           if (liters < 0.1) return UI.toast('Bak artıq doludur.');
-          if (cost > 0 && !g.pay(cost)) return; car.fuel += liters; render(); g.fuelWarnedReset && g.fuelWarnedReset();
+          if(free){car.fuel=Math.min(car.spec.tank,car.fuel+liters);render();return;}
+          if(button)button.disabled=true;
+          try{const data=await accountApi('/api/profile/fuel/refill',{method:'POST',body:'{}'});g.S.cash=Number(data.profile.cash);car.fuel=Math.min(car.spec.tank,Number(data.profile.fuel)||100);g.save();sfx.buy();render();g.fuelWarnedReset&&g.fuelWarnedReset();UI.toast('Yanacaq serverdə tam dolduruldu.','ok');}
+          catch(error){UI.toast(error.message,'err');}
+          finally{if(button)button.disabled=false;}
         }));
       }
     };
@@ -181,6 +194,13 @@ function courier(g) {
 
 function home(g) {
   UI.openModal('🏠 Ev', (b) => {
+    const rent=h('div','muted','Ev kirayəsi: 1,200 ₼ · server hesabında saxlanılır.');b.appendChild(rent);
+    b.appendChild(itemRow('🏠','Mərkəz mənzili','Daimi oyun profili üçün ev kirayələ',1200,'Kirayələ',async(button)=>{
+      if(button)button.disabled=true;
+      try{const data=await accountApi('/api/profile/home/rent',{method:'POST',body:'{}'});g.S.cash=Number(data.profile.cash);g.S.home=data.profile.home;g.save();sfx.buy();UI.toast('🏠 Mənzil kirayələndi!','ok');rent.textContent='🏠 '+data.profile.home+' — aktiv';}
+      catch(error){UI.toast(error.message,'err');}
+      finally{if(button)button.disabled=false;}
+    }));
     b.appendChild(itemRow('🛏', 'Yat', 'Səhər 07:00-a qədər, enerji dolur', null, 'Yat', () => {
       if (g.S.energy > 70 && g.hour > 6 && g.hour < 21) return UI.toast('Hələ yuxun gəlmir.');
       UI.closeModal(); g.cancelMission(true);
@@ -219,7 +239,7 @@ export function handlePOI(g, poi) {
 }
 
 export function openPhone(g) {
-  const tabs = ['👤 Profil', '💰 Maliyyə', '🚗 Maşınlar', '⚙ Ayarlar', '🏢 Fraksiyalar', '🎁 Hədiyyə'];
+  const tabs = ['👤 Profil', '💰 Maliyyə', '🚗 Maşınlar', '⚙ Ayarlar', '🏢 Fraksiyalar', '🎁 Hədiyyə', '🏆 Nailiyyətlər'];
   UI.openModal('📱 Telefon', (b) => {
     const bar = h('div', 'tabs'); const body = h('div'); b.appendChild(bar); b.appendChild(body);
     const S = g.S;
@@ -270,7 +290,7 @@ export function openPhone(g) {
           } catch(e){body.innerHTML='';body.appendChild(h('div','muted',e.message));}
         };
         load();
-      } else {
+      } else if (i === 5) {
         const status=h('div','muted','Gündəlik mükafat məlumatı yüklənir…');body.appendChild(status);
         const panel=h('div','idcard');body.appendChild(panel);
         const claim=h('button','btn primary wide','🎁 250 ₼ mükafatı götür');body.appendChild(claim);
@@ -299,6 +319,15 @@ export function openPhone(g) {
           }catch(error){status.textContent=error.message;UI.toast(error.message,'err');await loadReward();}
         };
         loadReward();
+      } else if (i === 6) {
+        const status=h('div','muted','Statistika və nailiyyətlər yüklənir…');body.appendChild(status);
+        const load=async()=>{try{const d=await accountApi('/api/profile/progress');const st=d.stats;body.innerHTML='';
+          const grid=h('div','kv');grid.innerHTML=`<span>Missiyalar</span><b>${st.missions}</b><span>Gündəlik seriya</span><b>${st.dailyStreak}/7</b><span>Can</span><b>${st.health}%</b><span>Aclıq</span><b>${st.hunger}%</b><span>Susuzluq</span><b>${st.thirst}%</b><span>Enerji</span><b>${st.energy}%</b>`;body.appendChild(grid);
+          body.appendChild(h('h3','','🏆 Açılmış nailiyyətlər'));
+          if(!d.achievements.length)body.appendChild(h('div','muted','Hələ nailiyyət açılmayıb. Missiyaları tamamla və gündəlik daxil ol.'));
+          for(const a of d.achievements){const labels={first_10_missions:'🎯 İlk 10 missiya'};body.appendChild(h('div','item',labels[a.key]||a.key));}
+        }catch(e){status.textContent=e.message;}};
+        load();
       }
     };
     tabs.forEach((t, i) => { const bt = h('button', 'btn small', t); bt.onclick = () => render(i); bar.appendChild(bt); });
