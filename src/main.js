@@ -5,6 +5,7 @@ import { initInput } from './input.js';
 import { initAudio } from './audio.js';
 import { Game, defaultState } from './game.js';
 import * as UI from './ui.js';
+import { Multiplayer } from './multiplayer.js';
 
 const $ = UI.$;
 const canvas = $('gl');
@@ -22,6 +23,10 @@ async function boot() {
   try { game = new Game(canvas); }
   catch (e) { $('loadTxt').textContent = 'Xəta: ' + (e && e.message || e); console.error(e); return; }
   window.__game = game;
+  const multiplayer = new Multiplayer(game);
+  window.__multiplayer = multiplayer;
+  const originalSendChat = game.sendChat.bind(game);
+  game.sendChat = (message) => { originalSendChat(message); multiplayer.sendChat(message); };
   $('loadBar').style.width = '100%';
 
   const goMenu = () => {
@@ -30,10 +35,10 @@ async function boot() {
   };
   setTimeout(goMenu, 250);
 
-  $('btnContinue').onclick = () => { initAudio(); game.beginGame({ ...defaultState(), ...game.loadJSON('azerplife_save_v1') }, false); };
+  $('btnContinue').onclick = () => { initAudio(); game.beginGame({ ...defaultState(), ...game.loadJSON('azerplife_save_v1') }, false); multiplayer.start(); };
   $('btnNew').onclick = () => { initAudio(); game.openCreator(); };
   $('btnBackMenu').onclick = () => { game.setMode('menu'); UI.show('btnContinue', game.hasSave()); };
-  $('btnStart').onclick = () => game.finishCreator();
+  $('btnStart').onclick = () => { if (game.finishCreator()) multiplayer.start(); };
   $('inAge').oninput = (e) => { $('ageVal').textContent = e.target.value; };
   $('inJacket').onchange = (e) => { game.draft.look.jacket = e.target.checked; game.player.char.setLook(game.draft.look); };
 
@@ -74,6 +79,7 @@ function renderLoop(game, clock) {
   game.renderer.setAnimationLoop(() => {
     const dt = Math.min(0.05, clock.getDelta());
     game.frame(dt);
+    multiplayer.update(dt);
   });
 }
 boot();
