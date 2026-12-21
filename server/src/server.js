@@ -125,12 +125,12 @@ const ADMIN_RANKS = [
 const ORG_ROLES = ['LSPD Leader of the Organization','EMS Leader of the Organization','News Leader of the Organization','LSPD Deputy Leader of the Organization','EMS Deputy Leader of the Organization','News Deputy Leader of the Organization'];
 const ADMIN_PERMISSIONS = {
  'Project Management':['*'],
- 'Curator of the Project':['admin.users.view','admin.roles.assign','admin.reports.manage','admin.moderation.*','admin.announce','admin.audit.view','admin.server.manage'],
+ 'Curator of the Project':['admin.users.view','admin.roles.assign','admin.reports.manage','admin.factions.manage','admin.moderation.*','admin.announce','admin.audit.view','admin.server.manage'],
  'Deputy Curator of the Project':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.moderation.*','admin.announce','admin.audit.view'],
  'Technical Administrator':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.moderation.*','admin.announce','admin.audit.view','admin.server.manage'],
  'Chief Administrator':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.moderation.*','admin.moderation.ban','admin.announce','admin.audit.view'],
  'Deputy Chief Administrator':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.moderation.*','admin.moderation.ban','admin.announce','admin.audit.view'],
- 'Senior Administrator':['admin.users.view','admin.reports.manage','admin.moderation.mute','admin.moderation.kick','admin.moderation.freeze','admin.announce'],
+ 'Senior Administrator':['admin.users.view','admin.reports.manage','admin.factions.manage','admin.moderation.mute','admin.moderation.kick','admin.moderation.freeze','admin.announce'],
  'Server Administrator':['admin.users.view','admin.reports.manage','admin.moderation.mute','admin.moderation.kick','admin.moderation.freeze'],
  'Junior Administrator':['admin.users.view','admin.reports.manage','admin.moderation.mute'],
  'Admin Assistent':['admin.users.view','admin.reports.manage']
@@ -306,7 +306,7 @@ app.post('/api/admin/moderate',requireAuth,async(req,res)=>{
  if(String(target.rows[0].id)===String(req.player.sub))return res.status(400).json({error:'Öz hesabına bu əmri tətbiq edə bilməzsən.'});
  if(!canModerateRole(role,target.rows[0].role))return res.status(403).json({error:'Bu rütbədəki adminə müdaxilə etmək səlahiyyətin yoxdur.'});
  if(action==='mute')await pool.query("UPDATE players SET muted_until=NOW()+INTERVAL '10 minutes' WHERE id=$1",[target.rows[0].id]);
- if(action==='ban')await pool.query("UPDATE players SET banned_until=NOW()+INTERVAL '1 day' WHERE id=$1",[target.rows[0].id]);
+ if(action==='ban'){await pool.query("UPDATE players SET banned_until=NOW()+INTERVAL '1 day' WHERE id=$1",[target.rows[0].id]);for(const [tw,tp] of clients)if(tp.id===String(target.rows[0].id))tw.close(4003,'Banned by administrator');}
  if(action==='unban')await pool.query('UPDATE players SET banned_until=NULL WHERE id=$1',[target.rows[0].id]);
  if(action==='kick'||action==='freeze'){const p=onlinePlayer(target.rows[0].id);if(p){if(action==='kick'){for(const [ws,v] of clients)if(v.id===String(target.rows[0].id))ws.close(4001,'Kicked by administrator');}else p.frozen=true;}}
  await auditAdmin(req.player.sub,target.rows[0].id,action,{},req.serverId);
@@ -316,7 +316,7 @@ app.post('/api/admin/moderate',requireAuth,async(req,res)=>{
 app.get('/api/factions/applications',requireAuth,async(req,res)=>{
  try{
   const role=await getActorRole(req.player.sub);
-  if(hasPermission(role,'admin.reports.manage')){
+  if(hasPermission(role,'admin.factions.manage')){
    const q=await pool.query("SELECT a.id,p.username,a.faction_key,a.note,a.created_at FROM faction_applications a JOIN players p ON p.id=a.player_id WHERE a.status='pending' ORDER BY a.created_at");return res.json({applications:q.rows});
   }
   const lead=await pool.query("SELECT faction_key FROM faction_members WHERE player_id=$1 AND rank_key IN ('leader','deputy_leader')",[req.player.sub]);
@@ -331,7 +331,7 @@ app.post('/api/factions/applications/:id/review',requireAuth,async(req,res)=>{
  const db=await pool.connect();
  try{
   const actorRole=await getActorRole(req.player.sub);
-  if(!hasPermission(actorRole,'admin.reports.manage')){db.release();return res.status(403).json({error:'Bu əməliyyat üçün səlahiyyətin yoxdur.'});}
+  if(!hasPermission(actorRole,'admin.factions.manage')){db.release();return res.status(403).json({error:'Bu əməliyyat üçün səlahiyyətin yoxdur.'});}
   await db.query('BEGIN');
   const q=await db.query("SELECT a.*,p.id AS target_id FROM faction_applications a JOIN players p ON p.id=a.player_id WHERE a.id=$1 AND a.status='pending' FOR UPDATE",[id]);
   if(!q.rowCount){await db.query('ROLLBACK');db.release();return res.status(404).json({error:'Gözləyən müraciət tapılmadı.'});}
