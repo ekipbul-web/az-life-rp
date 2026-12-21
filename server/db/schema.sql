@@ -118,6 +118,8 @@ CREATE TABLE IF NOT EXISTS faction_members (
   rank_key VARCHAR(24) NOT NULL DEFAULT 'recruit',
   joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE faction_members DROP CONSTRAINT IF EXISTS faction_members_faction_key_check;
+ALTER TABLE faction_members ADD CONSTRAINT faction_members_faction_key_check CHECK (faction_key IN ('police','ems','mechanic','taxi','courier','news'));
 CREATE INDEX IF NOT EXISTS faction_members_faction_idx ON faction_members(faction_key);
 CREATE TABLE IF NOT EXISTS faction_applications (
   id BIGSERIAL PRIMARY KEY,
@@ -129,6 +131,9 @@ CREATE TABLE IF NOT EXISTS faction_applications (
   reviewed_at TIMESTAMPTZ,
   reviewed_by BIGINT REFERENCES players(id) ON DELETE SET NULL
 );
+ALTER TABLE faction_applications DROP CONSTRAINT IF EXISTS faction_applications_faction_key_check;
+ALTER TABLE faction_applications ADD CONSTRAINT faction_applications_faction_key_check CHECK (faction_key IN ('police','ems','mechanic','taxi','courier','news'));
+
 CREATE UNIQUE INDEX IF NOT EXISTS faction_application_one_pending_idx ON faction_applications(player_id) WHERE status='pending';
 
 
