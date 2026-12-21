@@ -390,7 +390,9 @@ guestWss.on('connection', ws => {
       const now=Date.now(); if(now-p.lastUpdate<70)return; p.lastUpdate=now;
       const x=Number(msg.x),z=Number(msg.z),h=Number(msg.h);
       if(![x,z,h].every(Number.isFinite)||Math.abs(x)>2000||Math.abs(z)>2000||Math.abs(h)>100)return;
-      p.x=x;p.z=z;p.h=h;p.car=!!msg.car;
+      p.x=x;p.z=z;p.h=h;
+      const vehicleId=String(msg.vehicle?.id||'');
+      p.car=['modern','wedge'].includes(vehicleId)?{id:vehicleId,x,z,h}:null;
       guestBroadcast(p.room,{type:'state',player:{id:p.id,x,z,h,car:p.car}},ws);
     } else if(msg.type==='chat'){
       const now=Date.now(); if(now-p.lastChat<900)return; p.lastChat=now;
