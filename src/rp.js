@@ -219,7 +219,7 @@ export function handlePOI(g, poi) {
 }
 
 export function openPhone(g) {
-  const tabs = ['👤 Profil', '💰 Maliyyə', '🚗 Maşınlar', '⚙ Ayarlar', '🏢 Fraksiyalar'];
+  const tabs = ['👤 Profil', '💰 Maliyyə', '🚗 Maşınlar', '⚙ Ayarlar', '🏢 Fraksiyalar', '🎁 Hədiyyə'];
   UI.openModal('📱 Telefon', (b) => {
     const bar = h('div', 'tabs'); const body = h('div'); b.appendChild(bar); b.appendChild(body);
     const S = g.S;
@@ -247,7 +247,7 @@ export function openPhone(g) {
         const sv = h('button', 'btn small', '💾 Saxla'); sv.onclick = () => { g.save(); UI.toast('Yadda saxlanıldı.', 'ok'); };
         const mn = h('button', 'btn small', '🏠 Ana menyu'); mn.onclick = () => { g.save(); UI.closeModal(); location.reload(); };
         row.append(sv, mn); body.appendChild(row);
-      } else {
+      } else if (i === 4) {
         const selectedServer = localStorage.getItem('azrp_selected_server') || 'az1';
         const token = localStorage.getItem('azrp_account_token_' + selectedServer) || localStorage.getItem('azrp_account_token_v1') || '';
         const api = async (path, options={}) => { const r=await fetch('https://az-life-rp-api.onrender.com'+path,{...options,headers:{'Content-Type':'application/json','X-Game-Server':selectedServer,Authorization:'Bearer '+token,...(options.headers||{})}}); const d=await r.json().catch(()=>({})); if(!r.ok)throw new Error(d.error||'Server xətası'); return d; };
@@ -270,6 +270,35 @@ export function openPhone(g) {
           } catch(e){body.innerHTML='';body.appendChild(h('div','muted',e.message));}
         };
         load();
+      } else {
+        const status=h('div','muted','Gündəlik mükafat məlumatı yüklənir…');body.appendChild(status);
+        const panel=h('div','idcard');body.appendChild(panel);
+        const claim=h('button','btn primary wide','🎁 250 ₼ mükafatı götür');body.appendChild(claim);
+        const loadReward=async()=>{
+          try{
+            const data=await accountApi('/api/profile/daily-reward');
+            panel.innerHTML='';
+            panel.appendChild(h('h3','','🎁 Gündəlik mükafat'));
+            panel.appendChild(h('div','muted',`Ardıcıl giriş seriyası: ${data.streak}/7 gün`));
+            panel.appendChild(h('div','muted','Hər gün 250 ₼ · 7-ci ardıcıl gündə əlavə 1,000 ₼'));
+            const track=h('div','row');track.style.justifyContent='space-between';track.style.marginTop='12px';
+            for(let day=1;day<=7;day++){const cell=h('div','card',day===7?'⭐':'🎁');cell.style.padding='8px';cell.style.opacity=day<=data.streak?'1':'0.45';track.appendChild(cell);}
+            panel.appendChild(track);
+            claim.disabled=data.claimedToday;
+            claim.textContent=data.claimedToday?'✅ Bugünkü mükafat götürülüb':'🎁 250 ₼ mükafatı götür';
+            status.textContent=data.claimedToday?'Sabah yenidən gəl!':'Bugünkü mükafat səni gözləyir.';
+          }catch(error){status.textContent=error.message;claim.disabled=true;}
+        };
+        claim.onclick=async()=>{
+          claim.disabled=true;status.textContent='Mükafat serverdə yoxlanılır…';
+          try{
+            const result=await accountApi('/api/profile/daily-reward/claim',{method:'POST',body:'{}'});
+            S.cash=Number(result.profile.cash);S.bank=Number(result.profile.bank);g.save();
+            sfx.money();UI.toast(`🎉 ${result.reward} ₼ mükafat qazandın!`,'ok');
+            await loadReward();
+          }catch(error){status.textContent=error.message;UI.toast(error.message,'err');await loadReward();}
+        };
+        loadReward();
       }
     };
     tabs.forEach((t, i) => { const bt = h('button', 'btn small', t); bt.onclick = () => render(i); bar.appendChild(bt); });
