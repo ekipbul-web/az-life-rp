@@ -119,6 +119,12 @@ export class Character {
     const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), mat); m.castShadow = true; a.add(m); this.clothes.push(m);
   }
 
+  applyUniform(uniform) {
+    const next = { ...this.look, uniform: uniform || null };
+    if (next.uniform === 'news') { next.shirt = '#101b2c'; next.pants = '#171d29'; next.jacket = true; }
+    this.setLook(next);
+  }
+
   play(name, fade = 0.2, timeScale = 1) {
     const next = this.actions[name]; if (!next) return;
     if (this.current === name) { next.timeScale = timeScale; return; }
