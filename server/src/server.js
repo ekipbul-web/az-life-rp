@@ -164,7 +164,7 @@ async function requireAuth(req, res, next) {
     next();
   } catch { res.status(401).json({ error: 'Sessiya etibarsızdır. Yenidən daxil olun.' }); }
 }
-const JOBS = ['Polis', 'Həkim', 'Taksi', 'Market işçisi', 'Mexanik'];
+const JOBS = ['Polis', 'Həkim', 'Taksi', 'Market işçisi', 'Mexanik', 'Xəbər'];
 async function ensureProfile(playerId) {
   await pool.query('INSERT INTO player_profiles(player_id) VALUES($1) ON CONFLICT(player_id) DO NOTHING', [playerId]);
 }
@@ -369,7 +369,8 @@ const MISSION_ROUTES={
  'Həkim':[{title:'Xəstəxanadan çağırış al',x:20,z:-19},{title:'Mərkəzi meydanda tibbi yardım göstər',x:0,z:0},{title:'Xəstəxanaya qayıt',x:20,z:-19}],
  'Taksi':[{title:'Mərkəzi meydandan sərnişin götür',x:0,z:0},{title:'Market yaxınlığına sərnişin çatdır',x:-20,z:20},{title:'Mərkəzi meydana qayıt',x:0,z:0}],
  'Market işçisi':[{title:'Marketdən sifarişi götür',x:-20,z:20},{title:'Mərkəzi meydana çatdır',x:0,z:0},{title:'Marketə qayıt',x:-20,z:20}],
- 'Mexanik':[{title:'Servisdə sifarişi qəbul et',x:44,z:32},{title:'Yanacaq məntəqəsində texniki baxış et',x:-44,z:32},{title:'Servisə qayıt',x:44,z:32}]
+ 'Mexanik':[{title:'Servisdə sifarişi qəbul et',x:44,z:32},{title:'Yanacaq məntəqəsində texniki baxış et',x:-44,z:32},{title:'Servisə qayıt',x:44,z:32}],
+ 'Xəbər':[{title:'Xəbər mərkəzindən tapşırıq al',x:-20,z:-19},{title:'Mərkəzi meydanda reportaj hazırla',x:0,z:0},{title:'Xəbər mərkəzinə qayıt',x:-20,z:-19}]
 };
 app.get('/api/missions/current',requireAuth,async(req,res)=>{
  try{await ensureProfile(req.player.sub);const q=await pool.query('SELECT job,task_progress,mission_step FROM player_profiles WHERE player_id=$1',[req.player.sub]);const row=q.rows[0],route=MISSION_ROUTES[row.job]||[],step=Number(row.mission_step||0)%Math.max(route.length,1);res.json({job:row.job,progress:row.task_progress,mission:route[step]||null,step:step+1,total:route.length});}
