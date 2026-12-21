@@ -7,6 +7,7 @@ import jwt from 'jsonwebtoken';
 import pg from 'pg';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFile } from 'node:fs/promises';
 import { WebSocketServer, WebSocket } from 'ws';
 import { normalizeUsername, isMovementPlausible, isNearPosition, missionPayout } from './game-rules.js';
@@ -15,11 +16,15 @@ const { Pool } = pg;
 const PORT = Number(process.env.PORT || 8080);
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET || JWT_SECRET.length < 32) throw new Error('JWT_SECRET must be set to a random value of at least 32 characters.');
-const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: true } : undefined });
-pool.on('error', error => console.error('Idle PostgreSQL client error:', error.message));
+const serverContext = new AsyncLocalStorage();
+const poolOptions = url => ({ connectionString:url, ssl:process.env.PGSSL==='true'?{rejectUnauthorized:true}:undefined });
+const pools = { az1:new Pool(poolOptions(process.env.AZ_DATABASE_URL || process.env.DATABASE_URL)) };
+if(process.env.TR_DATABASE_URL) pools.tr1=new Pool(poolOptions(process.env.TR_DATABASE_URL));
+for(const [id,p] of Object.entries(pools)){p.on('error',error=>console.error('PostgreSQL '+id+' idle client error:',error.message));}
+function activePool(){const id=serverContext.getStore()?.serverId||'az1';const selected=pools[id];if(!selected)throw Object.assign(new Error('Bu server hələ aktiv deyil. TR_DATABASE_URL konfiqurasiya edilməlidir.'),{code:'SERVER_UNAVAILABLE'});return selected;}
+const pool={query:(...args)=>activePool().query(...args),connect:(...args)=>activePool().connect(...args),end:async()=>Promise.all(Object.values(pools).map(p=>p.end()))};
 const schema = await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8');
-await pool.query(schema);
-console.log('Database schema is ready.');
+for(const [id,p] of Object.entries(pools)){await p.query(schema);console.log('Database schema ready for '+id+'.');}
 
 const app = express();
 app.disable('x-powered-by');
@@ -31,6 +36,12 @@ app.use(cors({
   maxAge: 600
 }));
 app.use(express.json({ limit: '16kb' }));
+app.use((req,res,next)=>{
+ const requested=String(req.headers['x-game-server']||'az1').toLowerCase();
+ if(!['az1','tr1'].includes(requested))return res.status(400).json({error:'Server seçimi yanlışdır.'});
+ if(!pools[requested])return res.status(503).json({error:requested==='tr1'?'TR#1 serveri hələ ayrıca DATABASE_URL ilə aktiv edilməyib.':'Server hazır deyil.'});
+ serverContext.run({serverId:requested},()=>{req.serverId=requested;next();});
+});
 
 // IP üzrə sliding-window limit: giriş cəhdlərini və profil API-sini qoruyur.
 function rateLimit({ windowMs, max, message }) {
@@ -70,7 +81,7 @@ app.use('/api/messages',apiLimiter);
 app.use('/api/moderation',apiLimiter);
 
 app.get('/health', async (_req, res) => {
-  try { await pool.query('SELECT 1'); res.json({ ok: true, service: 'az-life-rp' }); }
+  try { await pool.query('SELECT 1'); res.json({ ok: true, service: 'az-life-rp', server: req.serverId }); }
   catch { res.status(503).json({ ok: false }); }
 });
 
@@ -83,7 +94,7 @@ app.post('/api/auth/register', async (req, res) => {
     const hash = await bcrypt.hash(password, 12);
     const result = await pool.query('INSERT INTO players(username,password_hash) VALUES($1,$2) RETURNING id,username', [username, hash]);
     const player = result.rows[0];
-    const token = jwt.sign({ sub: String(player.id), username: player.username }, JWT_SECRET, { expiresIn: '7d', issuer: 'az-life-rp' });
+    const token = jwt.sign({ sub: String(player.id), username: player.username, serverId:req.serverId }, JWT_SECRET, { expiresIn: '7d', issuer: 'az-life-rp' });
     res.status(201).json({ token, player });
   } catch (error) {
     if (error.code === '23505') return res.status(409).json({ error: 'Bu istifadəçi adı artıq mövcuddur.' });
@@ -109,6 +120,7 @@ function requireAuth(req, res, next) {
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   try {
     req.player = jwt.verify(token, JWT_SECRET, { issuer: 'az-life-rp' });
+    if(req.player.serverId!==req.serverId)throw new Error('Server mismatch');
     next();
   } catch { res.status(401).json({ error: 'Sessiya etibarsızdır. Yenidən daxil olun.' }); }
 }
@@ -364,13 +376,15 @@ function guestBroadcast(room, data, except = null) {
 function guestSnapshot(room) {
   return [...(guestRooms.get(room)?.values() || [])].map(p => ({ id:p.id, name:p.name, x:p.x, z:p.z, h:p.h, car:p.car, look:p.look }));
 }
-guestWss.on('connection', ws => {
+guestWss.on('connection', (ws,req) => {
   if (guestClients.size >= 50) { guestSend(ws, { type:'error', message:'Server doludur. Bir az sonra yenidən yoxla.' }); ws.close(1013, 'Server full'); return; }
   ws.on('message', raw => {
     let msg; try { msg = JSON.parse(raw.toString()); } catch { return; }
     if (!msg || typeof msg.type !== 'string') return;
     if (msg.type === 'join' && !guestClients.has(ws)) {
-      const room = String(msg.room || 'baku-1').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'baku-1';
+      const serverId=String(new URL(req.url,'http://localhost').searchParams.get('server')||'az1').toLowerCase();
+      if(!['az1','tr1'].includes(serverId))return guestSend(ws,{type:'error',message:'Server seçimi yanlışdır.'});
+      const room = serverId+':'+(String(msg.room || 'baku-1').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'baku-1');
       const look = msg.look && typeof msg.look === 'object' ? {
         skin: Math.max(0,Math.min(3,Number(msg.look.skin)||0)),
         hair: Math.max(0,Math.min(3,Number(msg.look.hair)||0)),
@@ -410,14 +424,14 @@ guestWss.on('connection', ws => {
 });
 
 server.on('upgrade',(req,socket,head)=>{
- const path=req.url?.split('?')[0];
+ const parsed=new URL(req.url||'/', 'http://localhost');const path=parsed.pathname;
  if(path==='/guest')return guestWss.handleUpgrade(req,socket,head,ws=>guestWss.emit('connection',ws,req));
  if(path!=='/ws')return socket.destroy();
  wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));
 });
 wss.on('connection',async(ws,req)=>{
- const url=new URL(req.url,'http://localhost');let payload;try{payload=jwt.verify(url.searchParams.get('token')||'',JWT_SECRET,{issuer:'az-life-rp'});}catch{ws.close(1008,'Authentication required');return;}
- const q=await pool.query(`SELECT p.username,p.role,p.muted_until,COALESCE(pp.vehicle IS NOT NULL,false) AS has_vehicle,COALESCE(pp.selected_vehicle,'default') AS selected_vehicle,COALESCE(pp.fuel,100) AS fuel FROM players p LEFT JOIN player_profiles pp ON pp.player_id=p.id WHERE p.id=$1`,[payload.sub]).catch(()=>({rows:[]}));
+ const url=new URL(req.url,'http://localhost');let payload;try{payload=jwt.verify(url.searchParams.get('token')||'',JWT_SECRET,{issuer:'az-life-rp'});if(!['az1','tr1'].includes(payload.serverId)||payload.serverId!==url.searchParams.get('server'))throw new Error('Server mismatch');}catch{ws.close(1008,'Authentication required');return;}
+ const q=await serverContext.run({serverId:payload.serverId},()=>pool.query(`SELECT p.username,p.role,p.muted_until,COALESCE(pp.vehicle IS NOT NULL,false) AS has_vehicle,COALESCE(pp.selected_vehicle,'default') AS selected_vehicle,COALESCE(pp.fuel,100) AS fuel FROM players p LEFT JOIN player_profiles pp ON pp.player_id=p.id WHERE p.id=$1`,[payload.sub])).catch(()=>({rows:[]}));
  if(!q.rows.length){ws.close(1008,'Account unavailable');return;}const row=q.rows[0],player={id:String(payload.sub),username:row.username,x:0,y:0,z:0,yaw:0,driving:false,vehicleModel:row.selected_vehicle,hasVehicle:row.has_vehicle,fuel:Number(row.fuel),fuelElapsed:0,speed:0,role:row.role,mutedUntil:row.muted_until};
  for(const [other,info] of clients)if(info.id===player.id)other.close(4000,'Signed in elsewhere');
  const state={lastChat:0,lastPos:0};ws.isAlive=true;ws.on('pong',()=>ws.isAlive=true);clients.set(ws,player);visiblePlayers.set(ws,new Set());send(ws,{type:'welcome',player,online:clients.size});sendNearby(ws,player);broadcast({type:'presence',username:player.username,online:clients.size},ws);
