@@ -122,7 +122,7 @@ CREATE INDEX IF NOT EXISTS faction_members_faction_idx ON faction_members(factio
 CREATE TABLE IF NOT EXISTS faction_applications (
   id BIGSERIAL PRIMARY KEY,
   player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
-  faction_key VARCHAR(24) NOT NULL CHECK (faction_key IN ('police','ems','mechanic','taxi','courier')),
+  faction_key VARCHAR(24) NOT NULL CHECK (faction_key IN ('police','ems','mechanic','taxi','courier','news')),
   note VARCHAR(240) NOT NULL DEFAULT '',
   status VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
