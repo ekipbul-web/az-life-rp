@@ -175,9 +175,13 @@ function gas(g) {
       const free = car.company;
       for (const L of [10, 25, 'Tam']) {
         const need = car.spec.tank - car.fuel, liters = L === 'Tam' ? need : Math.min(L, need), cost = free ? 0 : liters * price;
-        b.appendChild(itemRow('⛽', L === 'Tam' ? 'Tam doldur' : `${L} litr`, `${liters.toFixed(1)} L`, Math.round(cost * 100) / 100, 'Doldur', () => {
+        b.appendChild(itemRow('⛽', L === 'Tam' ? 'Tam doldur' : `${L} litr`, free ? `${liters.toFixed(1)} L · şirkət hesabına` : 'Serverdə tam doldurma · 300 ₼', free ? 0 : 300, 'Doldur', async(button) => {
           if (liters < 0.1) return UI.toast('Bak artıq doludur.');
-          if(free){car.fuel=Math.min(car.spec.tank,car.fuel+liters);render();return;} UI.toast('Yanacağı doldurmaq üçün avtomobildən düş və nasosun yanında dayan. Serverdə tam doldurma 300 ₼-dir.');
+          if(free){car.fuel=Math.min(car.spec.tank,car.fuel+liters);render();return;}
+          if(button)button.disabled=true;
+          try{const data=await accountApi('/api/profile/fuel/refill',{method:'POST',body:'{}'});g.S.cash=Number(data.profile.cash);car.fuel=Math.min(car.spec.tank,Number(data.profile.fuel)||100);g.save();sfx.buy();render();g.fuelWarnedReset&&g.fuelWarnedReset();UI.toast('Yanacaq serverdə tam dolduruldu.','ok');}
+          catch(error){UI.toast(error.message,'err');}
+          finally{if(button)button.disabled=false;}
         }));
       }
     };
@@ -201,6 +205,13 @@ function courier(g) {
 
 function home(g) {
   UI.openModal('🏠 Ev', (b) => {
+    const rent=h('div','muted','Ev kirayəsi: 1,200 ₼ · server hesabında saxlanılır.');b.appendChild(rent);
+    b.appendChild(itemRow('🏠','Mərkəz mənzili','Daimi oyun profili üçün ev kirayələ',1200,'Kirayələ',async(button)=>{
+      if(button)button.disabled=true;
+      try{const data=await accountApi('/api/profile/home/rent',{method:'POST',body:'{}'});g.S.cash=Number(data.profile.cash);g.S.home=data.profile.home;g.save();sfx.buy();UI.toast('🏠 Mənzil kirayələndi!','ok');rent.textContent='🏠 '+data.profile.home+' — aktiv';}
+      catch(error){UI.toast(error.message,'err');}
+      finally{if(button)button.disabled=false;}
+    }));
     b.appendChild(itemRow('🛏', 'Yat', 'Səhər 07:00-a qədər, enerji dolur', null, 'Yat', () => {
       if (g.S.energy > 70 && g.hour > 6 && g.hour < 21) return UI.toast('Hələ yuxun gəlmir.');
       UI.closeModal(); g.cancelMission(true);
