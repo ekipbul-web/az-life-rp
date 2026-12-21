@@ -7,6 +7,7 @@ import jwt from 'jsonwebtoken';
 import pg from 'pg';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFile } from 'node:fs/promises';
 import { WebSocketServer, WebSocket } from 'ws';
 import { normalizeUsername, isMovementPlausible, isNearPosition, missionPayout } from './game-rules.js';
@@ -15,11 +16,15 @@ const { Pool } = pg;
 const PORT = Number(process.env.PORT || 8080);
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET || JWT_SECRET.length < 32) throw new Error('JWT_SECRET must be set to a random value of at least 32 characters.');
-const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: true } : undefined });
-pool.on('error', error => console.error('Idle PostgreSQL client error:', error.message));
+const serverContext = new AsyncLocalStorage();
+const poolOptions = url => ({ connectionString:url, ssl:process.env.PGSSL==='true'?{rejectUnauthorized:true}:undefined });
+const pools = { az1:new Pool(poolOptions(process.env.AZ_DATABASE_URL || process.env.DATABASE_URL)) };
+if(process.env.TR_DATABASE_URL) pools.tr1=new Pool(poolOptions(process.env.TR_DATABASE_URL));
+for(const [id,p] of Object.entries(pools)){p.on('error',error=>console.error('PostgreSQL '+id+' idle client error:',error.message));}
+function activePool(){const id=serverContext.getStore()?.serverId||'az1';const selected=pools[id];if(!selected)throw Object.assign(new Error('Bu server hələ aktiv deyil. TR_DATABASE_URL konfiqurasiya edilməlidir.'),{code:'SERVER_UNAVAILABLE'});return selected;}
+const pool={query:(...args)=>activePool().query(...args),connect:(...args)=>activePool().connect(...args),end:async()=>Promise.all(Object.values(pools).map(p=>p.end()))};
 const schema = await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8');
-await pool.query(schema);
-console.log('Database schema is ready.');
+for(const [id,p] of Object.entries(pools)){await p.query(schema);console.log('Database schema ready for '+id+'.');}
 
 const app = express();
 app.disable('x-powered-by');
@@ -31,6 +36,12 @@ app.use(cors({
   maxAge: 600
 }));
 app.use(express.json({ limit: '16kb' }));
+app.use((req,res,next)=>{
+ const requested=String(req.headers['x-game-server']||'az1').toLowerCase();
+ if(!['az1','tr1'].includes(requested))return res.status(400).json({error:'Server seçimi yanlışdır.'});
+ if(!pools[requested])return res.status(503).json({error:requested==='tr1'?'TR#1 serveri hələ ayrıca DATABASE_URL ilə aktiv edilməyib.':'Server hazır deyil.'});
+ serverContext.run({serverId:requested},()=>{req.serverId=requested;next();});
+});
 
 // IP üzrə sliding-window limit: giriş cəhdlərini və profil API-sini qoruyur.
 function rateLimit({ windowMs, max, message }) {
@@ -70,7 +81,7 @@ app.use('/api/messages',apiLimiter);
 app.use('/api/moderation',apiLimiter);
 
 app.get('/health', async (_req, res) => {
-  try { await pool.query('SELECT 1'); res.json({ ok: true, service: 'az-life-rp' }); }
+  try { await pool.query('SELECT 1'); res.json({ ok: true, service: 'az-life-rp', server: req.serverId }); }
   catch { res.status(503).json({ ok: false }); }
 });
 
@@ -83,7 +94,7 @@ app.post('/api/auth/register', async (req, res) => {
     const hash = await bcrypt.hash(password, 12);
     const result = await pool.query('INSERT INTO players(username,password_hash) VALUES($1,$2) RETURNING id,username', [username, hash]);
     const player = result.rows[0];
-    const token = jwt.sign({ sub: String(player.id), username: player.username }, JWT_SECRET, { expiresIn: '7d', issuer: 'az-life-rp' });
+    const token = jwt.sign({ sub: String(player.id), username: player.username, serverId:req.serverId }, JWT_SECRET, { expiresIn: '7d', issuer: 'az-life-rp' });
     res.status(201).json({ token, player });
   } catch (error) {
     if (error.code === '23505') return res.status(409).json({ error: 'Bu istifadəçi adı artıq mövcuddur.' });
@@ -98,7 +109,7 @@ app.post('/api/auth/login', async (req, res) => {
     const result = await pool.query('SELECT id,username,password_hash FROM players WHERE lower(username)=lower($1) ORDER BY id ASC LIMIT 1', [username]);
     const player = result.rows[0];
     if (!player || !(await bcrypt.compare(password, player.password_hash))) return res.status(401).json({ error: 'İstifadəçi adı və ya şifrə yanlışdır.' });
-    const token = jwt.sign({ sub: String(player.id), username: player.username }, JWT_SECRET, { expiresIn: '7d', issuer: 'az-life-rp' });
+    const token = jwt.sign({ sub: String(player.id), username: player.username, serverId:req.serverId }, JWT_SECRET, { expiresIn: '7d', issuer: 'az-life-rp' });
     res.json({ token, player: { id: player.id, username: player.username } });
   } catch (error) { console.error('login failed', error.message); res.status(500).json({ error: 'Giriş mümkün olmadı.' }); }
 });
@@ -109,6 +120,7 @@ function requireAuth(req, res, next) {
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   try {
     req.player = jwt.verify(token, JWT_SECRET, { issuer: 'az-life-rp' });
+    if(req.player.serverId!==req.serverId)throw new Error('Server mismatch');
     next();
   } catch { res.status(401).json({ error: 'Sessiya etibarsızdır. Yenidən daxil olun.' }); }
 }
@@ -348,12 +360,12 @@ const CHAT_MIN_INTERVAL=700,CHAT_FILTER=/\b(fuck|shit|bitch|asshole|bastard|oros
 const VEHICLE_IDS=new Set(['default','bmw1','bmw3']);
 function onlinePlayer(id){for(const p of clients.values())if(p.id===String(id))return p;return null;}
 function send(ws,data){if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(data));}
-function broadcast(data,except=null){const raw=JSON.stringify(data);for(const c of wss.clients)if(c!==except&&c.readyState===WebSocket.OPEN)c.send(raw);}
+function broadcast(data,except=null,serverId=null){const raw=JSON.stringify(data);for(const ws of wss.clients){const p=clients.get(ws);if(ws!==except&&ws.readyState===WebSocket.OPEN&&(!serverId||p?.serverId===serverId))ws.send(raw);}}
 function nearbyBroadcast(ws,player){
  const raw=JSON.stringify({type:'player_position',player});
- for(const [targetWs,target] of clients){if(targetWs===ws)continue;const visible=visiblePlayers.get(targetWs)||new Set(),d=Math.hypot(target.x-player.x,target.z-player.z);if(d<=140){send(targetWs,{type:'player_position',player});visible.add(player.username);}else if(visible.has(player.username)){send(targetWs,{type:'player_left',username:player.username});visible.delete(player.username);}visiblePlayers.set(targetWs,visible);}
+ for(const [targetWs,target] of clients){if(targetWs===ws||target.serverId!==player.serverId)continue;const visible=visiblePlayers.get(targetWs)||new Set(),d=Math.hypot(target.x-player.x,target.z-player.z);if(d<=140){send(targetWs,{type:'player_position',player});visible.add(player.username);}else if(visible.has(player.username)){send(targetWs,{type:'player_left',username:player.username});visible.delete(player.username);}visiblePlayers.set(targetWs,visible);}
 }
-function sendNearby(ws,player){for(const [otherWs,other] of clients)if(otherWs!==ws&&Math.hypot(other.x-player.x,other.z-player.z)<=140){send(ws,{type:'player_position',player:other});const set=visiblePlayers.get(ws)||new Set();set.add(other.username);visiblePlayers.set(ws,set);}}
+function sendNearby(ws,player){for(const [otherWs,other] of clients)if(otherWs!==ws&&other.serverId===player.serverId&&Math.hypot(other.x-player.x,other.z-player.z)<=140){send(ws,{type:'player_position',player:other});const set=visiblePlayers.get(ws)||new Set();set.add(other.username);visiblePlayers.set(ws,set);}}
 const guestWss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
 const guestRooms = new Map();
 const guestClients = new Map();
@@ -364,13 +376,15 @@ function guestBroadcast(room, data, except = null) {
 function guestSnapshot(room) {
   return [...(guestRooms.get(room)?.values() || [])].map(p => ({ id:p.id, name:p.name, x:p.x, z:p.z, h:p.h, car:p.car, look:p.look }));
 }
-guestWss.on('connection', ws => {
+guestWss.on('connection', (ws,req) => {
   if (guestClients.size >= 50) { guestSend(ws, { type:'error', message:'Server doludur. Bir az sonra yenidən yoxla.' }); ws.close(1013, 'Server full'); return; }
   ws.on('message', raw => {
     let msg; try { msg = JSON.parse(raw.toString()); } catch { return; }
     if (!msg || typeof msg.type !== 'string') return;
     if (msg.type === 'join' && !guestClients.has(ws)) {
-      const room = String(msg.room || 'baku-1').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'baku-1';
+      const serverId=String(new URL(req.url,'http://localhost').searchParams.get('server')||'az1').toLowerCase();
+      if(!['az1','tr1'].includes(serverId))return guestSend(ws,{type:'error',message:'Server seçimi yanlışdır.'});
+      const room = serverId+':'+(String(msg.room || 'baku-1').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'baku-1');
       const look = msg.look && typeof msg.look === 'object' ? {
         skin: Math.max(0,Math.min(3,Number(msg.look.skin)||0)),
         hair: Math.max(0,Math.min(3,Number(msg.look.hair)||0)),
@@ -410,37 +424,37 @@ guestWss.on('connection', ws => {
 });
 
 server.on('upgrade',(req,socket,head)=>{
- const path=req.url?.split('?')[0];
+ const parsed=new URL(req.url||'/', 'http://localhost');const path=parsed.pathname;
  if(path==='/guest')return guestWss.handleUpgrade(req,socket,head,ws=>guestWss.emit('connection',ws,req));
  if(path!=='/ws')return socket.destroy();
  wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));
 });
 wss.on('connection',async(ws,req)=>{
- const url=new URL(req.url,'http://localhost');let payload;try{payload=jwt.verify(url.searchParams.get('token')||'',JWT_SECRET,{issuer:'az-life-rp'});}catch{ws.close(1008,'Authentication required');return;}
- const q=await pool.query(`SELECT p.username,p.role,p.muted_until,COALESCE(pp.vehicle IS NOT NULL,false) AS has_vehicle,COALESCE(pp.selected_vehicle,'default') AS selected_vehicle,COALESCE(pp.fuel,100) AS fuel FROM players p LEFT JOIN player_profiles pp ON pp.player_id=p.id WHERE p.id=$1`,[payload.sub]).catch(()=>({rows:[]}));
+ const url=new URL(req.url,'http://localhost');let payload;try{payload=jwt.verify(url.searchParams.get('token')||'',JWT_SECRET,{issuer:'az-life-rp'});if(!['az1','tr1'].includes(payload.serverId)||payload.serverId!==url.searchParams.get('server'))throw new Error('Server mismatch');}catch{ws.close(1008,'Authentication required');return;}
+ const q=await serverContext.run({serverId:payload.serverId},()=>pool.query(`SELECT p.username,p.role,p.muted_until,COALESCE(pp.vehicle IS NOT NULL,false) AS has_vehicle,COALESCE(pp.selected_vehicle,'default') AS selected_vehicle,COALESCE(pp.fuel,100) AS fuel FROM players p LEFT JOIN player_profiles pp ON pp.player_id=p.id WHERE p.id=$1`,[payload.sub])).catch(()=>({rows:[]}));
  if(!q.rows.length){ws.close(1008,'Account unavailable');return;}const row=q.rows[0],player={id:String(payload.sub),username:row.username,x:0,y:0,z:0,yaw:0,driving:false,vehicleModel:row.selected_vehicle,hasVehicle:row.has_vehicle,fuel:Number(row.fuel),fuelElapsed:0,speed:0,role:row.role,mutedUntil:row.muted_until};
  for(const [other,info] of clients)if(info.id===player.id)other.close(4000,'Signed in elsewhere');
- const state={lastChat:0,lastPos:0};ws.isAlive=true;ws.on('pong',()=>ws.isAlive=true);clients.set(ws,player);visiblePlayers.set(ws,new Set());send(ws,{type:'welcome',player,online:clients.size});sendNearby(ws,player);broadcast({type:'presence',username:player.username,online:clients.size},ws);
- ws.on('message',async raw=>{
+ const state={lastChat:0,lastPos:0};player.serverId=payload.serverId;ws.isAlive=true;ws.on('pong',()=>ws.isAlive=true);clients.set(ws,player);visiblePlayers.set(ws,new Set());send(ws,{type:'welcome',player,online:clients.size});sendNearby(ws,player);broadcast({type:'presence',username:player.username,online:[...clients.values()].filter(p=>p.serverId===player.serverId).length},ws,player.serverId);
+ ws.on('message',raw=>serverContext.run({serverId:payload.serverId},async()=>{
   let msg;try{msg=JSON.parse(raw.toString());}catch{return send(ws,{type:'error',error:'Invalid JSON'});}
   if(msg.type==='chat'){
    const text=String(msg.text||'').trim().slice(0,500);if(!text)return;const now=Date.now();if(now-state.lastChat<CHAT_MIN_INTERVAL)return send(ws,{type:'error',error:'Çox sürətli yazırsınız.'});state.lastChat=now;
    if(player.mutedUntil&&new Date(player.mutedUntil).getTime()>now)return send(ws,{type:'error',error:'Çatda müvəqqəti susdurulmusan.'});if(CHAT_FILTER.test(text))return send(ws,{type:'error',error:'Mesaj qaydalarına uyğun deyil.'});
-   if(text.startsWith('/w ')){const parts=text.slice(3).split(/\s+/),name=parts.shift(),body=parts.join(' ').slice(0,450);if(!name||!body)return send(ws,{type:'error',error:'İstifadə: /w istifadəçi mesaj'});const target=[...clients.entries()].find(([,p])=>p.username.toLowerCase()===name.toLowerCase());if(!target)return send(ws,{type:'error',error:'Oyunçu onlayn deyil.'});try{await pool.query('INSERT INTO private_messages(sender_id,receiver_id,message) VALUES($1,$2,$3)',[player.id,target[1].id,body]);send(ws,{type:'private_message',from:player.username,text:body});send(target[0],{type:'private_message',from:player.username,text:body});}catch{send(ws,{type:'error',error:'Şəxsi mesaj göndərilmədi.'});}return;}
+   if(text.startsWith('/w ')){const parts=text.slice(3).split(/\s+/),name=parts.shift(),body=parts.join(' ').slice(0,450);if(!name||!body)return send(ws,{type:'error',error:'İstifadə: /w istifadəçi mesaj'});const target=[...clients.entries()].find(([,p])=>p.serverId===player.serverId&&p.username.toLowerCase()===name.toLowerCase());if(!target)return send(ws,{type:'error',error:'Oyunçu onlayn deyil.'});try{await pool.query('INSERT INTO private_messages(sender_id,receiver_id,message) VALUES($1,$2,$3)',[player.id,target[1].id,body]);send(ws,{type:'private_message',from:player.username,text:body});send(target[0],{type:'private_message',from:player.username,text:body});}catch{send(ws,{type:'error',error:'Şəxsi mesaj göndərilmədi.'});}return;}
    if(text.startsWith('/report ')){const parts=text.slice(8).split(/\s+/),name=parts.shift(),reason=parts.join(' ').slice(0,300);if(!name||!reason)return send(ws,{type:'error',error:'İstifadə: /report istifadəçi səbəb'});try{const t=await pool.query('SELECT id FROM players WHERE lower(username)=lower($1)',[name]);if(!t.rowCount)return send(ws,{type:'error',error:'Oyunçu tapılmadı.'});await pool.query('INSERT INTO player_reports(reporter_id,reported_id,reason) VALUES($1,$2,$3)',[player.id,t.rows[0].id,reason]);return send(ws,{type:'system',text:'Şikayət göndərildi.'});}catch{return send(ws,{type:'error',error:'Şikayət göndərilmədi.'});}}
-   if(text.startsWith('/mute ')){if(player.role!=='admin')return send(ws,{type:'error',error:'Bu əmr yalnız admin üçündür.'});const [name,rawMin]=text.slice(6).split(/\s+/),mins=Math.min(1440,Math.max(1,Number(rawMin)||10));try{const r=await pool.query("UPDATE players SET muted_until=NOW()+($2::text||' minutes')::interval WHERE lower(username)=lower($1) RETURNING username",[name,mins]);if(!r.rowCount)return send(ws,{type:'error',error:'Oyunçu tapılmadı.'});const target=[...clients.entries()].find(([,p])=>p.username.toLowerCase()===name.toLowerCase());if(target)target[1].mutedUntil=new Date(Date.now()+mins*60000).toISOString();return send(ws,{type:'system',text:r.rows[0].username+' susduruldu.'});}catch{return send(ws,{type:'error',error:'Mute əmri uğursuz oldu.'});}}
-   try{await pool.query('INSERT INTO chat_messages(player_id,username,message) VALUES($1,$2,$3)',[player.id,player.username,text]);broadcast({type:'chat',username:player.username,text,at:new Date().toISOString()});}catch{send(ws,{type:'error',error:'Mesaj göndərilmədi.'});}
+   if(text.startsWith('/mute ')){if(player.role!=='admin')return send(ws,{type:'error',error:'Bu əmr yalnız admin üçündür.'});const [name,rawMin]=text.slice(6).split(/\s+/),mins=Math.min(1440,Math.max(1,Number(rawMin)||10));try{const r=await pool.query("UPDATE players SET muted_until=NOW()+($2::text||' minutes')::interval WHERE lower(username)=lower($1) RETURNING username",[name,mins]);if(!r.rowCount)return send(ws,{type:'error',error:'Oyunçu tapılmadı.'});const target=[...clients.entries()].find(([,p])=>p.serverId===player.serverId&&p.username.toLowerCase()===name.toLowerCase());if(target)target[1].mutedUntil=new Date(Date.now()+mins*60000).toISOString();return send(ws,{type:'system',text:r.rows[0].username+' susduruldu.'});}catch{return send(ws,{type:'error',error:'Mute əmri uğursuz oldu.'});}}
+   try{await pool.query('INSERT INTO chat_messages(player_id,username,message) VALUES($1,$2,$3)',[player.id,player.username,text]);broadcast({type:'chat',username:player.username,text,at:new Date().toISOString()},ws,player.serverId);}catch{send(ws,{type:'error',error:'Mesaj göndərilmədi.'});}
   }else if(msg.type==='position'){
    const p=msg.position||{},v=[p.x,p.y,p.z].map(Number);if(!v.every(Number.isFinite)||Math.abs(v[0])>92||Math.abs(v[2])>92||v[1]<-2||v[1]>10)return send(ws,{type:'position_reset',x:player.x,z:player.z});const now=Date.now();let speed=0;
    if(state.lastPos){const dt=Math.max(.05,(now-state.lastPos)/1000),max=player.driving?26:10,dist=Math.hypot(v[0]-player.x,v[2]-player.z);if(!isMovementPlausible(player,{x:v[0],z:v[2]},dt,max))return send(ws,{type:'position_reset',x:player.x,z:player.z});speed=dist/dt;}
    state.lastPos=now;[player.x,player.y,player.z]=v;player.driving=Boolean(msg.driving&&player.hasVehicle&&player.fuel>0);player.vehicleModel=VEHICLE_IDS.has(msg.vehicleModel)?msg.vehicleModel:player.vehicleModel;player.speed=Math.min(26,speed);player.yaw=Number.isFinite(Number(msg.yaw))?Number(msg.yaw):0;if(player.fuel<=0){player.driving=false;player.speed=0;send(ws,{type:'fuel_empty'});}nearbyBroadcast(ws,player);
-  }else if(msg.type==='emote'){const emote=String(msg.emote||'');if(!['dance','sit','wave'].includes(emote)||player.driving)return;broadcast({type:'player_emote',username:player.username,emote},ws);}
-  else if(msg.type==='voice_signal'){const target=[...clients.entries()].find(([,p])=>p.username===msg.to);if(target)send(target[0],{type:'voice_signal',from:player.username,signal:msg.signal});}
- });
- ws.on('close',()=>{clients.delete(ws);visiblePlayers.delete(ws);for(const [target,set] of visiblePlayers)if(set.has(player.username)){set.delete(player.username);send(target,{type:'player_left',username:player.username});}broadcast({type:'presence',username:player.username,online:clients.size});});
+  }else if(msg.type==='emote'){const emote=String(msg.emote||'');if(!['dance','sit','wave'].includes(emote)||player.driving)return;broadcast({type:'player_emote',username:player.username,emote},ws,player.serverId);}
+  else if(msg.type==='voice_signal'){const target=[...clients.entries()].find(([,p])=>p.serverId===player.serverId&&p.username===msg.to);if(target)send(target[0],{type:'voice_signal',from:player.username,signal:msg.signal});}
+ }));
+ ws.on('close',()=>{clients.delete(ws);visiblePlayers.delete(ws);for(const [target,set] of visiblePlayers)if(set.has(player.username)){set.delete(player.username);send(target,{type:'player_left',username:player.username});}broadcast({type:'presence',username:player.username,online:[...clients.values()].filter(p=>p.serverId===player.serverId).length},null,player.serverId);});
  ws.on('error',()=>ws.terminate());
 });
-const fuelTicker=setInterval(async()=>{for(const [ws,p] of clients){if(!p.driving||p.speed<1||ws.readyState!==WebSocket.OPEN)continue;p.fuelElapsed+=10*Math.min(1,p.speed/8);const units=Math.floor(p.fuelElapsed/90);if(!units)continue;p.fuelElapsed-=units*90;try{const r=await pool.query('UPDATE player_profiles SET fuel=GREATEST(0,fuel-$2),updated_at=NOW() WHERE player_id=$1 RETURNING fuel',[p.id,units]);p.fuel=Number(r.rows[0]?.fuel??0);send(ws,{type:'fuel_update',fuel:p.fuel});if(!p.fuel){p.driving=false;p.speed=0;send(ws,{type:'fuel_empty'});}}catch(error){console.error('fuel ticker failed',error.message);}}},10000);fuelTicker.unref();
+const fuelTicker=setInterval(async()=>{for(const [ws,p] of clients){if(!p.driving||p.speed<1||ws.readyState!==WebSocket.OPEN)continue;p.fuelElapsed+=10*Math.min(1,p.speed/8);const units=Math.floor(p.fuelElapsed/90);if(!units)continue;p.fuelElapsed-=units*90;try{const r=await serverContext.run({serverId:p.serverId||'az1'},()=>pool.query('UPDATE player_profiles SET fuel=GREATEST(0,fuel-$2),updated_at=NOW() WHERE player_id=$1 RETURNING fuel',[p.id,units]));p.fuel=Number(r.rows[0]?.fuel??0);send(ws,{type:'fuel_update',fuel:p.fuel});if(!p.fuel){p.driving=false;p.speed=0;send(ws,{type:'fuel_empty'});}}catch(error){console.error('fuel ticker failed',error.message);}}},10000);fuelTicker.unref();
 const heartbeat = setInterval(() => {
   for (const ws of wss.clients) {
     if (ws.isAlive === false) { ws.terminate(); continue; }
