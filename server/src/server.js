@@ -394,6 +394,11 @@ guestWss.on('connection', ws => {
       const vehicleId=String(msg.vehicle?.id||'');
       p.car=['modern','wedge'].includes(vehicleId)?{id:vehicleId,x,z,h}:null;
       guestBroadcast(p.room,{type:'state',player:{id:p.id,x,z,h,car:p.car}},ws);
+    } else if(msg.type==='voice_signal'){
+      const targetId=String(msg.to||''),target=[...guestClients.entries()].find(([,other])=>other.id===targetId);
+      if(!target||target[1].room!==p.room||Math.hypot(target[1].x-p.x,target[1].z-p.z)>40)return;
+      const signal=msg.signal;if(!signal||!['offer','answer','ice'].includes(signal.type)||JSON.stringify(signal).length>12000)return;
+      guestSend(target[0],{type:'voice_signal',from:p.id,signal});
     } else if(msg.type==='chat'){
       const now=Date.now(); if(now-p.lastChat<900)return; p.lastChat=now;
       const text=String(msg.text||'').replace(/[<>]/g,'').trim().slice(0,120);

@@ -3,6 +3,9 @@ set -euo pipefail
 APP=android/app/src/main
 MANIFEST=$APP/AndroidManifest.xml
 
+# Microphone permissions for proximity voice chat.
+sed -i '/<application/i\    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />' "$MANIFEST"
+
 # 1) Landscape + keep state on rotation/config changes
 sed -i 's#<activity#<activity android:screenOrientation="sensorLandscape"#' "$MANIFEST"
 
