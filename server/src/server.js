@@ -169,7 +169,7 @@ async function ensureProfile(playerId) {
   await pool.query('INSERT INTO player_profiles(player_id) VALUES($1) ON CONFLICT(player_id) DO NOTHING', [playerId]);
 }
 function profilePayload(row) {
-  return { cash: row.cash, bank: row.bank, job: row.job, taskProgress: row.task_progress, home: row.home, vehicle: row.vehicle, selectedVehicle: row.selected_vehicle || 'default', missionCount: Number(row.mission_completed_count || 0), fuel: row.fuel, license: Boolean(row.has_license), hair: row.hair, outfit: row.outfit };
+  return { cash: row.cash, bank: row.bank, job: row.job, taskProgress: row.task_progress, home: row.home, vehicle: row.vehicle, selectedVehicle: row.selected_vehicle || 'modern', missionCount: Number(row.mission_completed_count || 0), fuel: row.fuel, license: Boolean(row.has_license), hair: row.hair, outfit: row.outfit };
 }
 app.get('/api/profile', requireAuth, async (req, res) => {
   try {
@@ -209,9 +209,9 @@ app.get('/api/profile/game-state', requireAuth, async (req,res) => {
     const r=await pool.query('SELECT game_state,cash,bank,job,home,vehicle,selected_vehicle,fuel,has_license,hair,outfit FROM player_profiles WHERE player_id=$1',[req.player.sub]);
     const row=r.rows[0], state=row?.game_state;
     if(!state)return res.json({state:null,profile:profilePayload(row)});
-    const canonical={...state,cash:Number(row.cash),bank:Number(row.bank),job:row.job,home:row.home,vehicle:row.vehicle,selectedVehicle:row.selected_vehicle||'default',fuel:Number(row.fuel),license:Boolean(row.has_license),look:{...(state.look||{}),hair:row.hair,outfit:row.outfit}};
+    const canonical={...state,cash:Number(row.cash),bank:Number(row.bank),job:row.job,home:row.home,vehicle:row.vehicle,selectedVehicle:row.selected_vehicle||'modern',fuel:Number(row.fuel),license:Boolean(row.has_license),look:{...(state.look||{}),hair:row.hair,outfit:row.outfit}};
     // A client may save car positions, but cannot create vehicle ownership or more than one owned vehicle.
-    canonical.cars=row.vehicle&&Array.isArray(state.cars)?state.cars.slice(0,1).map(c=>({...c,id:row.selected_vehicle||'default',fuel:Number(row.fuel)})):[];
+    canonical.cars=row.vehicle&&Array.isArray(state.cars)?state.cars.slice(0,1).map(c=>({...c,id:row.selected_vehicle||'modern',fuel:Number(row.fuel)})):[];
     res.json({state:canonical,profile:profilePayload(row)});
   } catch(error){ console.error('game state load failed',error.message); res.status(500).json({error:'Oyun məlumatları yüklənmədi.'}); }
 });
@@ -227,7 +227,7 @@ app.patch('/api/profile/game-state', requireAuth, async (req,res) => {
     await ensureProfile(req.player.sub);
     const r=await pool.query('UPDATE player_profiles SET game_state=$2::jsonb,updated_at=NOW() WHERE player_id=$1 RETURNING cash,bank,job,home,vehicle,selected_vehicle,fuel,has_license,hair,outfit',[req.player.sub,JSON.stringify(safe)]);
     const row=r.rows[0];
-    res.json({ok:true,savedAt:new Date().toISOString(),profile:profilePayload(row),state:{...safe,cash:Number(row.cash),bank:Number(row.bank),job:row.job,home:row.home,vehicle:row.vehicle,selectedVehicle:row.selected_vehicle||'default',fuel:Number(row.fuel),cars:row.vehicle?safe.cars.map(c=>({...c,id:row.selected_vehicle||'default',fuel:Number(row.fuel)})):[]}});
+    res.json({ok:true,savedAt:new Date().toISOString(),profile:profilePayload(row),state:{...safe,cash:Number(row.cash),bank:Number(row.bank),job:row.job,home:row.home,vehicle:row.vehicle,selectedVehicle:row.selected_vehicle||'modern',fuel:Number(row.fuel),cars:row.vehicle?safe.cars.map(c=>({...c,id:row.selected_vehicle||'modern',fuel:Number(row.fuel)})):[]}});
   }
   catch(error){ console.error('game state save failed',error.message); res.status(500).json({error:'Oyun məlumatları serverə yazılmadı.'}); }
 });
@@ -429,7 +429,7 @@ app.post('/api/profile/vehicle/buy', requireAuth, async (req, res) => {
   } catch (error) { console.error('vehicle purchase failed', error.message); res.status(500).json({ error: 'Avtomobil alınmadı.' }); }
 });
 app.patch('/api/profile/vehicle/select',requireAuth,async(req,res)=>{
- const selected=String(req.body?.selectedVehicle||'default');if(!['default','bmw1','bmw3'].includes(selected))return res.status(400).json({error:'Avtomobil seçimi düzgün deyil.'});
+ const selected=String(req.body?.selectedVehicle||'default');if(!['modern','wedge'].includes(selected))return res.status(400).json({error:'Avtomobil seçimi düzgün deyil.'});
  try{await ensureProfile(req.player.sub);const r=await pool.query("UPDATE player_profiles SET selected_vehicle=$2,updated_at=NOW() WHERE player_id=$1 AND vehicle IS NOT NULL RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,has_license,hair,outfit",[req.player.sub,selected]);if(!r.rowCount)return res.status(409).json({error:'Əvvəl qarajdan avtomobil al.'});const online=onlinePlayer(req.player.sub);if(online)online.vehicleModel=selected;res.json({profile:profilePayload(r.rows[0])});}
  catch(error){console.error('vehicle selection failed',error.message);res.status(500).json({error:'Avtomobil seçimi yadda saxlanmadı.'});}
 });
