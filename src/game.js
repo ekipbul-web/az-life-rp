@@ -14,6 +14,7 @@ const SAVE_KEY = 'azerplife_save_v1', SET_KEY = 'azerplife_settings_v1';
 const FIN_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dist2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const cleanPersonName = (v) => String(v ?? '').replace(/[^\\p{L}\\p{M}\\s'-]/gu, '').replace(/\\s+/g, ' ').trim().slice(0, 30);
 
 export function defaultState() {
   let fin = ''; for (let i = 0; i < 7; i++) fin += FIN_CHARS[Math.floor(Math.random() * FIN_CHARS.length)];
@@ -89,6 +90,8 @@ export class Game {
   clearCars() { for (const c of this.cars) this.scene.remove(c.obj); this.cars = []; this.companyCar = null; }
 
   beginGame(S, fresh) {
+    S.name = cleanPersonName(S.name);
+    S.surname = cleanPersonName(S.surname);
     this.S = S; this.clearCars(); this.cancelMission(true);
     this.attachPlayer(S.look);
     const sp = this.world.spawn.home;
@@ -133,8 +136,8 @@ export class Game {
     UI.$('inJacket').checked = false; UI.$('inName').value = ''; UI.$('inSurname').value = ''; UI.$('inAge').value = 25; UI.$('ageVal').textContent = 25;
   }
   finishCreator() {
-    const name = UI.$('inName').value.trim(), surname = UI.$('inSurname').value.trim();
-    if (name.length < 2 || surname.length < 2) { UI.toast('Ad və soyad ən azı 2 hərf olmalıdır.', 'err'); return false; }
+    const name = cleanPersonName(UI.$('inName').value), surname = cleanPersonName(UI.$('inSurname').value);
+    if (name.length < 2 || surname.length < 2) { UI.toast('Ad və soyad ən azı 2 hərf olmalıdır; yalnız hərflərdən istifadə et.', 'err'); return false; }
     const S = defaultState(); S.name = name; S.surname = surname; S.age = +UI.$('inAge').value; S.look = { ...this.draft.look, jacket: UI.$('inJacket').checked };
     this.wipe(); this.beginGame(S, true); this.save(); return true;
   }
