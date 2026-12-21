@@ -21,6 +21,18 @@ async function api(path, options = {}) {
   return data;
 }
 
+async function refreshFactionUniform(game){
+ if(!accountToken||!game?.player?.char)return;
+ try{
+  const d=await api('/api/factions');
+  const faction=d.membership?.faction_key;
+  const uniform=['police','ems','news'].includes(faction)?faction:null;
+  game.player.char.applyUniform(uniform);
+  if(game.S)game.S.look={...game.S.look,uniform};
+  game.save();
+ }catch(e){console.warn('Faction uniform sync failed',e.message);}
+}
+
 async function refreshAdminButton(){
  const button=$('btnAdmin');if(!button)return;
  if(!accountToken){button.classList.add('hidden');return;}
@@ -87,10 +99,10 @@ async function boot() {
   refreshAdminButton();
   $('btnServer').onclick = serverMenu;
   $('btnServer').textContent='🌐 '+(selectedServer==='az1'?'AZ#1':'TR#1');
-  $('btnContinue').onclick = async () => { initAudio(); if(!accountToken){accountMenu();return;} try{const d=await api('/api/profile/game-state');if(d.state)game.beginGame({...defaultState(),...d.state},false);else if(game.hasSave())game.beginGame({...defaultState(),...game.loadJSON('azerplife_save_v1')},false);else{game.openCreator();return;}multiplayer.start();}catch(e){UI.toast(e.message,'err');accountMenu();} };
+  $('btnContinue').onclick = async () => { initAudio(); if(!accountToken){accountMenu();return;} try{const d=await api('/api/profile/game-state');if(d.state)game.beginGame({...defaultState(),...d.state},false);else if(game.hasSave())game.beginGame({...defaultState(),...game.loadJSON('azerplife_save_v1')},false);else{game.openCreator();return;}await refreshFactionUniform(game);multiplayer.start();}catch(e){UI.toast(e.message,'err');accountMenu();} };
   $('btnNew').onclick = () => { if(!accountToken){accountMenu();return;} initAudio(); game.openCreator(); };
   $('btnBackMenu').onclick = () => { game.setMode('menu'); UI.show('btnContinue', game.hasSave()); };
-  $('btnStart').onclick = () => { if(!accountToken){accountMenu();return;} if(game.finishCreator()){game.save();multiplayer.start();} };
+  $('btnStart').onclick = () => { if(!accountToken){accountMenu();return;} if(game.finishCreator()){game.save();refreshFactionUniform(game);multiplayer.start();} };
   $('inAge').oninput = (e) => { $('ageVal').textContent = e.target.value; };
   $('inJacket').onchange = (e) => { game.draft.look.jacket = e.target.checked; game.player.char.setLook(game.draft.look); };
 

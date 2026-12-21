@@ -59,8 +59,12 @@ export class Character {
     this.root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.pose(); });
     this.root.updateMatrixWorld(true);
     const newsUniform = look.uniform === 'news';
-    const shirt = new THREE.MeshStandardMaterial({ color: newsUniform ? 0x101b2c : look.shirt, roughness: 0.78, metalness: 0.04 });
-    const pants = new THREE.MeshStandardMaterial({ color: newsUniform ? 0x171d29 : look.pants, roughness: 0.9 });
+    const policeUniform = look.uniform === 'police';
+    const emsUniform = look.uniform === 'ems';
+    const shirtColor = newsUniform ? 0x101b2c : policeUniform ? 0x17243a : emsUniform ? 0xe7edf2 : look.shirt;
+    const pantsColor = newsUniform ? 0x171d29 : policeUniform ? 0x111722 : emsUniform ? 0x263747 : look.pants;
+    const shirt = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.78, metalness: 0.04 });
+    const pants = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.9 });
     const tie = new THREE.MeshStandardMaterial({ color: 0x8f1d32, roughness: 0.62 });
     const trim = new THREE.MeshStandardMaterial({ color: 0xc6a45b, metalness: 0.58, roughness: 0.32 });
     const white = new THREE.MeshStandardMaterial({ color: 0xe8edf2, roughness: 0.75 });
@@ -77,6 +81,25 @@ export class Character {
       seg(`${S}UpLeg`, `${S}Leg`, 0.108, 0.078, pants, { ext0: 0.03 });
       seg(`${S}Leg`, `${S}Foot`, 0.079, 0.064, pants, { ext1: -0.035 });
       seg(`${S}Foot`, `${S}Toe_End`, 0.055, 0.047, shoes, { ext0: 0.045, ext1: 0.035 });
+    }
+    if (policeUniform) {
+      // Clean navy patrol uniform with reflective shoulder piping, chest badge and duty belt.
+      const belt = new THREE.MeshStandardMaterial({ color: 0x090d14, roughness: 0.72 });
+      const silver = new THREE.MeshStandardMaterial({ color: 0xc7d0dc, metalness: 0.72, roughness: 0.28 });
+      const patch = new THREE.MeshStandardMaterial({ color: 0x244b79, roughness: 0.8 });
+      this._box('Spine', [0.36, 0.045, 0.19], belt, [0, -0.02, 0.0]);
+      this._box('Spine', [0.055, 0.075, 0.018], silver, [-0.105, 0.13, 0.105]);
+      this._box('Spine', [0.10, 0.055, 0.018], patch, [0.105, 0.13, 0.105]);
+      this._box('Spine', [0.055, 0.055, 0.025], belt, [0.0, -0.015, 0.105]);
+      for (const side of ['Left', 'Right']) seg(`${side}Shoulder`, 'Neck', 0.014, 0.009, silver, { ext0: 0.02, ext1: -0.035 });
+    }
+    if (emsUniform) {
+      // EMS clinical uniform: light tunic, dark utility trousers and red medical insignia.
+      const red = new THREE.MeshStandardMaterial({ color: 0xc62828, roughness: 0.7 });
+      const navy = new THREE.MeshStandardMaterial({ color: 0x172b42, roughness: 0.8 });
+      this._box('Spine', [0.10, 0.065, 0.02], red, [-0.105, 0.13, 0.105]);
+      this._box('Spine', [0.075, 0.045, 0.018], navy, [0.105, 0.13, 0.105]);
+      this._box('Spine', [0.035, 0.12, 0.02], red, [0, 0.02, 0.11]);
     }
     if (newsUniform) {
       // Tailored broadcast blazer details: shirt front, burgundy tie, gold press pin and shoulder trim.
@@ -122,6 +145,8 @@ export class Character {
   applyUniform(uniform) {
     const next = { ...this.look, uniform: uniform || null };
     if (next.uniform === 'news') { next.shirt = '#101b2c'; next.pants = '#171d29'; next.jacket = true; }
+    if (next.uniform === 'police') { next.shirt = '#17243a'; next.pants = '#111722'; next.jacket = true; }
+    if (next.uniform === 'ems') { next.shirt = '#e7edf2'; next.pants = '#263747'; next.jacket = false; }
     this.setLook(next);
   }
 
