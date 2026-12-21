@@ -35,33 +35,19 @@ async function accountApi(path, options = {}) {
 
 function foodShop(g, title, list) {
   UI.openModal(title, (b) => {
-    const money = h('div', 'muted', ''); b.appendChild(money);
-    const status = h('div','muted','Alışlar serverdə təsdiqlənir.'); b.appendChild(status);
-    const upd = () => { money.textContent = `Nağd: ₼ ${fmt(g.S.cash)}`; };
-    upd();
-    for (const it of list) {
-      b.appendChild(itemRow(it.icon, it.name, Object.entries(it.fx).map(([k, v]) => `${NAMES[k]} +${v}`).join(' · '), it.price, 'Al', async (button) => {
-        if (button) button.disabled = true;
-        try {
-          const data = await accountApi('/api/profile/purchase',{method:'POST',body:JSON.stringify({item:it.key})});
-          g.S.cash=Number(data.profile.cash); for(const [k,v] of Object.entries(data.effects||{})) if(k in g.S) g.S[k]=k==='health'?Number(v):cl(g.S[k]+Number(v));
-          g.save(); sfx.buy(); UI.toast(`${it.icon} ${it.name} — afiyət olsun!`,'ok'); upd();
-        } catch(error) { UI.toast(error.message,'err'); }
-        finally { if(button)button.disabled=false; }
-      }));
-    }
-  });
-}
-
-  UI.openModal(title, (b) => {
-    const money = h('div', 'muted', ''); b.appendChild(money);
-    const upd = () => { money.textContent = `Nağd: ₼ ${fmt(g.S.cash)}`; };
-    upd();
-    for (const it of list) {
-      b.appendChild(itemRow(it.icon, it.name, Object.entries(it.fx).map(([k, v]) => `${NAMES[k]} +${v}`).join(' · '), it.price, 'Al', () => {
-        if (!g.pay(it.price)) return;
-        for (const [k, v] of Object.entries(it.fx)) g.S[k] = cl(g.S[k] + v);
-        UI.toast(`${it.icon} ${it.name} — afiyət olsun!`, 'ok'); upd();
+    const money=h('div','muted','');b.appendChild(money);
+    const status=h('div','muted','Alışlar serverdə təsdiqlənir.');b.appendChild(status);
+    const upd=()=>{money.textContent=`Nağd: ₼ ${fmt(g.S.cash)}`;};upd();
+    for(const it of list){
+      b.appendChild(itemRow(it.icon,it.name,Object.entries(it.fx).map(([k,v])=>`${NAMES[k]} +${v}`).join(' · '),it.price,'Al',async(button)=>{
+        if(button)button.disabled=true;
+        try{
+          const data=await accountApi('/api/profile/purchase',{method:'POST',body:JSON.stringify({item:it.key})});
+          g.S.cash=Number(data.profile.cash);
+          for(const [k,v] of Object.entries(data.effects||{}))if(k in g.S)g.S[k]=k==='health'?Number(v):cl(g.S[k]+Number(v));
+          g.save();sfx.buy();UI.toast(`${it.icon} ${it.name} — afiyət olsun!`,'ok');upd();
+        }catch(error){UI.toast(error.message,'err');}
+        finally{if(button)button.disabled=false;}
       }));
     }
   });
