@@ -3,23 +3,34 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b1020" />
-  <title>Aze Rp Life</title>
+  <meta name="theme-color" content="#050914" />
+  <meta name="description" content="AZ Life RP — Bakı şəhərində öz hekayəni yaşa." />
+  <link rel="icon" type="image/svg+xml" href="/az-life-icon.svg" />
+  <title>AZ Life RP — Bakı Roleplay</title>
 </head>
 <body>
   <canvas id="gl"></canvas>
 
-  <div id="loading" class="screen">
-    <div class="logo"><span>AZE</span> RP LIFE</div>
-    <div class="tricolor"><i></i><i></i><i></i></div>
-    <div class="bar"><div id="loadBar"></div></div>
-    <div id="loadTxt" class="muted">Yüklənir…</div>
+  <div id="loading" class="screen launch-screen">
+    <div class="launch-halo"></div>
+    <div class="brand-emblem" aria-label="AZ Life RP">
+      <div class="brand-crown">♛</div>
+      <div class="brand-az"><span>A</span><b>Z</b></div>
+      <div class="brand-life">LIFE <i>RP</i></div>
+      <div class="brand-stripe"><i></i><i></i><i></i></div>
+    </div>
+    <div class="launch-copy"><strong>BAKI SƏNİ GÖZLƏYİR</strong><span>Öz hekayəni yaz. Öz şəhərini yaşa.</span></div>
+    <div class="launch-progress"><div class="bar"><div id="loadBar"></div></div><div id="loadTxt" class="muted">Şəhər hazırlanır…</div></div>
+    <div class="launch-version">AZ LIFE ROLEPLAY <b>•</b> BAKU</div>
   </div>
 
-  <div id="menu" class="screen hidden">
-    <div class="logo big"><span>AZE</span> RP LIFE</div>
-    <div class="tricolor"><i></i><i></i><i></i></div>
-    <div class="muted">Bakı · Roleplay həyat simulyatoru</div>
+  <div id="menu" class="screen menu-screen hidden">
+    <div class="menu-brand">
+      <div class="brand-crown">♛</div><div class="brand-az"><span>A</span><b>Z</b></div>
+      <div class="brand-life">LIFE <i>RP</i></div><div class="brand-stripe"><i></i><i></i><i></i></div>
+    </div>
+    <div class="menu-tag">BAKI • OPEN WORLD ROLEPLAY</div>
+    <div class="menu-intro"><strong>Bu şəhərdə hekayə sənindir.</strong><span>Yaşa · İşlə · Sür · Kəşf et</span></div>
     <div class="menuBtns">
       <button id="btnServer" class="btn">🌐 AZ#1</button>
       <button id="btnAccount" class="btn">👤 Hesab / Giriş</button>
@@ -27,7 +38,7 @@
       <button id="btnContinue" class="btn primary">▶ Davam et</button>
       <button id="btnNew" class="btn">✚ Yeni karakter</button>
     </div>
-    <div class="muted small">v1.0 · Oflayn rejim (NPC-lərlə)</div>
+    <div class="menu-foot">AZ LIFE RP <i>•</i> BAKU CITY</div>
   </div>
 
   <div id="creator" class="hidden">

@@ -104,3 +104,43 @@ input, textarea { font:inherit; color:#fff; background:rgba(255,255,255,.08); bo
 .mapTools .btn { min-width:48px; min-height:42px; font-size:1.15em; }
 .largeMap { display:block; width:100%; height:min(68vh,680px); object-fit:contain; border-radius:12px; border:1px solid rgba(255,255,255,.18); background:#1b5f86; touch-action:pan-x pan-y; }
 #modalPanel:has(.largeMap) { width:min(94vw,760px); }
+
+
+/* AZ Life RP premium Baku launch identity */
+.launch-screen,.menu-screen{overflow:hidden;background:radial-gradient(ellipse at 50% 38%,rgba(14,77,151,.56),transparent 48%),linear-gradient(160deg,#07152f 0%,#050914 58%,#10101d 100%)}
+.launch-screen:before,.menu-screen:before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 42%,rgba(3,7,17,.88)),radial-gradient(ellipse at 50% 100%,rgba(0,181,226,.14),transparent 48%);pointer-events:none}
+.launch-halo{position:absolute;width:min(86vw,520px);aspect-ratio:1;border:1px solid rgba(0,181,226,.22);border-radius:50%;box-shadow:0 0 65px rgba(0,115,255,.12),inset 0 0 55px rgba(0,115,255,.08);animation:haloPulse 4s ease-in-out infinite}
+@keyframes haloPulse{50%{transform:scale(1.06);opacity:.55}}
+.brand-emblem,.menu-brand{position:relative;z-index:1;width:min(76vw,410px);padding:1.2em 1em 1.1em;border:1px solid rgba(104,190,255,.42);border-radius:25px;background:linear-gradient(145deg,rgba(9,23,51,.86),rgba(3,7,18,.93));box-shadow:0 22px 70px rgba(0,0,0,.55),0 0 36px rgba(0,116,255,.18),inset 0 1px rgba(255,255,255,.12);transform:perspective(800px) rotateX(2deg)}
+.brand-crown{font-family:Georgia,serif;color:#ffd45b;font-size:clamp(36px,9vw,64px);line-height:.85;text-shadow:0 2px 0 #9a5700,0 0 24px rgba(255,184,37,.7);margin-bottom:.06em}
+.brand-az{display:flex;justify-content:center;align-items:center;gap:.04em;font-weight:1000;font-size:clamp(82px,22vw,150px);font-style:italic;letter-spacing:-.1em;line-height:.9;text-shadow:0 5px 0 #071020,0 10px 22px #000}
+.brand-az span{color:#087bea;-webkit-text-stroke:2px #9bd8ff}
+.brand-az b{color:#ed1028;-webkit-text-stroke:2px #ff9aa5}
+.brand-life{font-size:clamp(30px,8vw,52px);font-weight:1000;font-style:italic;letter-spacing:.02em;color:#f3f5fb;text-shadow:0 4px 0 #4a5263,0 8px 18px #000}
+.brand-life i{color:#cbd5e1;font-style:italic}
+.brand-stripe{display:flex;height:5px;margin:12px auto 0;width:86%;transform:skewX(-25deg);overflow:hidden;border-radius:10px;box-shadow:0 0 14px rgba(0,181,226,.25)}
+.brand-stripe i{flex:1}.brand-stripe i:nth-child(1){background:#0788ff}.brand-stripe i:nth-child(2){background:#f01432}.brand-stripe i:nth-child(3){background:#00c76a}
+.launch-copy{position:relative;z-index:1;display:flex;flex-direction:column;gap:7px;margin-top:2.2vmin;text-shadow:0 2px 10px #000}
+.launch-copy strong{font-size:clamp(13px,3.4vmin,19px);letter-spacing:.2em;color:#fff}
+.launch-copy span{font-size:clamp(11px,2.8vmin,15px);color:#b7c9e6}
+.launch-progress{position:absolute;z-index:1;bottom:max(8vh,env(safe-area-inset-bottom));width:min(70vw,390px);display:flex;flex-direction:column;gap:10px;align-items:center}
+.launch-progress .bar{width:100%;height:5px;min-height:5px;background:rgba(255,255,255,.13);box-shadow:0 0 16px rgba(0,145,255,.2)}
+#loadBar{background:linear-gradient(90deg,#087bea,#ef1734,#00c76a);box-shadow:0 0 12px rgba(0,181,226,.5)}
+#loadTxt{font-size:11px;letter-spacing:.12em;text-transform:uppercase}
+.launch-version,.menu-foot{position:absolute;z-index:1;bottom:max(2.2vh,env(safe-area-inset-bottom));font-size:9px;letter-spacing:.24em;color:rgba(194,213,244,.62)}
+.launch-version b,.menu-foot i{color:#00c76a}
+.menu-screen{justify-content:flex-start;padding-top:max(5vh,env(safe-area-inset-top));gap:1.4vmin}
+.menu-brand{width:min(58vw,300px);padding:.65em .7em .8em;border-radius:19px}
+.menu-brand .brand-crown{font-size:clamp(27px,6vw,42px)}
+.menu-brand .brand-az{font-size:clamp(58px,14vw,92px)}
+.menu-brand .brand-life{font-size:clamp(23px,5.5vw,36px)}
+.menu-brand .brand-stripe{height:4px;margin-top:8px}
+.menu-tag{position:relative;z-index:1;font-size:10px;letter-spacing:.25em;color:#80caff;font-weight:800}
+.menu-intro{position:relative;z-index:1;display:flex;flex-direction:column;gap:5px;margin:.5em 0;color:#fff;text-shadow:0 2px 12px #000}
+.menu-intro strong{font-size:clamp(17px,4.2vmin,24px)}
+.menu-intro span{font-size:12px;color:#b5c7e1;letter-spacing:.08em}
+.menuBtns{position:relative;z-index:1;width:min(78vw,360px);min-width:0;margin:.8vmin 0;gap:1.1vmin}
+.menuBtns .btn{border-radius:14px;min-height:48px;background:rgba(12,25,49,.78);border:1px solid rgba(115,180,240,.25);box-shadow:0 6px 20px rgba(0,0,0,.22);letter-spacing:.02em}
+.menuBtns .btn.primary{background:linear-gradient(110deg,#087bea,#075c9e 55%,#087d52);border:1px solid rgba(142,215,255,.48);box-shadow:0 8px 24px rgba(0,105,220,.28);font-size:1.04em}
+@media (orientation:landscape){.menu-screen{padding-top:2vh;gap:.8vmin}.menu-brand{width:190px;padding:.35em}.menu-brand .brand-az{font-size:54px}.menu-brand .brand-life{font-size:22px}.menu-brand .brand-crown{font-size:25px}.menu-intro{margin:0}.menuBtns{width:min(52vw,420px);display:grid;grid-template-columns:1fr 1fr;gap:8px}.menuBtns #btnContinue{grid-column:span 2}.menu-foot{bottom:1vh}}
+@media (max-height:650px) and (orientation:portrait){.menu-brand{width:180px}.menu-brand .brand-az{font-size:54px}.menu-brand .brand-life{font-size:22px}.menu-brand .brand-crown{font-size:25px}.menu-screen{gap:.7vmin;padding-top:2vh}.menu-intro{margin:0}.menuBtns{gap:6px;margin:0}.menuBtns .btn{min-height:40px}}
