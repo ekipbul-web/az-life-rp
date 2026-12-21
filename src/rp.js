@@ -219,7 +219,7 @@ export function handlePOI(g, poi) {
 }
 
 export function openPhone(g) {
-  const tabs = ['👤 Profil', '💰 Maliyyə', '🚗 Maşınlar', '⚙ Ayarlar', '🏢 Fraksiyalar'];
+  const tabs = ['👤 Profil', '💰 Maliyyə', '🚗 Maşınlar', '⚙ Ayarlar', '🏢 Fraksiyalar', '🎁 Hədiyyə'];
   UI.openModal('📱 Telefon', (b) => {
     const bar = h('div', 'tabs'); const body = h('div'); b.appendChild(bar); b.appendChild(body);
     const S = g.S;
