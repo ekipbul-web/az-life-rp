@@ -254,9 +254,35 @@ export function openPhone(g) {
         const k = h('div', 'kv'); k.innerHTML = `<span>Nağd</span><b>₼ ${fmt(S.cash)}</b><span>Bank hesabı</span><b>₼ ${fmt(S.bank)}</b>`; body.appendChild(k);
         body.appendChild(h('div', 'muted', 'Pul yatırmaq/çıxarmaq üçün Aze Bank ATM-ə get.'));
       } else if (i === 2) {
-        const owned = g.cars.filter((c) => c.owned);
-        if (!owned.length) body.appendChild(h('div', 'muted', 'Hələ maşının yoxdur. Avtosalona get.'));
-        for (const c of owned) body.appendChild(itemRow('🚘', c.spec.name, `Yanacaq ${c.fuel.toFixed(0)} / ${c.spec.tank} L`, null, 'Çağır', () => callCar(g, c)));
+        const status=h('div','muted','Server qarajı yüklənir…');body.appendChild(status);
+        const loadGarage=async()=>{
+          try{
+            const data=await accountApi('/api/profile');const profile=data.profile;body.innerHTML='';
+            const owned=g.cars.filter(x=>x.owned);
+            if(!profile.vehicle||!owned.length){body.appendChild(h('div','muted','Hələ şəxsi avtomobilin yoxdur. Avtosalondan Bakı Sedan al.'));return;}
+            const car=owned[0];
+            body.appendChild(h('div','idcard',`🚘 ${car.spec.name} · ${car.fuel.toFixed(0)} / ${car.spec.tank} L`));
+            body.appendChild(h('div','lbl','Qaraj modeli'));
+            for(const model of [{id:'modern',name:'Modern Sedan',icon:'🚘'},{id:'wedge',name:'Klassik Coupe',icon:'🏎️'}]){
+              const selected=(profile.selectedVehicle||'modern')===model.id;
+              body.appendChild(itemRow(model.icon,model.name,selected?'Aktiv model':'Görünüşü dəyiş',null,selected?'Aktiv':'Seç',async(button)=>{
+                if(selected)return;
+                if(car.driven)return UI.toast('Modeli dəyişmək üçün avtomobildən düş.','err');
+                if(button)button.disabled=true;
+                try{
+                  const out=await accountApi('/api/profile/vehicle/select',{method:'PATCH',body:JSON.stringify({selectedVehicle:model.id})});
+                  const pos={x:car.pos.x,z:car.pos.z,h:car.h,fuel:car.fuel};
+                  g.scene.remove(car.obj);g.cars=g.cars.filter(x=>x!==car);
+                  g.spawnOwnedCar({id:model.id,...pos});
+                  g.save();UI.toast('Qaraj modeli dəyişdirildi.','ok');await loadGarage();
+                }catch(error){UI.toast(error.message,'err');}
+                finally{if(button)button.disabled=false;}
+              },selected));
+            }
+            body.appendChild(itemRow('📍','Avtomobili çağır', 'Maşını yanına gətir',null,'Çağır',()=>callCar(g,car)));
+          }catch(error){status.textContent=error.message;}
+        };
+        loadGarage();
       } else if (i === 3) {
         const q = h('div', 'tabs'); ['low', 'med', 'high'].forEach((k) => { const bt = h('button', 'btn small' + (g.settings.quality === k ? ' on' : ''), { low: 'Aşağı', med: 'Orta', high: 'Yüksək' }[k]); bt.onclick = () => { g.applyQuality(k); render(3); }; q.appendChild(bt); });
         body.appendChild(h('div', 'lbl', 'Qrafika')); body.appendChild(q);
