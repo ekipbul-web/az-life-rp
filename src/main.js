@@ -42,6 +42,30 @@ async function boot() {
   $('chatClose').onclick = () => game.closeChat();
   document.querySelectorAll('#chatBox [data-q]').forEach((b) => { b.onclick = () => { const i = $('chatInput'); i.value = b.dataset.q; i.focus(); }; });
 
+  // Tap the HUD minimap to open a larger map with zoom controls.
+  $('minimap').addEventListener('click', () => {
+    if (game.mode !== 'play' || UI.modalOpen()) return;
+    let zoom = 1;
+    UI.openModal('🗺️ Bakı xəritəsi', (body) => {
+      const tools = UI.h('div', 'mapTools');
+      const minus = UI.h('button', 'btn small', '−');
+      const plus = UI.h('button', 'btn small', '+');
+      const reset = UI.h('button', 'btn small', 'Sıfırla');
+      tools.append(minus, plus, reset);
+      const map = UI.h('canvas', 'largeMap');
+      map.width = 900; map.height = 1100;
+      const redraw = () => {
+        const pos = game.player.car ? game.player.car.pos : game.player.char.root.position;
+        UI.drawLargeMap(map, game.world, pos.x, pos.z, game.target, game.world.pois, zoom);
+      };
+      minus.onclick = () => { zoom = Math.max(0.65, zoom / 1.25); redraw(); };
+      plus.onclick = () => { zoom = Math.min(4, zoom * 1.25); redraw(); };
+      reset.onclick = () => { zoom = 1; redraw(); };
+      body.append(tools, map);
+      redraw();
+    });
+  });
+
   const clock = new THREE.Clock();
   renderLoop(game, clock);
 }
