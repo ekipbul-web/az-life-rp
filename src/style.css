@@ -65,6 +65,7 @@ input, textarea { font:inherit; color:#fff; background:rgba(255,255,255,.08); bo
 .gas { background:rgba(46,160,67,.75) } .brake { background:rgba(220,50,60,.75) }
 .tr1 { position:absolute; right:max(1.4vmin, env(safe-area-inset-right)); top:1.4vmin; width:clamp(40px,9vmin,60px); height:clamp(40px,9vmin,60px); }
 .tr2 { position:absolute; right:max(1.4vmin, env(safe-area-inset-right)); top:calc(1.4vmin + clamp(40px,9vmin,60px) + 1vmin); width:clamp(40px,9vmin,60px); height:clamp(40px,9vmin,60px); }
+.tr3 { position:absolute; right:max(1.4vmin, env(safe-area-inset-right)); top:calc(1.4vmin + 2 * (clamp(40px,9vmin,60px) + 1vmin)); width:clamp(40px,9vmin,60px); height:clamp(40px,9vmin,60px); }
 #footBtns, #carBtns { position:absolute; right:max(2vmin, env(safe-area-inset-right)); bottom:2.4vmin; width:44vmin; height:34vmin; pointer-events:none; }
 #footBtns .big { position:absolute; right:0; bottom:0; }
 #footBtns > .gbtn:nth-child(2) { position:absolute; right:18vmin; bottom:1vmin; }
