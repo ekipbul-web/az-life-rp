@@ -446,6 +446,38 @@ app.post('/api/profile/home/rent', requireAuth, async (req, res) => {
     res.json({ profile: profilePayload(r.rows[0]) });
   } catch (error) { console.error('home rent failed', error.message); res.status(500).json({ error: 'Ev kirayələnmədi.' }); }
 });
+
+const RP_PURCHASES = {
+  water:{price:1,effects:{thirst:35}}, bread:{price:1.2,effects:{hunger:25}},
+  sandwich:{price:3.5,effects:{hunger:45}}, cola:{price:1.5,effects:{thirst:25,energy:6}},
+  chocolate:{price:1.2,effects:{hunger:10,energy:10}}, energy_drink:{price:3,effects:{energy:35,thirst:10}},
+  tea:{price:1.5,effects:{thirst:25,energy:12}}, shekerbura:{price:3,effects:{hunger:20,energy:8}},
+  dushbara:{price:7.5,effects:{hunger:60}}, plov:{price:9,effects:{hunger:75}}, kebab:{price:11,effects:{hunger:80,energy:5}},
+  treatment:{price:25,effects:{health:100}}, license:{price:60,effects:{license:true}}
+};
+app.post('/api/profile/purchase',requireAuth,async(req,res)=>{
+ const key=String(req.body?.item||''),item=RP_PURCHASES[key];
+ if(!item)return res.status(400).json({error:'Məhsul seçimi düzgün deyil.'});
+ try{
+  await ensureProfile(req.player.sub);
+  const patch=key==='treatment'?{health:100}:key==='license'?{license:true}:item.effects;
+  const r=await pool.query(`UPDATE player_profiles SET cash=cash-$2,game_state=COALESCE(game_state,'{}'::jsonb)||$3::jsonb,updated_at=NOW()
+   WHERE player_id=$1 AND cash >= $2 RETURNING cash,bank,job,task_progress,home,vehicle,selected_vehicle,fuel,hair,outfit,mission_completed_count`,[req.player.sub,Math.ceil(item.price*100)/100,JSON.stringify(patch)]);
+  if(!r.rowCount)return res.status(409).json({error:'Nağd balansın bu alış üçün kifayət etmir.'});
+  res.json({purchased:true,item:key,price:item.price,effects:item.effects,profile:profilePayload(r.rows[0])});
+ }catch(error){console.error('RP purchase failed',error.message);res.status(500).json({error:'Alış serverdə tamamlanmadı.'});}
+});
+app.get('/api/profile/progress',requireAuth,async(req,res)=>{
+ try{
+  await ensureProfile(req.player.sub);
+  const [p,a]=await Promise.all([
+   pool.query('SELECT cash,bank,job,mission_completed_count,daily_streak,game_state FROM player_profiles WHERE player_id=$1',[req.player.sub]),
+   pool.query('SELECT achievement_key,unlocked_at FROM player_achievements WHERE player_id=$1 ORDER BY unlocked_at',[req.player.sub])
+  ]);
+  const row=p.rows[0],state=row.game_state||{};
+  res.json({stats:{cash:Number(row.cash),bank:Number(row.bank),job:row.job,missions:Number(row.mission_completed_count||0),dailyStreak:Number(row.daily_streak||0),health:Number(state.health??100),hunger:Number(state.hunger??100),thirst:Number(state.thirst??100),energy:Number(state.energy??100)},achievements:a.rows.map(x=>({key:x.achievement_key,unlockedAt:x.unlocked_at}))});
+ }catch(error){console.error('progress failed',error.message);res.status(500).json({error:'Statistika yüklənmədi.'});}
+});
 app.post('/api/profile/bank', requireAuth, async (req, res) => {
   const amount = Number(req.body?.amount);
   const action = String(req.body?.action || '');
