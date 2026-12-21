@@ -163,3 +163,5 @@ FOR EACH ROW EXECUTE FUNCTION log_player_economy_change();
 
 ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS daily_streak SMALLINT NOT NULL DEFAULT 0 CHECK (daily_streak BETWEEN 0 AND 7);
 ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS last_daily_claim_at TIMESTAMPTZ;
+
+ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS has_license BOOLEAN NOT NULL DEFAULT FALSE;
