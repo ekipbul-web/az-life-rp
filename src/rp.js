@@ -1,0 +1,216 @@
+import * as UI from './ui.js';
+import { h, itemRow, fmt } from './ui.js';
+import { CAR_SPECS } from './vehicles.js';
+import { SKINS, HAIRS, SHIRTS, PANTS } from './character.js';
+import { sfx, setVolume } from './audio.js';
+
+const MARKET = [
+  { icon: '💧', name: 'Su (0.5 L)', price: 1, fx: { thirst: 35 } },
+  { icon: '🍞', name: 'Çörək', price: 1.2, fx: { hunger: 25 } },
+  { icon: '🥪', name: 'Sendviç', price: 3.5, fx: { hunger: 45 } },
+  { icon: '🥤', name: 'Kola', price: 1.5, fx: { thirst: 25, energy: 6 } },
+  { icon: '🍫', name: 'Şokolad', price: 1.2, fx: { hunger: 10, energy: 10 } },
+  { icon: '🔋', name: 'Enerji içkisi', price: 3, fx: { energy: 35, thirst: 10 } },
+];
+const CAYXANA = [
+  { icon: '🍵', name: 'Armudu çay', price: 1.5, fx: { thirst: 25, energy: 12 } },
+  { icon: '🍬', name: 'Şəkərbura', price: 3, fx: { hunger: 20, energy: 8 } },
+  { icon: '🥟', name: 'Düşbərə', price: 7.5, fx: { hunger: 60 } },
+  { icon: '🍲', name: 'Plov', price: 9, fx: { hunger: 75 } },
+  { icon: '🍢', name: 'Lülə kabab', price: 11, fx: { hunger: 80, energy: 5 } },
+];
+const NAMES = { hunger: 'Aclıq', thirst: 'Susuzluq', energy: 'Enerji' };
+const cl = (v) => Math.max(0, Math.min(100, v));
+
+function foodShop(g, title, list) {
+  UI.openModal(title, (b) => {
+    const money = h('div', 'muted', ''); b.appendChild(money);
+    const upd = () => { money.textContent = `Nağd: ₼ ${fmt(g.S.cash)}`; };
+    upd();
+    for (const it of list) {
+      b.appendChild(itemRow(it.icon, it.name, Object.entries(it.fx).map(([k, v]) => `${NAMES[k]} +${v}`).join(' · '), it.price, 'Al', () => {
+        if (!g.pay(it.price)) return;
+        for (const [k, v] of Object.entries(it.fx)) g.S[k] = cl(g.S[k] + v);
+        UI.toast(`${it.icon} ${it.name} — afiyət olsun!`, 'ok'); upd();
+      }));
+    }
+  });
+}
+
+function bankMenu(g) {
+  UI.openModal('🏦 Aze Bank — ATM', (b) => {
+    const info = h('div', 'kv'); b.appendChild(info);
+    const upd = () => { info.innerHTML = `<span>Nağd</span><b>₼ ${fmt(g.S.cash)}</b><span>Bank hesabı</span><b>₼ ${fmt(g.S.bank)}</b>`; };
+    upd();
+    const row = (label, fn) => { const r = h('div', 'row'); r.style.margin = '1vmin 0'; r.style.flexWrap = 'wrap'; r.appendChild(h('div', '', label)); r.style.gap = '1vmin'; fn(r); b.appendChild(r); };
+    row('Yatır:', (r) => [50, 200, 1000, 'Hamısı'].forEach((a) => { const x = h('button', 'btn small', a === 'Hamısı' ? a : '₼ ' + a); x.onclick = () => { const v = a === 'Hamısı' ? Math.floor(g.S.cash) : a; if (v <= 0 || g.S.cash < v) return UI.toast('Kifayət qədər nağd yoxdur.', 'err'); g.S.cash -= v; g.S.bank += v; sfx.money(); upd(); }; r.appendChild(x); }));
+    row('Çıxar:', (r) => [50, 200, 1000, 'Hamısı'].forEach((a) => { const x = h('button', 'btn small', a === 'Hamısı' ? a : '₼ ' + a); x.onclick = () => { const v = a === 'Hamısı' ? Math.floor(g.S.bank) : a; if (v <= 0 || g.S.bank < v) return UI.toast('Hesabda kifayət qədər vəsait yoxdur.', 'err'); g.S.bank -= v; g.S.cash += v; sfx.money(); upd(); }; r.appendChild(x); }));
+  });
+}
+
+function dealer(g) {
+  UI.openModal('🚗 Avtosalon', (b) => {
+    const render = () => {
+      b.innerHTML = `<div class="muted">Nağd: ₼ ${fmt(g.S.cash)} · Bank: ₼ ${fmt(g.S.bank)}</div>`;
+      for (const sp of Object.values(CAR_SPECS)) {
+        const owned = g.cars.some((c) => c.owned && c.id === sp.id);
+        b.appendChild(itemRow('🚘', sp.name, `${sp.desc} · ${Math.round(sp.maxSpeed * 3.6)} km/s · bak ${sp.tank} L`, sp.price, owned ? 'Sahibsən' : 'Al', () => {
+          const total = g.S.cash + g.S.bank;
+          if (total < sp.price) return UI.toast('Kifayət qədər pulun yoxdur. İşləyib qazan!', 'err');
+          let rest = sp.price; const fromCash = Math.min(g.S.cash, rest); g.S.cash -= fromCash; rest -= fromCash; g.S.bank -= rest;
+          const d = g.world.spawn.dealer; g.spawnOwnedCar({ id: sp.id, fuel: sp.tank * 0.5, x: d.x, z: d.z, h: d.h });
+          sfx.buy(); UI.toast(`🎉 ${sp.name} aldın! Salonun qarşısında park olunub.`, 'ok'); g.save(); render();
+        }, owned));
+      }
+    };
+    render();
+  });
+}
+
+function civic(g) {
+  UI.openModal('🏛 Vətəndaş Xidməti', (b) => {
+    const S = g.S;
+    b.appendChild(itemRow('🪪', 'Şəxsiyyət vəsiqəsi', 'Vəsiqəni göstər', null, 'Bax', () => idCard(g)));
+    b.appendChild(itemRow('🚘', 'Sürücülük vəsiqəsi', S.license ? 'Artıq var' : 'Maşın sürmək və taksi üçün lazımdır', 60, S.license ? 'Var ✔' : 'Al', () => {
+      if (!g.pay(60)) return; S.license = true; UI.toast('✅ Sürücülük vəsiqən hazırdır!', 'ok'); UI.closeModal(); g.save();
+    }, S.license));
+    b.appendChild(h('div', 'muted', 'İş axtarırsan? Taksi Parkı (🚕) və Kuryer Anbarı (📦) xəritədə qeyd olunub.'));
+  });
+}
+function idCard(g) {
+  const S = g.S;
+  UI.openModal('🪪 Şəxsiyyət vəsiqəsi', (b) => {
+    const c = h('div', 'idcard');
+    c.innerHTML = `<div class="ph">🧑</div><table>
+      <tr><td>Ad</td><td><b>${S.name}</b></td></tr><tr><td>Soyad</td><td><b>${S.surname}</b></td></tr>
+      <tr><td>Yaş</td><td>${S.age}</td></tr><tr><td>FİN</td><td>${S.fin}</td></tr>
+      <tr><td>Vətəndaşlıq</td><td>Azərbaycan</td></tr><tr><td>Sürücülük</td><td>${S.license ? 'Var ✔' : 'Yoxdur'}</td></tr></table>`;
+    b.appendChild(c);
+  });
+}
+
+function hospital(g) {
+  UI.openModal('🏥 Xəstəxana', (b) => {
+    b.appendChild(itemRow('💊', 'Müalicə', `Can: ${Math.round(g.S.health)}%`, 25, 'Müalicə ol', () => { if (g.S.health >= 99) return UI.toast('Tam sağlamsan.'); if (!g.pay(25)) return; g.S.health = 100; UI.toast('Tam sağaldın ❤️', 'ok'); UI.closeModal(); }));
+  });
+}
+
+function gas(g) {
+  const car = g.player.car || g.findNearCar();
+  if (!car) return UI.toast('Əvvəlcə maşınla yanacaq məntəqəsinə gəl.', 'err');
+  const price = 1.2;
+  UI.openModal('⛽ Yanacaq (AI-95) · ₼ 1.20 / L', (b) => {
+    const render = () => {
+      b.innerHTML = `<div class="muted">Bak: ${car.fuel.toFixed(1)} / ${car.spec.tank} L · Nağd ₼ ${fmt(g.S.cash)}</div>`;
+      const free = car.company;
+      for (const L of [10, 25, 'Tam']) {
+        const need = car.spec.tank - car.fuel, liters = L === 'Tam' ? need : Math.min(L, need), cost = free ? 0 : liters * price;
+        b.appendChild(itemRow('⛽', L === 'Tam' ? 'Tam doldur' : `${L} litr`, `${liters.toFixed(1)} L`, Math.round(cost * 100) / 100, 'Doldur', () => {
+          if (liters < 0.1) return UI.toast('Bak artıq doludur.');
+          if (cost > 0 && !g.pay(cost)) return; car.fuel += liters; render(); g.fuelWarnedReset && g.fuelWarnedReset();
+        }));
+      }
+    };
+    render();
+  });
+}
+
+function taxi(g) {
+  UI.openModal('🚕 Taksi Parkı', (b) => {
+    if (g.S.job === 'taxi') b.appendChild(itemRow('🛑', 'Növbəni bitir', `Qazanc: ₼ ${fmt(g.S.stats.earned)} (ümumi)`, null, 'Bitir', () => { g.cancelMission(true); UI.toast('Növbə bitdi.'); UI.closeModal(); }));
+    else b.appendChild(itemRow('🚕', 'Taksi növbəsinə başla', 'Pulsuz şirkət avtomobili · sürücülük vəsiqəsi lazımdır', null, 'Başla', () => { UI.closeModal(); g.startTaxi(); }));
+    b.appendChild(h('div', 'muted', 'Sərnişini götür, hədəfə apar, məsafəyə görə qazan.'));
+  });
+}
+function courier(g) {
+  UI.openModal('📦 Kuryer Anbarı', (b) => {
+    if (g.S.job === 'courier') b.appendChild(itemRow('🛑', 'İşi dayandır', 'Qalan bağlamalar geri qaytarılır', null, 'Dayan', () => { g.cancelMission(); UI.closeModal(); }));
+    else b.appendChild(itemRow('📦', '3 bağlama götür', 'Piyada və ya maşınla çatdır · hər biri ~₼15-30', null, 'Götür', () => { UI.closeModal(); g.startCourier(); }));
+  });
+}
+
+function home(g) {
+  UI.openModal('🏠 Ev', (b) => {
+    b.appendChild(itemRow('🛏', 'Yat', 'Səhər 07:00-a qədər, enerji dolur', null, 'Yat', () => {
+      if (g.S.energy > 70 && g.hour > 6 && g.hour < 21) return UI.toast('Hələ yuxun gəlmir.');
+      UI.closeModal(); g.cancelMission(true);
+      g.fadeThen(() => { const S = g.S; g.hour = 7; S.energy = 100; S.hunger = Math.max(25, S.hunger - 15); S.thirst = Math.max(25, S.thirst - 15); g.save(); UI.toast('☀️ Sabahın xeyir! Oyun yadda saxlanıldı.', 'ok'); }, '😴 Yatırsan…');
+    }));
+    b.appendChild(itemRow('👕', 'Qarderob', 'Geyimini dəyiş', null, 'Aç', () => openWardrobe(g)));
+    b.appendChild(itemRow('💾', 'Yadda saxla', '', null, 'Saxla', () => { g.save(); UI.toast('💾 Yadda saxlanıldı.', 'ok'); }));
+  });
+}
+
+export function openWardrobe(g) {
+  UI.openModal('👕 Qarderob', (b) => {
+    const L = g.S.look, ch = g.player.char;
+    const sec = (t, id) => { b.appendChild(h('div', 'lbl', t)); const d = h('div', 'sw'); d.id = id; b.appendChild(d); return d; };
+    UI.swatches(sec('Üst geyim', 'wS'), SHIRTS, L.shirt, (v) => { L.shirt = v; ch.setLook(L); });
+    UI.swatches(sec('Şalvar', 'wP'), PANTS, L.pants, (v) => { L.pants = v; ch.setLook(L); });
+    const r = h('label', 'row', `<input type="checkbox" ${L.jacket ? 'checked' : ''}/> Uzunqol gödəkçə`); r.querySelector('input').onchange = (e) => { L.jacket = e.target.checked; ch.setLook(L); };
+    b.appendChild(r);
+  });
+}
+
+export function handlePOI(g, poi) {
+  switch (poi.id) {
+    case 'market': return foodShop(g, '🛒 Bakı Market', MARKET);
+    case 'cayxana': return foodShop(g, '🍵 Çayxana', CAYXANA);
+    case 'bank': return bankMenu(g);
+    case 'dealer': return dealer(g);
+    case 'civic': return civic(g);
+    case 'hospital': return hospital(g);
+    case 'gas': return gas(g);
+    case 'taxi': return taxi(g);
+    case 'courier': return courier(g);
+    case 'home': return home(g);
+    case 'tower': return UI.toast('🏰 Qız Qalası — Bakının simvolu, XII əsr abidəsi. İçeri girmək hələlik bağlıdır.');
+  }
+}
+
+export function openPhone(g) {
+  const tabs = ['👤 Profil', '💰 Maliyyə', '🚗 Maşınlar', '⚙ Ayarlar'];
+  UI.openModal('📱 Telefon', (b) => {
+    const bar = h('div', 'tabs'); const body = h('div'); b.appendChild(bar); b.appendChild(body);
+    const S = g.S;
+    const render = (i) => {
+      [...bar.children].forEach((c, k) => c.classList.toggle('on', k === i)); body.innerHTML = '';
+      if (i === 0) {
+        const c = h('div', 'idcard'); c.innerHTML = `<div class="ph">🧑</div><table><tr><td>Ad Soyad</td><td><b>${S.name} ${S.surname}</b></td></tr><tr><td>Yaş</td><td>${S.age}</td></tr><tr><td>FİN</td><td>${S.fin}</td></tr><tr><td>Vəsiqə</td><td>${S.license ? 'Var ✔' : 'Yoxdur'}</td></tr><tr><td>İş</td><td>${S.job === 'taxi' ? 'Taksi' : S.job === 'courier' ? 'Kuryer' : 'İşsiz'}</td></tr></table>`;
+        body.appendChild(c);
+        const k = h('div', 'kv'); k.style.marginTop = '1.4vmin'; k.innerHTML = `<span>Gediş sayı</span><b>${S.stats.rides}</b><span>Çatdırılan bağlama</span><b>${S.stats.parcels}</b><span>Ümumi qazanc</span><b>₼ ${fmt(S.stats.earned)}</b>`; body.appendChild(k);
+        if (g.mission) body.appendChild(itemRow('🛑', 'İşi dayandır', 'Cari tapşırıq', null, 'Dayan', () => { g.cancelMission(); UI.closeModal(); }));
+      } else if (i === 1) {
+        const k = h('div', 'kv'); k.innerHTML = `<span>Nağd</span><b>₼ ${fmt(S.cash)}</b><span>Bank hesabı</span><b>₼ ${fmt(S.bank)}</b>`; body.appendChild(k);
+        body.appendChild(h('div', 'muted', 'Pul yatırmaq/çıxarmaq üçün Aze Bank ATM-ə get.'));
+      } else if (i === 2) {
+        const owned = g.cars.filter((c) => c.owned);
+        if (!owned.length) body.appendChild(h('div', 'muted', 'Hələ maşının yoxdur. Avtosalona get.'));
+        for (const c of owned) body.appendChild(itemRow('🚘', c.spec.name, `Yanacaq ${c.fuel.toFixed(0)} / ${c.spec.tank} L`, null, 'Çağır', () => callCar(g, c)));
+      } else {
+        const q = h('div', 'tabs'); ['low', 'med', 'high'].forEach((k) => { const bt = h('button', 'btn small' + (g.settings.quality === k ? ' on' : ''), { low: 'Aşağı', med: 'Orta', high: 'Yüksək' }[k]); bt.onclick = () => { g.applyQuality(k); render(3); }; q.appendChild(bt); });
+        body.appendChild(h('div', 'lbl', 'Qrafika')); body.appendChild(q);
+        const slider = (label, val, min, max, step, fn) => { const l = h('label', '', `${label}<input type="range" min="${min}" max="${max}" step="${step}" value="${val}" style="width:100%"/>`); l.querySelector('input').oninput = (e) => fn(+e.target.value); body.appendChild(l); };
+        slider('Səs', g.settings.volume, 0, 1, 0.05, (v) => { g.settings.volume = v; setVolume(v); g.saveSettings(); });
+        slider('Kamera həssaslığı', g.settings.sens, 0.4, 2.2, 0.1, (v) => { g.settings.sens = v; g.saveSettings(); });
+        const row = h('div', 'row'); row.style.marginTop = '1.4vmin';
+        const sv = h('button', 'btn small', '💾 Saxla'); sv.onclick = () => { g.save(); UI.toast('Yadda saxlanıldı.', 'ok'); };
+        const mn = h('button', 'btn small', '🏠 Ana menyu'); mn.onclick = () => { g.save(); UI.closeModal(); location.reload(); };
+        row.append(sv, mn); body.appendChild(row);
+      }
+    };
+    tabs.forEach((t, i) => { const bt = h('button', 'btn small', t); bt.onclick = () => render(i); bar.appendChild(bt); });
+    render(0);
+  });
+}
+
+function callCar(g, c) {
+  if (c.driven) return UI.toast('Maşın artıq səndədir.');
+  const pp = g.player.char.root.position, yaw = g.cam.yaw;
+  for (const [dist, off] of [[7, 0], [7, 4], [7, -4], [10, 0], [4, 5], [4, -5]]) {
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    const x = pp.x + fx * dist + rx * off, z = pp.z + fz * dist + rz * off;
+    if (!g.world.pointBlocked(x, z, 2.4) && Math.abs(x) < 128 && z > -142 && z < 128) { c.place(x, z, Math.atan2(-fx, -fz)); UI.toast('🚗 Maşın yanına gətirildi.', 'ok'); UI.closeModal(); return; }
+  }
+  UI.toast('Burada maşını çağırmaq mümkün deyil, yola yaxınlaş.', 'err');
+}

@@ -1,0 +1,105 @@
+import * as THREE from 'three';
+
+const KEYS = [
+  // hour, top, bottom(fog), sunColor, sunInt, hemiInt, night
+  [0,    0x050816, 0x0b1230, 0xaabbff, 0.0, 0.55, 1.0],
+  [5,    0x0a1030, 0x252a4a, 0xaabbff, 0.0, 0.6, 0.92],
+  [6.3,  0x4a6fa5, 0xf2a46b, 0xffb070, 1.8, 0.8, 0.35],
+  [8.5,  0x4f94dd, 0xcfe4f2, 0xfff0d8, 3.0, 1.0, 0.0],
+  [16.5, 0x4f94dd, 0xcfe4f2, 0xfff0d8, 3.0, 1.0, 0.0],
+  [18.8, 0x3a4f8a, 0xf08a4b, 0xffa060, 1.9, 0.85, 0.3],
+  [20.4, 0x0e1432, 0x2b2a4e, 0xaabbff, 0.0, 0.6, 0.88],
+  [24,   0x050816, 0x0b1230, 0xaabbff, 0.0, 0.55, 1.0],
+].map(([h, a, b, c, d, e, f]) => ({ h, top: new THREE.Color(a), bot: new THREE.Color(b), sun: new THREE.Color(c), si: d, hi: e, n: f }));
+
+export class Environment {
+  constructor(scene, renderer, quality) {
+    this.scene = scene; this.renderer = renderer;
+    this.night = 0;
+    scene.fog = new THREE.Fog(0xcfe4f2, 90, 560);
+
+    this.hemi = new THREE.HemisphereLight(0xcfe6ff, 0x6a5f4a, 1.1);
+    scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight(0xfff0d8, 2.6);
+    this.sun.castShadow = true;
+    scene.add(this.sun, this.sun.target);
+    this.moon = new THREE.DirectionalLight(0x8aa4ff, 0.0);
+    scene.add(this.moon, this.moon.target);
+    this.setQuality(quality);
+
+    // sky dome
+    this.skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: { top: { value: new THREE.Color(0x4f94dd) }, bot: { value: new THREE.Color(0xcfe4f2) } },
+      vertexShader: 'varying float vH; void main(){ vH = normalize(position).y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);} ',
+      fragmentShader: 'uniform vec3 top; uniform vec3 bot; varying float vH; void main(){ float t = clamp(pow(max(vH,0.0),0.55),0.0,1.0); gl_FragColor = vec4(mix(bot,top,t),1.0);} '
+    });
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(900, 24, 14), this.skyMat);
+    this.sky.renderOrder = -10; this.sky.frustumCulled = false;
+    scene.add(this.sky);
+
+    // stars
+    const N = 450, pos = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      const u = Math.random(), v = Math.random() * 0.95 + 0.05, th = u * Math.PI * 2, ph = Math.acos(v);
+      pos[i * 3] = 800 * Math.sin(ph) * Math.cos(th); pos[i * 3 + 1] = 800 * Math.cos(ph); pos[i * 3 + 2] = 800 * Math.sin(ph) * Math.sin(th);
+    }
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+    this.stars.frustumCulled = false; this.stars.renderOrder = -9;
+    scene.add(this.stars);
+
+    // sun & moon discs
+    const mk = (c, r) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), new THREE.MeshBasicMaterial({ color: c, fog: false, depthWrite: false })); m.frustumCulled = false; m.renderOrder = -8; scene.add(m); return m; };
+    this.sunDisc = mk(0xfff3c4, 28); this.moonDisc = mk(0xdfe8ff, 18);
+
+    this.facadeMats = []; this.glowMats = []; this.lampMat = null;
+    this._c1 = new THREE.Color();
+  }
+  setQuality(q) {
+    const on = q !== 'low';
+    this.renderer.shadowMap.enabled = on;
+    this.renderer.shadowMap.type = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    const size = q === 'high' ? 2048 : 1024;
+    this.sun.shadow.mapSize.set(size, size);
+    if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+    const s = this.sun.shadow.camera; s.left = -48; s.right = 48; s.top = 48; s.bottom = -48; s.near = 1; s.far = 320; s.updateProjectionMatrix();
+    this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.05;
+    this.scene.traverse((o) => { if (o.material) { const m = Array.isArray(o.material) ? o.material : [o.material]; m.forEach((x) => (x.needsUpdate = true)); } });
+  }
+  update(hour, center, camPos) {
+    let a = KEYS[0], b = KEYS[1];
+    for (let i = 0; i < KEYS.length - 1; i++) if (hour >= KEYS[i].h && hour <= KEYS[i + 1].h) { a = KEYS[i]; b = KEYS[i + 1]; break; }
+    const t = (hour - a.h) / Math.max(0.0001, b.h - a.h), s = t * t * (3 - 2 * t);
+    this.skyMat.uniforms.top.value.copy(a.top).lerp(b.top, s);
+    this.skyMat.uniforms.bot.value.copy(a.bot).lerp(b.bot, s);
+    this.scene.fog.color.copy(this.skyMat.uniforms.bot.value);
+    this.sun.color.copy(a.sun).lerp(b.sun, s);
+    const sunBase = a.si + (b.si - a.si) * s;
+    this.hemi.intensity = a.hi + (b.hi - a.hi) * s;
+    this.hemi.color.copy(this._c1.set(0xcfe6ff).lerp(this.skyMat.uniforms.top.value, 0.25));
+    this.night = a.n + (b.n - a.n) * s;
+    this.scene.environmentIntensity = 0.14 + 0.4 * (1 - this.night);
+
+    const ang = (hour - 6) / 12 * Math.PI;
+    const elev = Math.sin(ang);
+    const dir = new THREE.Vector3(Math.cos(ang) * 0.85, Math.max(elev, 0.02), 0.45).normalize();
+    this.sun.intensity = sunBase * Math.min(1, Math.max(0, elev * 3));
+    this.sun.position.copy(center).addScaledVector(dir, 130);
+    this.sun.target.position.copy(center);
+    // moon opposite
+    const mdir = new THREE.Vector3(-Math.cos(ang) * 0.85, Math.max(-elev, 0.15), -0.4).normalize();
+    this.moon.intensity = this.night * 0.55;
+    this.moon.position.copy(center).addScaledVector(mdir, 100); this.moon.target.position.copy(center);
+
+    this.sky.position.copy(camPos); this.stars.position.copy(camPos);
+    this.stars.material.opacity = Math.min(1, Math.max(0, (this.night - 0.55) * 2.5));
+    const sd = new THREE.Vector3(Math.cos(ang) * 0.85, elev, 0.45).normalize();
+    this.sunDisc.position.copy(camPos).addScaledVector(sd, 780); this.sunDisc.visible = elev > -0.05;
+    const md = new THREE.Vector3(-Math.cos(ang) * 0.85, -elev, -0.4).normalize();
+    this.moonDisc.position.copy(camPos).addScaledVector(md, 780); this.moonDisc.visible = -elev > -0.05 && this.night > 0.4;
+
+    for (const m of this.facadeMats) m.emissiveIntensity = this.night * 1.5;
+    if (this.lampMat) this.lampMat.emissiveIntensity = this.night * 3;
+  }
+}

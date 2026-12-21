@@ -1,0 +1,81 @@
+import * as THREE from 'three';
+import { models } from './assets.js';
+import * as T from './assets.js';
+
+export const CAR_SPECS = {
+  modern: { id: 'modern', key: 'carModern', name: 'Modern Sedan', desc: 'Rahat, sürətli, müasir.', s: 2.4, minY: -0.3077, price: 6500, maxSpeed: 42, accel: 10.5, brake: 24, wheelBase: 2.8, tank: 55, roofY: 1.48, roofZ: -0.5 },
+  wedge: { id: 'wedge', key: 'carWedge', name: 'Klassik 80-ci il Coupe', desc: 'Alçaq, geniş, nostalji.', s: 2.3, minY: -0.2685, price: 2800, maxSpeed: 36, accel: 8.6, brake: 22, wheelBase: 2.6, tank: 45, roofY: 1.26, roofZ: -0.4 },
+};
+
+const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+export { wrap };
+
+export class Car {
+  constructor(specId, scene) {
+    this.spec = CAR_SPECS[specId];
+    this.id = specId;
+    this.obj = new THREE.Group();
+    this.inner = models[this.spec.key].scene.clone(true);
+    this.inner.scale.setScalar(this.spec.s);
+    this.inner.position.y = -this.spec.minY * this.spec.s;
+    this.inner.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    this.obj.add(this.inner);
+    scene.add(this.obj);
+    this.pos = this.obj.position;
+    this.h = 0; this.speed = 0; this.steer = 0; this.fuel = this.spec.tank; this.accel = 0;
+    this.driven = false; this.owned = false; this.company = false; this.ai = false;
+    this.roll = 0; this.pitch = 0; this.lastHit = 0;
+  }
+  place(x, z, h = 0) { this.pos.set(x, 0, z); this.h = h; this.obj.rotation.y = h; this.speed = 0; }
+  addRoofSign(text) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.26, 0.34), new THREE.MeshBasicMaterial({ map: T.makeSign(text, '', '#f5c400', '#1a1a1a') }));
+    m.position.set(0, this.spec.roofY + 0.15, this.spec.roofZ); this.obj.add(m);
+    const g = new THREE.BoxGeometry(0.92, 0.28, 0.34); this.roofSign = m;
+  }
+  get forward() { return new THREE.Vector3(Math.sin(this.h), 0, Math.cos(this.h)); }
+
+  // throttle -1..1 (negative = brake / reverse), steerIn -1..1 (positive = turn right)
+  update(dt, throttle, steerIn, world, handbrake = false) {
+    const sp = this.spec;
+    if (this.fuel <= 0) throttle = Math.min(0, throttle);
+    let accel = 0;
+    if (throttle > 0.05) {
+      accel = this.speed < -0.5 ? sp.brake : throttle * sp.accel * Math.max(0.05, 1 - Math.max(0, this.speed) / sp.maxSpeed);
+    } else if (throttle < -0.05) {
+      accel = this.speed > 0.5 ? -sp.brake * -throttle : throttle * sp.accel * 0.55 * Math.max(0.05, 1 - Math.max(0, -this.speed) / 12);
+    }
+    this.accel = accel;
+    this.speed += accel * dt;
+    if (Math.abs(throttle) < 0.05) { const drag = 1.8 + 0.04 * Math.abs(this.speed); this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), drag * dt); }
+    if (handbrake) this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), 22 * dt);
+    this.speed = Math.max(-12, Math.min(sp.maxSpeed, this.speed));
+
+    const target = -steerIn * 0.62 / (1 + Math.abs(this.speed) * 0.11);   // +steerIn = right = clockwise from above
+    this.steer += (target - this.steer) * Math.min(1, dt * 7);
+    this.h += this.speed / sp.wheelBase * Math.tan(this.steer) * dt * (handbrake ? 1.6 : 1);
+    this.pos.x += Math.sin(this.h) * this.speed * dt;
+    this.pos.z += Math.cos(this.h) * this.speed * dt;
+
+    if (!this.ai || world.__hitAI) this.fuel = Math.max(0, this.fuel - (Math.abs(this.speed) * 0.0035 + Math.max(0, throttle) * 0.002) * dt);
+
+    // collisions (3 circles)
+    let hit = 0;
+    for (const off of [1.5, 0, -1.5]) {
+      const cx = this.pos.x + Math.sin(this.h) * off, cz = this.pos.z + Math.cos(this.h) * off;
+      const r = world.resolveCircle(cx, cz, 1.0);
+      if (r.hit) { this.pos.x += r.x - cx; this.pos.z += r.z - cz; hit = Math.max(hit, Math.abs(this.speed)); }
+    }
+    if (hit > 2) { this.speed *= 0.45; }
+    this.lastHit = hit;
+
+    // visuals
+    const gh = world.groundHeight(this.pos.x, this.pos.z);
+    this.pos.y += (gh - this.pos.y) * Math.min(1, dt * 12);
+    this.obj.rotation.y = this.h;
+    const rollT = Math.max(-0.07, Math.min(0.07, -this.steer * this.speed * 0.012));
+    const pitchT = Math.max(-0.04, Math.min(0.04, -this.accel * 0.0035));
+    this.roll += (rollT - this.roll) * Math.min(1, dt * 6); this.pitch += (pitchT - this.pitch) * Math.min(1, dt * 6);
+    this.inner.rotation.z = this.roll; this.inner.rotation.x = this.pitch;
+    return hit;
+  }
+}
