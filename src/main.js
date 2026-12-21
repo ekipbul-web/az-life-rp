@@ -67,6 +67,7 @@ async function boot() {
   $('inAge').oninput = (e) => { $('ageVal').textContent = e.target.value; };
   $('inJacket').onchange = (e) => { game.draft.look.jacket = e.target.checked; game.player.char.setLook(game.draft.look); };
 
+  $('btnVoice').onclick = () => multiplayer.toggleVoice();
   $('chatSend').onclick = () => { const i = $('chatInput'); game.sendChat(i.value); i.value = ''; game.closeChat(); };
   $('chatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('chatSend').click(); });
   $('chatClose').onclick = () => game.closeChat();
