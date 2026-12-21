@@ -368,7 +368,7 @@ export class Game {
       { mx: input.moveX, my: input.moveY, gas: !!input.held.gas, brake: !!input.held.brake, run: !!(input.held.run || input.runToggle), horn: !!input.held.horn };
     // camera look
     const sens = 0.0055 * this.settings.sens;
-    this.cam.yaw += input.look.dx * sens; this.cam.pitch = clamp(this.cam.pitch - input.look.dy * sens * 0.8, 0.05, 1.25);
+    this.cam.yaw -= input.look.dx * sens; this.cam.pitch = clamp(this.cam.pitch - input.look.dy * sens * 0.8, 0.05, 1.25);
     input.look.dx = input.look.dy = 0;
 
     if (!p.car) this.updateFoot(dt, inp); else this.updateDriving(dt, inp);
