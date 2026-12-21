@@ -6,16 +6,16 @@ import { sfx, setVolume } from './audio.js';
 
 const MARKET = [
   { icon: '💧', name: 'Su (0.5 L)', key: 'water', price: 1, fx: { thirst: 35 } },
-  { icon: '🍞', name: 'Çörək', key: 'bread', price: 1.2, fx: { hunger: 25 } },
-  { icon: '🥪', name: 'Sendviç', key: 'sandwich', price: 3.5, fx: { hunger: 45 } },
-  { icon: '🥤', name: 'Kola', key: 'cola', price: 1.5, fx: { thirst: 25, energy: 6 } },
-  { icon: '🍫', name: 'Şokolad', key: 'chocolate', price: 1.2, fx: { hunger: 10, energy: 10 } },
+  { icon: '🍞', name: 'Çörək', key: 'bread', price: 2, fx: { hunger: 25 } },
+  { icon: '🥪', name: 'Sendviç', key: 'sandwich', price: 4, fx: { hunger: 45 } },
+  { icon: '🥤', name: 'Kola', key: 'cola', price: 2, fx: { thirst: 25, energy: 6 } },
+  { icon: '🍫', name: 'Şokolad', key: 'chocolate', price: 2, fx: { hunger: 10, energy: 10 } },
   { icon: '🔋', name: 'Enerji içkisi', key: 'energy_drink', price: 3, fx: { energy: 35, thirst: 10 } },
 ];
 const CAYXANA = [
-  { icon: '🍵', name: 'Armudu çay', key: 'tea', price: 1.5, fx: { thirst: 25, energy: 12 } },
+  { icon: '🍵', name: 'Armudu çay', key: 'tea', price: 2, fx: { thirst: 25, energy: 12 } },
   { icon: '🍬', name: 'Şəkərbura', key: 'shekerbura', price: 3, fx: { hunger: 20, energy: 8 } },
-  { icon: '🥟', name: 'Düşbərə', key: 'dushbara', price: 7.5, fx: { hunger: 60 } },
+  { icon: '🥟', name: 'Düşbərə', key: 'dushbara', price: 8, fx: { hunger: 60 } },
   { icon: '🍲', name: 'Plov', key: 'plov', price: 9, fx: { hunger: 75 } },
   { icon: '🍢', name: 'Lülə kabab', key: 'kebab', price: 11, fx: { hunger: 80, energy: 5 } },
 ];
