@@ -448,11 +448,11 @@ app.post('/api/profile/home/rent', requireAuth, async (req, res) => {
 });
 
 const RP_PURCHASES = {
-  water:{price:1,effects:{thirst:35}}, bread:{price:1.2,effects:{hunger:25}},
-  sandwich:{price:3.5,effects:{hunger:45}}, cola:{price:1.5,effects:{thirst:25,energy:6}},
-  chocolate:{price:1.2,effects:{hunger:10,energy:10}}, energy_drink:{price:3,effects:{energy:35,thirst:10}},
-  tea:{price:1.5,effects:{thirst:25,energy:12}}, shekerbura:{price:3,effects:{hunger:20,energy:8}},
-  dushbara:{price:7.5,effects:{hunger:60}}, plov:{price:9,effects:{hunger:75}}, kebab:{price:11,effects:{hunger:80,energy:5}},
+  water:{price:1,effects:{thirst:35}}, bread:{price:2,effects:{hunger:25}},
+  sandwich:{price:4,effects:{hunger:45}}, cola:{price:2,effects:{thirst:25,energy:6}},
+  chocolate:{price:2,effects:{hunger:10,energy:10}}, energy_drink:{price:3,effects:{energy:35,thirst:10}},
+  tea:{price:2,effects:{thirst:25,energy:12}}, shekerbura:{price:3,effects:{hunger:20,energy:8}},
+  dushbara:{price:8,effects:{hunger:60}}, plov:{price:9,effects:{hunger:75}}, kebab:{price:11,effects:{hunger:80,energy:5}},
   treatment:{price:25,effects:{health:100}}, license:{price:60,effects:{license:true}}
 };
 app.post('/api/profile/purchase',requireAuth,async(req,res)=>{
