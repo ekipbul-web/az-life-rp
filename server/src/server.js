@@ -126,6 +126,17 @@ app.get('/api/profile', requireAuth, async (req, res) => {
     res.json({ profile: profilePayload(result.rows[0]) });
   } catch (error) { console.error('profile failed', error.message); res.status(500).json({ error: 'Profil yüklənmədi.' }); }
 });
+app.get('/api/profile/game-state', requireAuth, async (req,res) => {
+  try { await ensureProfile(req.player.sub); const r=await pool.query('SELECT game_state FROM player_profiles WHERE player_id=$1',[req.player.sub]); res.json({state:r.rows[0]?.game_state || null}); }
+  catch(error){ console.error('game state load failed',error.message); res.status(500).json({error:'Oyun məlumatları yüklənmədi.'}); }
+});
+app.patch('/api/profile/game-state', requireAuth, async (req,res) => {
+  const state=req.body?.state;
+  if(!state || typeof state!=='object' || Array.isArray(state) || JSON.stringify(state).length>24000) return res.status(400).json({error:'Oyun yaddaşı düzgün deyil və ya çox böyükdür.'});
+  const safe={name:String(state.name||'').slice(0,30),surname:String(state.surname||'').slice(0,30),age:Math.max(18,Math.min(65,Number(state.age)||25)),look:state.look&&typeof state.look==='object'?state.look:{},cash:Math.max(0,Math.min(100000000,Number(state.cash)||0)),bank:Math.max(0,Math.min(100000000,Number(state.bank)||0)),health:Math.max(0,Math.min(100,Number(state.health)||100)),hunger:Math.max(0,Math.min(100,Number(state.hunger)||100)),thirst:Math.max(0,Math.min(100,Number(state.thirst)||100)),energy:Math.max(0,Math.min(100,Number(state.energy)||100)),license:!!state.license,hour:Math.max(0,Math.min(24,Number(state.hour)||9)),stats:state.stats&&typeof state.stats==='object'?state.stats:{rides:0,parcels:0,earned:0},fin:String(state.fin||'').slice(0,12),created:Number(state.created)||Date.now(),job:state.job||null,pos:state.pos&&typeof state.pos==='object'?{x:Number(state.pos.x)||0,z:Number(state.pos.z)||0,h:Number(state.pos.h)||0}:null,cars:Array.isArray(state.cars)?state.cars.slice(0,20).map(c=>({id:String(c.id||'').slice(0,24),fuel:Math.max(0,Math.min(100,Number(c.fuel)||0)),x:Number(c.x)||0,z:Number(c.z)||0,h:Number(c.h)||0})):[]};
+  try { await ensureProfile(req.player.sub); await pool.query('UPDATE player_profiles SET game_state=$2::jsonb,updated_at=NOW() WHERE player_id=$1',[req.player.sub,JSON.stringify(safe)]); res.json({ok:true,savedAt:new Date().toISOString()}); }
+  catch(error){ console.error('game state save failed',error.message); res.status(500).json({error:'Oyun məlumatları serverə yazılmadı.'}); }
+});
 app.patch('/api/profile/job', requireAuth, async (req, res) => {
   const job = String(req.body?.job || '');
   if (!JOBS.includes(job)) return res.status(400).json({ error: 'Bu peşə mövcud deyil.' });
