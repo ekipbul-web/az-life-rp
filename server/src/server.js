@@ -139,14 +139,27 @@ app.get('/api/profile', requireAuth, async (req, res) => {
   } catch (error) { console.error('profile failed', error.message); res.status(500).json({ error: 'Profil yüklənmədi.' }); }
 });
 app.get('/api/profile/game-state', requireAuth, async (req,res) => {
-  try { await ensureProfile(req.player.sub); const r=await pool.query('SELECT game_state FROM player_profiles WHERE player_id=$1',[req.player.sub]); res.json({state:r.rows[0]?.game_state || null}); }
-  catch(error){ console.error('game state load failed',error.message); res.status(500).json({error:'Oyun məlumatları yüklənmədi.'}); }
+  try {
+    await ensureProfile(req.player.sub);
+    const r=await pool.query('SELECT game_state,cash,bank,job,home,vehicle,selected_vehicle,fuel,hair,outfit FROM player_profiles WHERE player_id=$1',[req.player.sub]);
+    const row=r.rows[0], state=row?.game_state;
+    if(!state)return res.json({state:null,profile:profilePayload(row)});
+    const canonical={...state,cash:Number(row.cash),bank:Number(row.bank),job:row.job,home:row.home,vehicle:row.vehicle,selectedVehicle:row.selected_vehicle||'default',fuel:Number(row.fuel),look:{...(state.look||{}),hair:row.hair,outfit:row.outfit}};
+    // A client may save car positions, but cannot create vehicle ownership or more than one owned vehicle.
+    canonical.cars=row.vehicle&&Array.isArray(state.cars)?state.cars.slice(0,1).map(c=>({...c,id:row.selected_vehicle||'default',fuel:Number(row.fuel)})):[];
+    res.json({state:canonical,profile:profilePayload(row)});
+  } catch(error){ console.error('game state load failed',error.message); res.status(500).json({error:'Oyun məlumatları yüklənmədi.'}); }
 });
 app.patch('/api/profile/game-state', requireAuth, async (req,res) => {
   const state=req.body?.state;
   if(!state || typeof state!=='object' || Array.isArray(state) || JSON.stringify(state).length>24000) return res.status(400).json({error:'Oyun yaddaşı düzgün deyil və ya çox böyükdür.'});
-  const safe={name:String(state.name||'').slice(0,30),surname:String(state.surname||'').slice(0,30),age:Math.max(18,Math.min(65,Number(state.age)||25)),look:state.look&&typeof state.look==='object'?state.look:{},cash:Math.max(0,Math.min(100000000,Number(state.cash)||0)),bank:Math.max(0,Math.min(100000000,Number(state.bank)||0)),health:Math.max(0,Math.min(100,Number(state.health)||100)),hunger:Math.max(0,Math.min(100,Number(state.hunger)||100)),thirst:Math.max(0,Math.min(100,Number(state.thirst)||100)),energy:Math.max(0,Math.min(100,Number(state.energy)||100)),license:!!state.license,hour:Math.max(0,Math.min(24,Number(state.hour)||9)),stats:state.stats&&typeof state.stats==='object'?state.stats:{rides:0,parcels:0,earned:0},fin:String(state.fin||'').slice(0,12),created:Number(state.created)||Date.now(),job:state.job||null,pos:state.pos&&typeof state.pos==='object'?{x:Number(state.pos.x)||0,z:Number(state.pos.z)||0,h:Number(state.pos.h)||0}:null,cars:Array.isArray(state.cars)?state.cars.slice(0,20).map(c=>({id:String(c.id||'').slice(0,24),fuel:Math.max(0,Math.min(100,Number(c.fuel)||0)),x:Number(c.x)||0,z:Number(c.z)||0,h:Number(c.h)||0})):[]};
-  try { await ensureProfile(req.player.sub); await pool.query('UPDATE player_profiles SET game_state=$2::jsonb,updated_at=NOW() WHERE player_id=$1',[req.player.sub,JSON.stringify(safe)]); res.json({ok:true,savedAt:new Date().toISOString()}); }
+  const safe={name:String(state.name||'').slice(0,30),surname:String(state.surname||'').slice(0,30),age:Math.max(18,Math.min(65,Number(state.age)||25)),look:state.look&&typeof state.look==='object'?state.look:{},health:Math.max(0,Math.min(100,Number(state.health)||100)),hunger:Math.max(0,Math.min(100,Number(state.hunger)||100)),thirst:Math.max(0,Math.min(100,Number(state.thirst)||100)),energy:Math.max(0,Math.min(100,Number(state.energy)||100)),hour:Math.max(0,Math.min(24,Number(state.hour)||9)),stats:state.stats&&typeof state.stats==='object'?state.stats:{rides:0,parcels:0,earned:0},fin:String(state.fin||'').slice(0,12),created:Number(state.created)||Date.now(),pos:state.pos&&typeof state.pos==='object'?{x:Math.max(-500,Math.min(500,Number(state.pos.x)||0)),z:Math.max(-500,Math.min(500,Number(state.pos.z)||0)),h:Number(state.pos.h)||0}:null,cars:Array.isArray(state.cars)?state.cars.slice(0,1).map(c=>({id:String(c.id||'').slice(0,24),x:Math.max(-500,Math.min(500,Number(c.x)||0)),z:Math.max(-500,Math.min(500,Number(c.z)||0)),h:Number(c.h)||0})):[]};
+  try {
+    await ensureProfile(req.player.sub);
+    const r=await pool.query('UPDATE player_profiles SET game_state=$2::jsonb,updated_at=NOW() WHERE player_id=$1 RETURNING cash,bank,job,home,vehicle,selected_vehicle,fuel,hair,outfit',[req.player.sub,JSON.stringify(safe)]);
+    const row=r.rows[0];
+    res.json({ok:true,savedAt:new Date().toISOString(),profile:profilePayload(row),state:{...safe,cash:Number(row.cash),bank:Number(row.bank),job:row.job,home:row.home,vehicle:row.vehicle,selectedVehicle:row.selected_vehicle||'default',fuel:Number(row.fuel),cars:row.vehicle?safe.cars.map(c=>({...c,id:row.selected_vehicle||'default',fuel:Number(row.fuel)})):[]}});
+  }
   catch(error){ console.error('game state save failed',error.message); res.status(500).json({error:'Oyun məlumatları serverə yazılmadı.'}); }
 });
 
