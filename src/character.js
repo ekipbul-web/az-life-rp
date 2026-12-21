@@ -44,7 +44,13 @@ export class Character {
       if (n === 'Skin_T4') o.material.color.setRGB(...SKINS[look.skin]);
       if (n === 'Hair_Black') o.material.color.setRGB(...HAIRS[look.hair]);
     });
-    for (const m of this.clothes) { m.parent && m.parent.remove(m); m.geometry.dispose(); }
+    const oldMaterials = new Set(this.clothes.map((m) => m.material));
+    for (const m of this.clothes) {
+      m.parent && m.parent.remove(m);
+      m.geometry.dispose();
+    }
+    // Wardrobe changes rebuild these meshes; dispose their shared materials too.
+    for (const material of oldMaterials) material.dispose();
     this.clothes.length = 0;
     this.root.position.set(0, 0, 0); this.root.rotation.set(0, 0, 0); this.root.scale.set(1, 1, 1);
     // dress up in rest pose
