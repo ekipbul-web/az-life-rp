@@ -82,20 +82,38 @@ function bankMenu(g) {
 
 function dealer(g) {
   UI.openModal('🚗 Avtosalon', (b) => {
-    const render = () => {
-      b.innerHTML = `<div class="muted">Nağd: ₼ ${fmt(g.S.cash)} · Bank: ₼ ${fmt(g.S.bank)}</div>`;
-      for (const sp of Object.values(CAR_SPECS)) {
-        const owned = g.cars.some((c) => c.owned && c.id === sp.id);
-        b.appendChild(itemRow('🚘', sp.name, `${sp.desc} · ${Math.round(sp.maxSpeed * 3.6)} km/s · bak ${sp.tank} L`, sp.price, owned ? 'Sahibsən' : 'Al', () => {
-          const total = g.S.cash + g.S.bank;
-          if (total < sp.price) return UI.toast('Kifayət qədər pulun yoxdur. İşləyib qazan!', 'err');
-          let rest = sp.price; const fromCash = Math.min(g.S.cash, rest); g.S.cash -= fromCash; rest -= fromCash; g.S.bank -= rest;
-          const d = g.world.spawn.dealer; g.spawnOwnedCar({ id: sp.id, fuel: sp.tank * 0.5, x: d.x, z: d.z, h: d.h });
-          sfx.buy(); UI.toast(`🎉 ${sp.name} aldın! Salonun qarşısında park olunub.`, 'ok'); g.save(); render();
-        }, owned));
+    const status = h('div', 'muted', 'Server qarajı yüklənir…'); b.appendChild(status);
+    const render = (profile) => {
+      b.innerHTML = '';
+      const balance = h('div', 'muted', `Nağd: ₼ ${fmt(Number(profile.cash))} · Bank: ₼ ${fmt(Number(profile.bank))}`); b.appendChild(balance);
+      const owned = Boolean(profile.vehicle);
+      b.appendChild(itemRow('🚘', 'Bakı Sedan', 'Standart server avtomobili · qarajda daimi saxlanılır', 3500, owned ? 'Sahibsən' : 'Al', async () => {
+        if (owned) return;
+        const button = b.querySelector('button');
+        if (button) button.disabled = true;
+        status.textContent = 'Alış serverdə yoxlanılır…';
+        try {
+          const data = await accountApi('/api/profile/vehicle/buy', { method: 'POST', body: '{}' });
+          g.S.cash = Number(data.profile.cash); g.S.bank = Number(data.profile.bank);
+          const d = g.world.spawn.dealer;
+          if (!g.cars.some(c => c.owned)) g.spawnOwnedCar({ id: 'modern', fuel: Number(data.profile.fuel) || 50, x: d.x, z: d.z, h: d.h });
+          g.save();
+          sfx.buy(); UI.toast('🚘 Bakı Sedan qarajına əlavə edildi!', 'ok');
+          render(data.profile);
+        } catch (error) {
+          status.textContent = error.message; UI.toast(error.message, 'err');
+          if (button) button.disabled = false;
+        }
+      }, owned));
+      if (owned) {
+        const note = h('div', 'muted', 'Avtomobilin server hesabında saxlanılır. Digər cihazda eyni hesabla daxil olduqda qaraj məlumatı bərpa ediləcək.');
+        b.appendChild(note);
       }
     };
-    render();
+    accountApi('/api/profile').then(data => {
+      g.S.cash = Number(data.profile.cash); g.S.bank = Number(data.profile.bank);
+      render(data.profile); status.textContent = 'Qaraj serverlə sinxronlaşdırıldı.';
+    }).catch(error => { status.textContent = error.message; });
   });
 }
 
