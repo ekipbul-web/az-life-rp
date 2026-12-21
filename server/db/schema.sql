@@ -50,6 +50,12 @@ ALTER TABLE players ALTER COLUMN role TYPE VARCHAR(64);
 ALTER TABLE players ADD COLUMN IF NOT EXISTS banned_until TIMESTAMPTZ;
 ALTER TABLE players ADD COLUMN IF NOT EXISTS admin_note TEXT;
 UPDATE players SET role='Senior Administrator' WHERE role='admin';
+CREATE TABLE IF NOT EXISTS admin_action_logs (id BIGSERIAL PRIMARY KEY,actor_id BIGINT REFERENCES players(id) ON DELETE SET NULL,target_id BIGINT REFERENCES players(id) ON DELETE SET NULL,action VARCHAR(32) NOT NULL,details JSONB NOT NULL DEFAULT '{}'::jsonb,server_id VARCHAR(8) NOT NULL DEFAULT 'az1',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE INDEX IF NOT EXISTS admin_action_logs_created_idx ON admin_action_logs(created_at DESC);
+ALTER TABLE players ALTER COLUMN role TYPE VARCHAR(64);
+ALTER TABLE players ADD COLUMN IF NOT EXISTS banned_until TIMESTAMPTZ;
+ALTER TABLE players ADD COLUMN IF NOT EXISTS admin_note TEXT;
+UPDATE players SET role='Senior Administrator' WHERE role='admin';
 
 CREATE TABLE IF NOT EXISTS admin_action_logs (
  id BIGSERIAL PRIMARY KEY,
@@ -108,7 +114,7 @@ ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS game_state JSONB;
 -- Faction membership and applications (server-authoritative).
 CREATE TABLE IF NOT EXISTS faction_members (
   player_id BIGINT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
-  faction_key VARCHAR(24) NOT NULL CHECK (faction_key IN ('police','ems','mechanic','taxi','courier')),
+  faction_key VARCHAR(24) NOT NULL CHECK (faction_key IN ('police','ems','mechanic','taxi','courier','news')),
   rank_key VARCHAR(24) NOT NULL DEFAULT 'recruit',
   joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
