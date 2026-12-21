@@ -1,0 +1,7 @@
+{
+  "appId": "com.azerplife.game",
+  "appName": "Aze Rp Life",
+  "webDir": "dist",
+  "backgroundColor": "#0b1020",
+  "android": { "allowMixedContent": false }
+}

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="az">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1020" />
+  <title>Aze Rp Life</title>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+
+  <div id="loading" class="screen">
+    <div class="logo"><span>AZE</span> RP LIFE</div>
+    <div class="tricolor"><i></i><i></i><i></i></div>
+    <div class="bar"><div id="loadBar"></div></div>
+    <div id="loadTxt" class="muted">Yüklənir…</div>
+  </div>
+
+  <div id="menu" class="screen hidden">
+    <div class="logo big"><span>AZE</span> RP LIFE</div>
+    <div class="tricolor"><i></i><i></i><i></i></div>
+    <div class="muted">Bakı · Roleplay həyat simulyatoru</div>
+    <div class="menuBtns">
+      <button id="btnContinue" class="btn primary">▶ Davam et</button>
+      <button id="btnNew" class="btn">✚ Yeni karakter</button>
+    </div>
+    <div class="muted small">v1.0 · Oflayn rejim (NPC-lərlə)</div>
+  </div>
+
+  <div id="creator" class="hidden">
+    <div class="panel left">
+      <h2>Karakter yarat</h2>
+      <label>Ad<input id="inName" maxlength="14" placeholder="Elnur" autocomplete="off" /></label>
+      <label>Soyad<input id="inSurname" maxlength="16" placeholder="Məmmədov" autocomplete="off" /></label>
+      <label>Yaş <b id="ageVal">25</b><input id="inAge" type="range" min="18" max="65" value="25" /></label>
+      <div class="lbl">Dəri tonu</div><div id="swSkin" class="sw"></div>
+      <div class="lbl">Saç</div><div id="swHair" class="sw"></div>
+      <div class="lbl">Üst geyim</div><div id="swShirt" class="sw"></div>
+      <div class="lbl">Şalvar</div><div id="swPants" class="sw"></div>
+      <label class="row"><input type="checkbox" id="inJacket" /> Uzunqol gödəkçə</label>
+      <button id="btnStart" class="btn primary wide">Oyuna başla</button>
+      <button id="btnBackMenu" class="btn small wide">← Geri</button>
+    </div>
+  </div>
+
+  <div id="hud" class="hidden">
+    <canvas id="minimap" width="240" height="240"></canvas>
+    <div id="top">
+      <div id="street">—</div>
+      <div id="clock">08:00</div>
+    </div>
+    <div id="stats">
+      <div class="who" id="hudName">—</div>
+      <div class="money"><span id="hudCash">₼ 0</span><span id="hudBank" class="muted">🏦 0</span></div>
+      <div class="need"><i>❤️</i><div><b id="bHealth"></b></div></div>
+      <div class="need"><i>🍞</i><div><b id="bHunger"></b></div></div>
+      <div class="need"><i>💧</i><div><b id="bThirst"></b></div></div>
+      <div class="need"><i>⚡</i><div><b id="bEnergy"></b></div></div>
+    </div>
+    <div id="job" class="hidden"></div>
+    <div id="chatLog"></div>
+    <div id="speedo" class="hidden"><div id="kmh">0</div><small>km/s</small><div class="fuel"><b id="bFuel"></b></div><small id="fuelTxt">⛽</small></div>
+  </div>
+
+  <div id="controls" class="hidden">
+    <div id="lookZone"></div>
+    <div id="joyZone"><div id="joyBase"><div id="joyStick"></div></div></div>
+    <button id="btnPhone" class="gbtn tr1" data-tap="phone">📱</button>
+    <button id="btnChat" class="gbtn tr2" data-tap="chat">💬</button>
+    <div id="footBtns">
+      <button id="btnInteract" class="gbtn big" data-tap="interact"><span id="interactIcon">✋</span><small id="interactLbl">Əlaqə</small></button>
+      <button id="btnEnter" class="gbtn" data-tap="enter">🚗</button>
+      <button id="btnRun" class="gbtn">🏃</button>
+      <button class="gbtn" data-tap="emote">👋</button>
+    </div>
+    <div id="carBtns" class="hidden">
+      <button class="gbtn huge gas" data-hold="gas">GAZ</button>
+      <button class="gbtn huge brake" data-hold="brake">TORMOZ</button>
+      <button class="gbtn" data-hold="horn">📯</button>
+      <button id="btnExit" class="gbtn" data-tap="enter">🚪</button>
+      <button id="btnInteractCar" class="gbtn" data-tap="interact">⛽</button>
+    </div>
+  </div>
+
+  <div id="modal" class="hidden"><div class="panel center" id="modalPanel"></div></div>
+  <div id="chatBox" class="hidden">
+    <div class="quick"><button data-q="/me ">/me</button><button data-q="/do ">/do</button><button data-q="/try ">/try</button><button data-q="/b ">/b</button></div>
+    <div class="row"><input id="chatInput" maxlength="120" placeholder="Mesaj yaz… (/me, /do, /try)" autocomplete="off" /><button id="chatSend" class="btn primary">➤</button><button id="chatClose" class="btn">✕</button></div>
+  </div>
+  <div id="toast"></div>
+  <div id="fade"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
