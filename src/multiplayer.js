@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Character, randomLook } from './character.js';
 import * as UI from './ui.js';
 
-const WS_URL = import.meta.env.VITE_RP_WS_URL || '';
+const WS_URL = import.meta.env.VITE_RP_WS_URL || 'wss://az-life-rp-api.onrender.com';
 const ROOM = 'baku-1';
 
 export class Multiplayer {
