@@ -47,6 +47,21 @@ export function initInput() {
   const base = document.getElementById('joyBase');
   const stick = document.getElementById('joyStick');
   const R = 56;
+
+  // Release held controls if Android interrupts the WebView or the app loses focus.
+  // This prevents a stuck joystick, run toggle, or keyboard movement after app switching.
+  window.addEventListener('blur', () => {
+    for (const k of Object.keys(keys)) keys[k] = false;
+    input.held = {};
+    input.moveX = 0; input.moveY = 0;
+    input.runToggle = false;
+    input.look.dx = 0; input.look.dy = 0;
+    joy.id = null; look.id = null;
+    base.style.display = 'none';
+    if (stick) stick.style.transform = 'translate(-50%,-50%)';
+    document.querySelectorAll('.down').forEach((el) => el.classList.remove('down'));
+    document.getElementById('btnRun')?.classList.remove('on');
+  });
   zone.addEventListener('pointerdown', (e) => {
     if (joy.id !== null) return;
     joy.id = e.pointerId; joy.ox = e.clientX; joy.oy = e.clientY;
