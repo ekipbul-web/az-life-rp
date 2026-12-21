@@ -9,7 +9,7 @@ import { Multiplayer } from './multiplayer.js';
 
 const $ = UI.$;
 const canvas = $('gl');
-const API_URL = (import.meta.env.VITE_RP_API_URL || 'https://az-life-rp-api.onrender.com').replace(/\\/$/, '');
+const API_URL = (import.meta.env.VITE_RP_API_URL || 'https://az-life-rp-api.onrender.com').replace(/\/$/, '');
 const TOKEN_KEY = 'azrp_account_token_v1';
 let accountToken = localStorage.getItem(TOKEN_KEY) || '';
 let saveSyncTimer = 0;
