@@ -14,7 +14,10 @@ export class Multiplayer {
     this.sendTimer = 0;
     this.retryTimer = 0;
     this.connected = false;
-    this.connect();
+  }
+
+  start() {
+    if (!this.socket || this.socket.readyState === WebSocket.CLOSED) this.connect();
   }
 
   connect() {
