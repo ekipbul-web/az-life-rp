@@ -282,6 +282,7 @@ function guestSnapshot(room) {
   return [...(guestRooms.get(room)?.values() || [])].map(p => ({ id:p.id, name:p.name, x:p.x, z:p.z, h:p.h, car:p.car, look:p.look }));
 }
 guestWss.on('connection', ws => {
+  if (guestClients.size >= 50) { guestSend(ws, { type:'error', message:'Server doludur. Bir az sonra yenidən yoxla.' }); ws.close(1013, 'Server full'); return; }
   ws.on('message', raw => {
     let msg; try { msg = JSON.parse(raw.toString()); } catch { return; }
     if (!msg || typeof msg.type !== 'string') return;
