@@ -95,3 +95,11 @@ input, textarea { font:inherit; color:#fff; background:rgba(255,255,255,.08); bo
 @keyframes tin { from { transform:translateY(-10px); opacity:0 } } @keyframes tout { to { opacity:0; transform:translateY(-6px) } }
 #fade { position:fixed; inset:0; background:#000; opacity:0; pointer-events:none; transition:opacity .6s; z-index:90; display:flex; align-items:center; justify-content:center; font-size:1.6em; }
 #fade.on { opacity:1; }
+
+
+/* Expanded, touch-friendly city map */
+#minimap { pointer-events:auto; cursor:pointer; }
+.mapTools { display:flex; align-items:center; justify-content:center; gap:10px; margin-bottom:10px; }
+.mapTools .btn { min-width:48px; min-height:42px; font-size:1.15em; }
+.largeMap { display:block; width:100%; height:min(68vh,680px); object-fit:contain; border-radius:12px; border:1px solid rgba(255,255,255,.18); background:#1b5f86; touch-action:pan-x pan-y; }
+#modalPanel:has(.largeMap) { width:min(94vw,760px); }
