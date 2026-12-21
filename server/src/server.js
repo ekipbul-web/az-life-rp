@@ -80,7 +80,7 @@ app.use('/api/friends',apiLimiter);
 app.use('/api/messages',apiLimiter);
 app.use('/api/moderation',apiLimiter);
 
-app.get('/health', async (_req, res) => {
+app.get('/health', async (req, res) => {
   try { await pool.query('SELECT 1'); res.json({ ok: true, service: 'az-life-rp', server: req.serverId }); }
   catch { res.status(503).json({ ok: false }); }
 });
