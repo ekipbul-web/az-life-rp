@@ -152,12 +152,15 @@ async function auditAdmin(actor,target,action,details={},serverId='az1'){
  await pool.query('INSERT INTO admin_action_logs(actor_id,target_id,action,details,server_id) VALUES($1,$2,$3,$4::jsonb,$5)',[actor,target,action,JSON.stringify(details),serverId]);
 }
 
-function requireAuth(req, res, next) {
+async function requireAuth(req, res, next) {
   const header = String(req.headers.authorization || '');
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
   try {
     req.player = jwt.verify(token, JWT_SECRET, { issuer: 'az-life-rp' });
     if(req.player.serverId!==req.serverId)throw new Error('Server mismatch');
+    const account=await pool.query('SELECT banned_until FROM players WHERE id=$1',[req.player.sub]);
+    if(!account.rowCount)return res.status(401).json({error:'Hesab tapılmadı.'});
+    if(account.rows[0].banned_until&&new Date(account.rows[0].banned_until)>new Date())return res.status(403).json({error:'Hesabın müvəqqəti bloklanıb.'});
     next();
   } catch { res.status(401).json({ error: 'Sessiya etibarsızdır. Yenidən daxil olun.' }); }
 }
@@ -252,7 +255,7 @@ app.get('/api/admin/me',requireAuth,async(req,res)=>{
 });
 app.get('/api/admin/users',requireAuth,async(req,res)=>{
  if(!await requirePermission(req,res,'admin.users.view'))return;
- const q=await pool.query('SELECT id,username,role,created_at,banned_until,muted_until FROM players ORDER BY id DESC LIMIT 100');
+ const q=await pool.query('SELECT p.id,p.username,p.role,p.created_at,p.banned_until,p.muted_until,fm.faction_key,fm.rank_key FROM players p LEFT JOIN faction_members fm ON fm.player_id=p.id ORDER BY p.id DESC LIMIT 100');
  res.json({users:q.rows});
 });
 app.post('/api/admin/roles/assign',requireAuth,async(req,res)=>{
@@ -267,6 +270,7 @@ app.post('/api/admin/roles/assign',requireAuth,async(req,res)=>{
  const existing=await pool.query('SELECT id,role FROM players WHERE lower(username)=lower($1)',[targetName]);
  if(!existing.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});
  if(existing.rows[0].role!=='player'&&actorRole!=='Project Management'&&!canModerateRole(actorRole,existing.rows[0].role))return res.status(403).json({error:'Özünə bərabər və ya daha yüksək rütbəni dəyişə bilməzsən.'});
+ if(newRole==='player')await pool.query('DELETE FROM faction_members WHERE player_id=$1',[existing.rows[0].id]);
  const q=await pool.query('UPDATE players SET role=$2 WHERE id=$1 RETURNING id,username,role',[existing.rows[0].id,newRole]);
  if(!q.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});
  await auditAdmin(req.player.sub,q.rows[0].id,'role_assign',{role:newRole},req.serverId);
