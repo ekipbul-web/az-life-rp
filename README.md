@@ -10,3 +10,10 @@ Android üçün 3D RP oyunu (three.js + Capacitor). APK GitHub Actions ilə quru
 
 ## Oyun
 Sol tərəf: joystick · Sağ tərəf: kamera · 🏃 qaçış · 🚗 maşına min/düş · ✋ əlaqə · 📱 telefon · 💬 çat (/me /do /try /b).
+
+
+## Son böyük yeniləmə
+- Serverdə təsdiqlənən market və çayxana alışları, xəstəxana müalicəsi və sürücülük vəsiqəsi.
+- Yanacaq doldurma və mənzil kirayəsi server balansı ilə işləyir.
+- Telefon menyusunda gündəlik mükafat, 7 günlük seriya, oyun statistikası və nailiyyətlər.
+- Oyunçunun pul, bank, missiya və nailiyyət məlumatları seçilmiş AZ#1/TR#1 serverində saxlanılır.
