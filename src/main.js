@@ -14,6 +14,8 @@ let selectedServer = localStorage.getItem('azrp_selected_server') || 'az1';
 const tokenKey = () => 'azrp_account_token_' + selectedServer;
 let accountToken = localStorage.getItem(tokenKey()) || localStorage.getItem('azrp_account_token_v1') || '';
 let saveSyncTimer = 0;
+let saveSyncQueue = Promise.resolve();
+let saveSyncRevision = 0;
 async function api(path, options = {}) {
   const response = await fetch(API_URL + path, { ...options, headers: { 'Content-Type': 'application/json', 'X-Game-Server': selectedServer, ...(accountToken ? { Authorization: 'Bearer ' + accountToken } : {}), ...(options.headers || {}) } });
   const data = await response.json().catch(() => ({}));
@@ -83,7 +85,20 @@ async function boot() {
   const multiplayer = new Multiplayer(game);
   window.__multiplayer = multiplayer;
   const originalSave = game.save.bind(game);
-  game.save = () => { originalSave(); if (!accountToken || !game.S || game.mode !== 'play') return; clearTimeout(saveSyncTimer); saveSyncTimer=setTimeout(()=>api('/api/profile/game-state',{method:'PATCH',body:JSON.stringify({state:{...game.S,pos:{x:game.player.char.root.position.x,z:game.player.char.root.position.z,h:game.player.heading},cars:game.cars.filter(c=>c.owned).map(c=>({id:c.id,fuel:c.fuel,x:c.pos.x,z:c.pos.z,h:c.h}))}})}).catch(e=>console.warn('Server save failed',e.message)),900); };
+  game.save = () => {
+    originalSave();
+    if (!accountToken || !game.S || game.mode !== 'play') return;
+    clearTimeout(saveSyncTimer);
+    const revision = ++saveSyncRevision;
+    saveSyncTimer = setTimeout(() => {
+      const state = { ...game.S, pos: { x: game.player.char.root.position.x, z: game.player.char.root.position.z, h: game.player.heading }, cars: game.cars.filter(c => c.owned).map(c => ({ id: c.id, fuel: c.fuel, x: c.pos.x, z: c.pos.z, h: c.h })) };
+      const tokenAtCapture = accountToken, serverAtCapture = selectedServer;
+      saveSyncQueue = saveSyncQueue.catch(() => {}).then(async () => {
+        if (revision !== saveSyncRevision || tokenAtCapture !== accountToken || serverAtCapture !== selectedServer) return;
+        await api('/api/profile/game-state', { method: 'PATCH', body: JSON.stringify({ state }) });
+      }).catch(e => console.warn('Server save failed', e.message));
+    }, 900);
+  };
   const originalSendChat = game.sendChat.bind(game);
   game.sendChat = (message) => { originalSendChat(message); multiplayer.sendChat(message); };
   $('loadBar').style.width = '100%';
