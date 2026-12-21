@@ -77,6 +77,38 @@ export function setSpeedo(on, kmh, fuelPct) {
 }
 export function setJobBanner(text) { const j = $('job'); if (!text) { j.classList.add('hidden'); return; } j.classList.remove('hidden'); if (cache.job !== text) { cache.job = text; j.textContent = text; } }
 
+// ---------- expanded map ----------
+export function drawLargeMap(cv, world, px, pz, target, pois, zoom = 1) {
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  const scale = Math.min(W / 900, H / 1100) * zoom;
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = '#1b5f86'; g.fillRect(0, 0, W, H);
+  g.save();
+  g.translate(W / 2 - px * scale, H / 2 - pz * scale);
+  g.scale(scale, scale);
+  g.fillStyle = '#4a5a3a';
+  g.fillRect(-400, 133, 800, 500); g.fillRect(-400, -146, 267, 300); g.fillRect(133, -146, 300, 300);
+  g.fillStyle = '#c9bd9f'; g.fillRect(-134, -146, 268, 22);
+  for (const b of world.rects.blocks) {
+    g.fillStyle = (b.cx === 0 && b.cz === -78) ? '#cdbf9f' : '#8a8f86';
+    g.fillRect(b.cx - 32, b.cz - 32, 64, 64);
+  }
+  g.fillStyle = '#b8ad90';
+  for (const b of world.rects.buildings) g.fillRect(b.cx - b.w / 2, b.cz - b.d / 2, b.w, b.d);
+  for (const p of pois) {
+    g.fillStyle = '#' + p.color.toString(16).padStart(6, '0');
+    g.beginPath(); g.arc(p.x, p.z, 3.8 / scale * Math.min(scale, 1), 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#fff'; g.lineWidth = 1.2 / scale; g.stroke();
+  }
+  if (target) {
+    g.fillStyle = '#ffd400'; g.strokeStyle = '#111'; g.lineWidth = 1.5 / scale;
+    g.beginPath(); g.arc(target.x, target.z, 6 / scale, 0, Math.PI * 2); g.fill(); g.stroke();
+  }
+  g.fillStyle = '#fff'; g.strokeStyle = '#087fa5'; g.lineWidth = 2 / scale;
+  g.beginPath(); g.arc(px, pz, 6 / scale, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.restore();
+}
+
 // ---------- minimap ----------
 const mm = { ctx: null };
 export function drawMinimap(world, px, pz, yaw, headingP, target, pois) {
