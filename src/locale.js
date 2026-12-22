@@ -32,6 +32,7 @@ export function applyLocale(root=document){
  const lang=getLocale(),map=maps[lang];
  const walk=(node)=>{
   if(node.nodeType===Node.TEXT_NODE){
+   if(node.__azrpAlreadyLocalized)return;
    if(!node.__azrpOriginal)node.__azrpOriginal=node.nodeValue;
    const translated=t(node.__azrpOriginal);if(node.nodeValue!==translated)node.nodeValue=translated;
   }else if(node.nodeType===Node.ELEMENT_NODE){
@@ -52,7 +53,7 @@ export function observeLocale(){
   for(const r of records){
    if(r.type==='childList')r.addedNodes.forEach(n=>applyLocale(n));
    else if(r.type==='characterData'){
-    const n=r.target;if(!n.__azrpOriginal||n.nodeValue!==t(n.__azrpOriginal))n.__azrpOriginal=n.nodeValue;
+    const n=r.target;if(n.__azrpAlreadyLocalized)continue;if(!n.__azrpOriginal||n.nodeValue!==t(n.__azrpOriginal))n.__azrpOriginal=n.nodeValue;
     const v=t(n.__azrpOriginal);if(n.nodeValue!==v)n.nodeValue=v;
    }else if(r.type==='attributes')applyLocale(r.target);
   }
