@@ -493,7 +493,7 @@ export function buildWorld(scene, env) {
   };
   world.pointBlocked = (x, z, pad = 0.6) => world.colliders.some((c) => x > c.x0 - pad && x < c.x1 + pad && z > c.z0 - pad && z < c.z1 + pad);
   world.streetAt = (x, z) => {
-    if (z < -124) return 'Dənizkənarı Bulvar';
+    if (z < -124) return t('Dənizkənarı Bulvar');
     let best = null, bd = 1e9;
     for (const r of R) { const dx = Math.abs(x - r), dz = Math.abs(z - r); if (dx < bd) { bd = dx; best = STREETS_X[r]; } if (dz < bd) { bd = dz; best = STREETS_Z[r]; } }
     return best;
