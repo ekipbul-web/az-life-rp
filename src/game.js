@@ -48,8 +48,9 @@ export class Game {
     this.cars = []; this.companyCar = null; this.mission = null; this.target = null; this.targetMarker = null;
     this.nearPOI = null; this.nearCar = null; this.nearPed = null;
     this.hudTimer = 0; this.saveTimer = 0; this.fuelWarned = false;
-    this.peds = spawnPeds(this.scene, this.world, 14);
-    this.traffic = spawnTraffic(this.scene, this.world, 6);
+    this.weatherTimer = 0; this.weatherIndex = 0; this.env.setWeather('clear');
+    this.peds = spawnPeds(this.scene, this.world, this.settings.quality === 'low' ? 12 : 20);
+    this.traffic = spawnTraffic(this.scene, this.world, this.settings.quality === 'low' ? 5 : 8);
     this.headlights = [0, 1].map(() => { const l = new THREE.SpotLight(0xfff0cc, 0, 55, 0.5, 0.55, 1.6); this.scene.add(l, l.target); return l; });
     this.chatOpen = false;
     addEventListener('resize', () => this.resize()); this.resize();
@@ -404,7 +405,16 @@ export class Game {
     else this.playUpdate(dt);
 
     if (this.mode === 'play') this.hour = (this.hour + dt / 60) % 24; // 1 real second = 1 game minute
+    this.weatherTimer += dt;
+    if (this.weatherTimer >= 240) {
+      this.weatherTimer = 0;
+      this.weatherIndex = (this.weatherIndex + 1) % 3;
+      const weather = ['clear', 'cloudy', 'rain'][this.weatherIndex];
+      this.env.setWeather(weather);
+      if (this.mode === 'play') UI.toast(weather === 'rain' ? 'Yağış başladı.' : weather === 'cloudy' ? 'Hava buludlandı.' : 'Hava açıldı.', 'ok');
+    }
     this.env.update(this.hour, focus, this.camera.position);
+    this.env.updateWeather(dt, this.camera.position);
     // headlights
     const lit = p.car ? this.env.night : 0;
     this.headlights.forEach((l) => { l.intensity = lit > 0.35 ? 220 * lit : 0; });
