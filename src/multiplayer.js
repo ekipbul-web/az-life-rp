@@ -1,180 +1,233 @@
 import * as THREE from 'three';
-import { Character, randomLook } from './character.js';
+import { Character, randomLook, normalizeLook } from './character.js';
 import { Car } from './vehicles.js';
+import { makeLabel } from './assets.js';
+import { WS_URL, getToken, getServer } from './api.js';
 import * as UI from './ui.js';
 
-const WS_URL = import.meta.env.VITE_RP_WS_URL || 'wss://az-life-rp-api.onrender.com/guest';
 const ROOM = 'baku-1';
+// Maşın modelinin həndəsəsi/materialı bütün nüsxələr arasında paylaşılır, ona görə yalnız səhnədən çıxarılır.
+const disposeTree = () => {};
 
+/** Autentifikasiyalı realtime müştəri: JWT ilə qoşulur, serverin yayımladığı üniforma/yanacaq məlumatını tətbiq edir. */
 export class Multiplayer {
   constructor(game) {
-    this.game = game;
-    this.socket = null;
-    this.id = null;
-    this.remote = new Map();
-    this.sendTimer = 0;
-    this.retryTimer = 0;
-    this.connected = false;
+    this.game = game; this.socket = null; this.id = null; this.remote = new Map();
+    this.sendTimer = 0; this.retryTimer = 0; this.retries = 0; this.connected = false; this.wantConnect = false;
     this.voiceEnabled = false; this.voiceStream = null; this.voicePeers = new Map(); this.voiceCheck = 0;
   }
 
-  start() {
-    if (!this.socket || this.socket.readyState === WebSocket.CLOSED) this.connect();
+  start() { this.wantConnect = true; if (!this.socket || this.socket.readyState === WebSocket.CLOSED) this.connect(); }
+  /** Çıxış / server dəyişikliyi: köhnə bağlantı saxlanılmır. */
+  stop() {
+    this.wantConnect = false; this.retries = 0;
+    if (this.socket) { this.socket.onclose = null; try { this.socket.close(); } catch {} }
+    this.socket = null; this.connected = false; this.id = null; this.clearRemote(); this.closeVoicePeers();
   }
 
   connect() {
-    if (!WS_URL) {
-      UI.toast('Multiplayer server ünvanı hələ qoşulmayıb.', 'err');
-      return;
-    }
+    const token = getToken();
+    if (!token) return;
     try {
-      const serverId=localStorage.getItem('azrp_selected_server')||'az1';
-      const ws = new WebSocket(WS_URL+(WS_URL.includes('?')?'&':'?')+'server='+encodeURIComponent(serverId));
+      const url = `${WS_URL}${WS_URL.includes('?') ? '&' : '?'}server=${encodeURIComponent(getServer())}&token=${encodeURIComponent(token)}`;
+      const ws = new WebSocket(url);
       this.socket = ws;
       ws.addEventListener('open', () => {
-        const s = this.game.S;
-        if (!s) return;
+        const s = this.game.S; if (!s) return;
+        this.retries = 0;
         ws.send(JSON.stringify({ type: 'join', room: ROOM, name: `${s.name} ${s.surname}`, look: s.look }));
       });
-      ws.addEventListener('message', (event) => {
-        let msg; try { msg = JSON.parse(event.data); } catch { return; }
-        this.receive(msg);
-      });
-      ws.addEventListener('close', () => {
-        this.connected = false; this.id = null;
-        this.clearRemote(); this.closeVoicePeers();
-        this.retryTimer = 4;
+      ws.addEventListener('message', (event) => { let msg; try { msg = JSON.parse(event.data); } catch { return; } this.receive(msg); });
+      ws.addEventListener('close', (event) => {
+        if (this.socket !== ws) return;
+        this.connected = false; this.id = null; this.clearRemote(); this.closeVoicePeers();
+        if (event.code === 4000) { UI.toast('Hesaba başqa yerdən daxil olundu.', 'err'); this.wantConnect = false; return; }
+        if (event.code === 4001) { UI.toast('Administrator tərəfindən serverdən çıxarıldın.', 'err'); this.wantConnect = false; return; }
+        if (event.code === 4003) { UI.toast('Hesabın bloklanıb.', 'err'); this.wantConnect = false; return; }
+        this.retryTimer = Math.min(30, 3 * 2 ** Math.min(this.retries++, 4)); // eksponensial geri çəkilmə
       });
       ws.addEventListener('error', () => { this.connected = false; });
-    } catch (e) {
-      console.warn('Multiplayer connection failed', e);
-      this.retryTimer = 4;
+    } catch (e) { console.warn('Multiplayer connection failed', e); this.retryTimer = 8; }
+  }
+
+  send(obj) { if (this.connected && this.socket?.readyState === WebSocket.OPEN) { this.socket.send(JSON.stringify(obj)); return true; } return false; }
+  sendLook() { this.send({ type: 'look', look: this.game.S.look }); }
+  sendEmote() { this.send({ type: 'emote', emote: 'wave' }); }
+
+  receive(msg) {
+    const g = this.game;
+    switch (msg.type) {
+      case 'welcome':
+        this.id = msg.id; this.connected = true;
+        for (const p of msg.players || []) this.addRemote(p);
+        this.applyIdentity(msg.identity);
+        if (Number.isFinite(msg.fuel)) this.applyFuel(msg.fuel);
+        UI.toast('🌐 Multiplayer serverə qoşuldun.', 'ok');
+        break;
+      case 'join': if (msg.player?.id !== this.id) this.addRemote(msg.player); break;
+      case 'leave': this.removeRemote(msg.id); break;
+      case 'state': {
+        const r = this.remote.get(msg.player?.id);
+        if (r) { r.target.set(Number(msg.player.x) || 0, r.target.y, Number(msg.player.z) || 0); r.heading = Number(msg.player.h) || 0; this.setRemoteVehicle(r, msg.player.car); }
+        break;
+      }
+      case 'look': {
+        if (msg.id === this.id) { this.applyIdentityLook(msg.look); break; }
+        const r = this.remote.get(msg.id); if (r) r.character.setLook(msg.look);
+        break;
+      }
+      case 'emote': { const r = this.remote.get(msg.id); if (r && msg.emote === 'wave' && !r.vehicle) r.character.wave(); break; }
+      case 'identity': this.applyIdentity(msg); break;
+      case 'fuel_update': this.applyFuel(msg.fuel); break;
+      case 'fuel_empty': { const c = g.cars.find((x) => x.owned); if (c) c.fuel = 0; break; }
+      case 'reset': if (g.player.char) { g.player.char.root.position.x = msg.x; g.player.char.root.position.z = msg.z; } break;
+      case 'voice_signal': this.handleVoiceSignal(msg.from, msg.signal); break;
+      case 'chat': UI.chatAdd(`🌐 ${msg.name}: ${msg.text}`, '#8be9fd'); break;
+      case 'private_message': UI.chatAdd(`✉ ${msg.from} → ${msg.to}: ${msg.text}`, '#ffb3f0'); break;
+      case 'system': UI.chatAdd(String(msg.text), '#ffd54f'); break;
+      case 'error': UI.toast(msg.message || 'Multiplayer xətası.', 'err'); break;
+      default:
     }
   }
 
-  receive(msg) {
-    if (msg.type === 'welcome') {
-      this.id = msg.id; this.connected = true;
-      for (const p of msg.players || []) this.addRemote(p);
-      UI.toast('🌐 Multiplayer serverə qoşuldun.', 'ok');
-    } else if (msg.type === 'join') {
-      if (msg.player?.id !== this.id) this.addRemote(msg.player);
-    } else if (msg.type === 'leave') {
-      this.removeRemote(msg.id);
-    } else if (msg.type === 'state') {
-      const r = this.remote.get(msg.player?.id);
-      if (r) {
-        r.target.set(msg.player.x, r.target.y, msg.player.z);
-        r.heading = Number(msg.player.h) || 0;
-        this.setRemoteVehicle(r, msg.player.car);
-      }
-    } else if (msg.type === 'voice_signal') { this.handleVoiceSignal(msg.from,msg.signal);
-    } else if (msg.type === 'chat') {
-      UI.chatAdd(`🌐 ${msg.name}: ${msg.text}`, '#8be9fd');
-    } else if (msg.type === 'error') UI.toast(msg.message || 'Multiplayer xətası.', 'err');
+  /** Server fraksiya/növbə vəziyyətini bildirir; uniforma yalnız oradan gəlir. */
+  applyIdentity(identity) {
+    if (!identity || !this.game.S) return;
+    const uniform = identity.uniform || null;
+    if ((this.game.S.look.uniform || null) !== uniform) this.game.applyDuty(uniform);
+  }
+  applyIdentityLook(look) { if (look && (this.game.S.look.uniform || null) !== (look.uniform || null)) this.game.applyDuty(look.uniform || null); }
+  applyFuel(pct) {
+    const c = this.game.cars.find((x) => x.owned);
+    if (c && Number.isFinite(pct) && pct < 99) c.fuel = Math.min(c.fuel, c.spec.tank * pct / 100);
   }
 
   addRemote(p) {
     if (!p?.id || this.remote.has(p.id)) return;
-    const c = new Character(p.look || randomLook());
-    c.root.position.set(Number(p.x) || 0, this.game.world.groundHeight(Number(p.x) || 0, Number(p.z) || 0), Number(p.z) || 0);
+    const c = new Character(normalizeLook(p.look) || randomLook());
+    const x = Number(p.x) || 0, z = Number(p.z) || 0;
+    c.root.position.set(x, this.game.world.groundHeight(x, z), z);
     c.root.rotation.y = Number(p.h) || 0;
     this.game.scene.add(c.root);
-    const remote = { character:c, target:c.root.position.clone(), heading:Number(p.h)||0, vehicle:null, vehicleTarget:new THREE.Vector3(Number(p.x)||0,0,Number(p.z)||0), vehicleHeading:Number(p.h)||0 };
+    const name = String(p.name || '').slice(0, 28);
+    const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeLabel(name), transparent: true, depthWrite: false }));
+    tag.scale.set(2.6, 0.49, 1); tag.position.set(0, 2.25, 0); tag.renderOrder = 15; c.root.add(tag);
+    const remote = { character: c, tag, target: c.root.position.clone(), heading: Number(p.h) || 0, vehicle: null, vehicleTarget: new THREE.Vector3(x, 0, z), vehicleHeading: Number(p.h) || 0, vehicleSpeed: 0, name };
     this.remote.set(p.id, remote);
-    this.setRemoteVehicle(remote,p.car);
+    this.setRemoteVehicle(remote, p.car);
   }
 
   setRemoteVehicle(remote, vehicle) {
-    if (!vehicle || typeof vehicle !== 'object' || !['modern','wedge'].includes(vehicle.id)) {
-      if (remote.vehicle) { this.game.scene.remove(remote.vehicle.obj); remote.vehicle.inner.traverse(o=>{if(o.isMesh){o.geometry?.dispose();if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material?.dispose();}}); remote.vehicle=null; }
-      remote.character.root.visible=true; return;
+    if (!vehicle || typeof vehicle !== 'object' || !['modern', 'wedge'].includes(vehicle.id)) {
+      if (remote.vehicle) { this.game.scene.remove(remote.vehicle.obj); disposeTree(remote.vehicle.obj); remote.vehicle = null; }
+      remote.character.root.visible = true; return;
     }
-    if (!remote.vehicle || remote.vehicle.id!==vehicle.id) {
-      if(remote.vehicle)this.game.scene.remove(remote.vehicle.obj);
-      remote.vehicle=new Car(vehicle.id,this.game.scene); remote.vehicle.owned=false; remote.vehicle.ai=false;
+    if (!remote.vehicle || remote.vehicle.id !== vehicle.id) {
+      if (remote.vehicle) { this.game.scene.remove(remote.vehicle.obj); disposeTree(remote.vehicle.obj); }
+      remote.vehicle = new Car(vehicle.id, this.game.scene); remote.vehicle.owned = false; remote.vehicle.ai = false;
+      remote.vehicle.pos.set(Number(vehicle.x) || 0, 0, Number(vehicle.z) || 0);
     }
-    remote.character.root.visible=false;
-    remote.vehicleTarget.set(Number(vehicle.x)||0,0,Number(vehicle.z)||0); remote.vehicleHeading=Number(vehicle.h)||0; remote.vehicleSpeed=Math.max(-12,Math.min(42,Number(vehicle.speed)||0));
+    remote.character.root.visible = false;
+    remote.vehicleTarget.set(Number(vehicle.x) || 0, 0, Number(vehicle.z) || 0); remote.vehicleHeading = Number(vehicle.h) || 0;
+    remote.vehicleSpeed = Math.max(-12, Math.min(45, Number(vehicle.speed) || 0));
   }
 
   removeRemote(id) {
-    const r = this.remote.get(id);
-    if (!r) return;
+    const r = this.remote.get(id); if (!r) return;
     this.game.scene.remove(r.character.root);
-    if(r.vehicle){this.game.scene.remove(r.vehicle.obj);r.vehicle.inner.traverse(o=>{if(o.isMesh){o.geometry?.dispose();if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material?.dispose();}});}
-    r.character.root.traverse((o) => {
-      if (o.isMesh) { o.geometry?.dispose(); if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose()); else o.material?.dispose(); }
-    });
+    if (r.vehicle) { this.game.scene.remove(r.vehicle.obj); disposeTree(r.vehicle.obj); }
+    r.tag.material.map?.dispose(); r.tag.material.dispose();
+    r.character.dispose();
     this.closeVoicePeer(id); this.remote.delete(id);
   }
   clearRemote() { for (const id of [...this.remote.keys()]) this.removeRemote(id); }
 
   update(dt) {
     if (!this.game.S || this.game.mode !== 'play') return;
-    if (!this.socket || this.socket.readyState === WebSocket.CLOSED) {
-      this.retryTimer -= dt;
-      if (this.retryTimer <= 0 && WS_URL) this.connect();
+    if (this.wantConnect && (!this.socket || this.socket.readyState === WebSocket.CLOSED)) {
+      this.retryTimer -= dt; if (this.retryTimer <= 0) this.connect();
     }
-    const p = this.game.player;
-    const pos = p.car ? p.car.pos : p.char.root.position;
+    const p = this.game.player, pos = p.car ? p.car.pos : p.char.root.position;
     this.sendTimer += dt;
-    if (this.connected && this.sendTimer >= 0.1 && this.socket?.readyState === WebSocket.OPEN) {
+    if (this.connected && this.sendTimer >= 0.1) {
       this.sendTimer = 0;
-      this.socket.send(JSON.stringify({ type:'state', x:pos.x, z:pos.z, h:p.car?p.car.h:p.heading, vehicle:p.car?{id:p.car.id,speed:Number(p.car.speed)||0}:null }));
+      this.send({ type: 'state', x: pos.x, z: pos.z, h: p.car ? p.car.h : p.heading, vehicle: p.car ? { id: p.car.id, speed: Number(p.car.speed) || 0, owned: !!p.car.owned } : null });
     }
-    this.voiceCheck+=dt; if(this.voiceEnabled&&this.voiceCheck>=0.5){this.voiceCheck=0;this.syncVoicePeers();}
+    this.voiceCheck += dt; if (this.voiceEnabled && this.voiceCheck >= 0.5) { this.voiceCheck = 0; this.syncVoicePeers(); }
+    const k = Math.PI * 2;
     for (const r of this.remote.values()) {
       const d = r.target.distanceTo(r.character.root.position);
-      if(!r.vehicle){r.character.root.position.lerp(r.target,Math.min(1,dt*12));r.character.root.rotation.y+= (r.heading-r.character.root.rotation.y)*Math.min(1,dt*10);r.character.locomote(d>0.035?Math.min(5,d/Math.max(dt,0.001)):0);r.character.update(dt);}
-      else {r.vehicle.pos.lerp(r.vehicleTarget,Math.min(1,dt*12));r.vehicle.h+=((r.vehicleHeading-r.vehicle.h+Math.PI*3)%(Math.PI*2)-Math.PI)*Math.min(1,dt*10);r.vehicle.speed+=(r.vehicleSpeed-r.vehicle.speed)*Math.min(1,dt*8);r.vehicle.obj.rotation.y=r.vehicle.h;r.vehicle.pos.y=this.game.world.groundHeight(r.vehicle.pos.x,r.vehicle.pos.z);const lean=Math.max(-0.07,Math.min(0.07,-r.vehicle.speed*0.0018));r.vehicle.roll+=(lean-r.vehicle.roll)*Math.min(1,dt*6);r.vehicle.inner.rotation.z=r.vehicle.roll;}
+      if (!r.vehicle) {
+        r.character.root.position.lerp(r.target, Math.min(1, dt * 12));
+        const diff = ((r.heading - r.character.root.rotation.y + Math.PI * 3) % k) - Math.PI;
+        r.character.root.rotation.y += diff * Math.min(1, dt * 10);
+        r.character.locomote(d > 0.035 ? Math.min(5, d / Math.max(dt, 0.001)) : 0); r.character.update(dt);
+      } else {
+        const v = r.vehicle;
+        v.pos.lerp(r.vehicleTarget, Math.min(1, dt * 12));
+        v.h += (((r.vehicleHeading - v.h + Math.PI * 3) % k) - Math.PI) * Math.min(1, dt * 10);
+        v.speed += (r.vehicleSpeed - v.speed) * Math.min(1, dt * 8);
+        v.obj.rotation.y = v.h; v.pos.y = this.game.world.groundHeight(v.pos.x, v.pos.z);
+        const lean = Math.max(-0.07, Math.min(0.07, -v.speed * 0.0018)); v.roll += (lean - v.roll) * Math.min(1, dt * 6); v.inner.rotation.z = v.roll;
+        r.character.root.position.copy(v.pos); // ad lövhəsi maşının üstündə qalsın
+      }
+      r.tag.visible = r.vehicle ? false : r.character.root.position.distanceTo(pos) < 40;
     }
   }
 
-
+  // ---------- yaxınlıq səsi ----------
   async toggleVoice() {
-    if(this.voiceEnabled){this.voiceEnabled=false;this.closeVoicePeers();this.voiceStream?.getTracks().forEach(t=>t.stop());this.voiceStream=null;const b=UI.$('btnVoice');if(b)b.textContent='🎙️';UI.toast('Səsli danışıq söndürüldü.');return;}
-    try{
-      if(!navigator.mediaDevices?.getUserMedia)throw new Error('Bu cihazda mikrofon icazəsi dəstəklənmir.');
-      this.voiceStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
-      this.voiceEnabled=true;const b=UI.$('btnVoice');if(b)b.textContent='🔴';UI.toast('Mikrofon aktivdir. Yaxınlıqdakı oyunçular səni eşidə bilər.','ok');this.syncVoicePeers();
-    }catch(error){this.voiceEnabled=false;UI.toast(error.name==='NotAllowedError'?'Mikrofon icazəsi verilmədi. Telefon ayarlarından icazə ver.':(error.message||'Mikrofon açıla bilmədi.'),'err');}
+    if (this.voiceEnabled) {
+      this.voiceEnabled = false; this.closeVoicePeers(); this.voiceStream?.getTracks().forEach((t) => t.stop()); this.voiceStream = null;
+      const b = UI.$('btnVoice'); if (b) b.textContent = '🎙️'; UI.toast('Səsli danışıq söndürüldü.'); return;
+    }
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Bu cihazda mikrofon icazəsi dəstəklənmir.');
+      this.voiceStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+      this.voiceEnabled = true; const b = UI.$('btnVoice'); if (b) b.textContent = '🔴';
+      UI.toast('Mikrofon aktivdir. Yaxınlıqdakı oyunçular səni eşidə bilər.', 'ok'); this.syncVoicePeers();
+    } catch (error) { this.voiceEnabled = false; UI.toast(error.name === 'NotAllowedError' ? 'Mikrofon icazəsi verilmədi. Telefon ayarlarından icazə ver.' : (error.message || 'Mikrofon açıla bilmədi.'), 'err'); }
   }
-  sendVoiceSignal(to,signal){if(this.connected&&this.socket?.readyState===WebSocket.OPEN)this.socket.send(JSON.stringify({type:'voice_signal',to,signal}));}
-  createVoicePeer(id,initiator){
-    if(!this.voiceEnabled||this.voicePeers.has(id))return this.voicePeers.get(id);
-    const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]});
-    const state={pc,initiator,audio:null,pendingCandidates:[]};this.voicePeers.set(id,state);
-    this.voiceStream?.getTracks().forEach(track=>pc.addTrack(track,this.voiceStream));
-    pc.onicecandidate=e=>{if(e.candidate)this.sendVoiceSignal(id,{type:'ice',candidate:e.candidate});};
-    pc.ontrack=e=>{const stream=e.streams?.[0];if(!stream)return;let audio=state.audio;if(!audio){audio=new Audio();audio.autoplay=true;audio.playsInline=true;document.body.appendChild(audio);state.audio=audio;}audio.srcObject=stream;audio.play().catch(()=>{});};
-    pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc.connectionState))this.closeVoicePeer(id);};
-    if(initiator)pc.createOffer().then(o=>pc.setLocalDescription(o)).then(()=>this.sendVoiceSignal(id,{type:'offer',sdp:pc.localDescription})).catch(e=>console.warn('Voice offer failed',e));
+  sendVoiceSignal(to, signal) { this.send({ type: 'voice_signal', to, signal }); }
+  createVoicePeer(id, initiator) {
+    if (!this.voiceEnabled || this.voicePeers.has(id)) return this.voicePeers.get(id);
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] });
+    const state = { pc, initiator, audio: null, pendingCandidates: [] }; this.voicePeers.set(id, state);
+    this.voiceStream?.getTracks().forEach((track) => pc.addTrack(track, this.voiceStream));
+    pc.onicecandidate = (e) => { if (e.candidate) this.sendVoiceSignal(id, { type: 'ice', candidate: e.candidate }); };
+    pc.ontrack = (e) => {
+      const stream = e.streams?.[0]; if (!stream) return;
+      let audio = state.audio; if (!audio) { audio = new Audio(); audio.autoplay = true; audio.playsInline = true; document.body.appendChild(audio); state.audio = audio; }
+      audio.srcObject = stream; audio.play().catch(() => {});
+    };
+    pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState)) this.closeVoicePeer(id); };
+    if (initiator) pc.createOffer().then((o) => pc.setLocalDescription(o)).then(() => this.sendVoiceSignal(id, { type: 'offer', sdp: pc.localDescription })).catch((e) => console.warn('Voice offer failed', e));
     return state;
   }
-  async handleVoiceSignal(from,signal){
-    if(!this.voiceEnabled||!from||!signal)return;
-    const remote=this.remote.get(from);if(!remote)return;
-    const mine=this.game.player.car?this.game.player.car.pos:this.game.player.char.root.position;
-    const other=remote.vehicle?remote.vehicle.pos:remote.character.root.position;
-    if(Math.hypot(mine.x-other.x,mine.z-other.z)>38){this.closeVoicePeer(from);return;}
-    let state=this.voicePeers.get(from);if(signal.type==='offer'&&!state)state=this.createVoicePeer(from,false);if(!state)return;
-    try{
-      if(signal.type==='offer'){await state.pc.setRemoteDescription(signal.sdp);for(const c of state.pendingCandidates)await state.pc.addIceCandidate(c);state.pendingCandidates=[];const answer=await state.pc.createAnswer();await state.pc.setLocalDescription(answer);this.sendVoiceSignal(from,{type:'answer',sdp:state.pc.localDescription});}
-      else if(signal.type==='answer'&&state.initiator){await state.pc.setRemoteDescription(signal.sdp);for(const c of state.pendingCandidates)await state.pc.addIceCandidate(c);state.pendingCandidates=[];}
-      else if(signal.type==='ice'&&signal.candidate){if(state.pc.remoteDescription)await state.pc.addIceCandidate(signal.candidate);else state.pendingCandidates.push(signal.candidate);}
-    }catch(error){console.warn('Voice signaling failed',error);this.closeVoicePeer(from);}
+  async handleVoiceSignal(from, signal) {
+    if (!this.voiceEnabled || !from || !signal) return;
+    const remote = this.remote.get(from); if (!remote) return;
+    const mine = this.game.player.car ? this.game.player.car.pos : this.game.player.char.root.position;
+    const other = remote.vehicle ? remote.vehicle.pos : remote.character.root.position;
+    if (Math.hypot(mine.x - other.x, mine.z - other.z) > 38) { this.closeVoicePeer(from); return; }
+    let state = this.voicePeers.get(from); if (signal.type === 'offer' && !state) state = this.createVoicePeer(from, false); if (!state) return;
+    try {
+      if (signal.type === 'offer') { await state.pc.setRemoteDescription(signal.sdp); for (const c of state.pendingCandidates) await state.pc.addIceCandidate(c); state.pendingCandidates = []; const answer = await state.pc.createAnswer(); await state.pc.setLocalDescription(answer); this.sendVoiceSignal(from, { type: 'answer', sdp: state.pc.localDescription }); }
+      else if (signal.type === 'answer' && state.initiator) { await state.pc.setRemoteDescription(signal.sdp); for (const c of state.pendingCandidates) await state.pc.addIceCandidate(c); state.pendingCandidates = []; }
+      else if (signal.type === 'ice' && signal.candidate) { if (state.pc.remoteDescription) await state.pc.addIceCandidate(signal.candidate); else state.pendingCandidates.push(signal.candidate); }
+    } catch (error) { console.warn('Voice signaling failed', error); this.closeVoicePeer(from); }
   }
-  syncVoicePeers(){
-    if(!this.voiceEnabled||!this.connected)return;
-    const p=this.game.player,mine=p.car?p.car.pos:p.char.root.position;
-    for(const [id,r] of this.remote){const other=r.vehicle?r.vehicle.pos:r.character.root.position,near=Math.hypot(mine.x-other.x,mine.z-other.z)<=35;if(!near){this.closeVoicePeer(id);continue;}if(!this.voicePeers.has(id)&&String(this.id)<String(id))this.createVoicePeer(id,true);}
+  syncVoicePeers() {
+    if (!this.voiceEnabled || !this.connected) return;
+    const p = this.game.player, mine = p.car ? p.car.pos : p.char.root.position;
+    for (const [id, r] of this.remote) {
+      const other = r.vehicle ? r.vehicle.pos : r.character.root.position, near = Math.hypot(mine.x - other.x, mine.z - other.z) <= 35;
+      if (!near) { this.closeVoicePeer(id); continue; }
+      if (!this.voicePeers.has(id) && String(this.id) < String(id)) this.createVoicePeer(id, true);
+    }
   }
-  closeVoicePeer(id){const s=this.voicePeers.get(id);if(!s)return;try{s.pc.ontrack=null;s.pc.close();}catch{}if(s.audio){s.audio.pause();s.audio.srcObject=null;s.audio.remove();}this.voicePeers.delete(id);}
-  closeVoicePeers(){for(const id of [...this.voicePeers.keys()])this.closeVoicePeer(id);}
+  closeVoicePeer(id) { const s = this.voicePeers.get(id); if (!s) return; try { s.pc.ontrack = null; s.pc.close(); } catch {} if (s.audio) { s.audio.pause(); s.audio.srcObject = null; s.audio.remove(); } this.voicePeers.delete(id); }
+  closeVoicePeers() { for (const id of [...this.voicePeers.keys()]) this.closeVoicePeer(id); }
 
-  sendChat(text) {
-    if (this.connected && this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ type: 'chat', text }));
-    else UI.toast('Multiplayer serverə qoşulu deyilsən.', 'err');
-  }
+  sendChat(text) { if (!this.send({ type: 'chat', text })) UI.toast('Multiplayer serverə qoşulu deyilsən.', 'err'); }
 }

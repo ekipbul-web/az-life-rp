@@ -1,15 +1,33 @@
 import * as THREE from 'three';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
 import { models } from './assets.js';
+import { buildOutfit, FEMALE_SCALE } from './outfit.js';
 
 export const SKINS = [[0.72, 0.46, 0.34], [0.5, 0.29, 0.19], [0.38, 0.2, 0.12], [0.32314, 0.15593, 0.09084]];
 export const HAIRS = [[0.012, 0.0097, 0.008], [0.05, 0.025, 0.012], [0.16, 0.07, 0.025], [0.32, 0.32, 0.32]];
 export const SHIRTS = ['#e8e8e8', '#1e3a8a', '#b91c1c', '#15803d', '#111827', '#f59e0b', '#7c3aed', '#0e7490'];
 export const PANTS = ['#1f2937', '#374151', '#1e3a8a', '#6b4f2a', '#111111', '#4b5d3a'];
+export const HAIR_STYLES = [['long', 'Uzun'], ['bob', 'Kare'], ['ponytail', 'Quyruq'], ['bun', 'Topuz']];
+const HEX = /^#[0-9a-f]{6}$/i;
+const UNIFORM_KEYS = ['police', 'ems', 'news'];
+
+/** Serverdən və ya yaddaşdan gələn istənilən "look"u təhlükəsiz formaya salır (çökmənin qarşısı). */
+export function normalizeLook(look) {
+  const l = look && typeof look === 'object' ? look : {};
+  const gender = l.gender === 'female' ? 'female' : 'male';
+  const idx = (v, n) => Math.max(0, Math.min(n - 1, Math.trunc(Number(v)) || 0));
+  return {
+    gender, skin: idx(l.skin, SKINS.length), hair: idx(l.hair, HAIRS.length),
+    hairStyle: gender === 'female' ? (HAIR_STYLES.some(([k]) => k === l.hairStyle) ? l.hairStyle : 'long') : 'short',
+    shirt: HEX.test(l.shirt) ? l.shirt : SHIRTS[1], pants: HEX.test(l.pants) ? l.pants : PANTS[0],
+    jacket: !!l.jacket, uniform: UNIFORM_KEYS.includes(l.uniform) ? l.uniform : null
+  };
+}
 
 export function randomLook() {
   const p = (a) => a[Math.floor(Math.random() * a.length)];
-  return { skin: Math.floor(Math.random() * SKINS.length), hair: Math.floor(Math.random() * HAIRS.length), shirt: p(SHIRTS), pants: p(PANTS), jacket: Math.random() < 0.35 };
+  const female = Math.random() < 0.45;
+  return normalizeLook({ gender: female ? 'female' : 'male', skin: Math.floor(Math.random() * SKINS.length), hair: Math.floor(Math.random() * HAIRS.length), hairStyle: p(HAIR_STYLES)[0], shirt: p(SHIRTS), pants: p(PANTS), jacket: Math.random() < 0.35 });
 }
 
 const Y = new THREE.Vector3(0, 1, 0);
@@ -17,10 +35,12 @@ const Y = new THREE.Vector3(0, 1, 0);
 export class Character {
   constructor(look) {
     this.root = skClone(models.man.scene);
+    this.manHair = [];
     this.root.traverse((o) => {
       if (o.isMesh || o.isSkinnedMesh) {
         o.frustumCulled = false; o.castShadow = true; o.receiveShadow = false;
         o.material = o.material.clone();
+        if (o.material.name === 'Hair_Black') this.manHair.push(o);
       }
     });
     this.root.updateMatrixWorld(true);
@@ -36,7 +56,10 @@ export class Character {
     this.play('Idle');
   }
 
-  setLook(look) {
+  setManHairVisible(v) { for (const m of this.manHair) m.visible = v; }
+
+  setLook(rawLook) {
+    const look = normalizeLook(rawLook);
     this.look = look;
     this.root.traverse((o) => {
       if (!o.material) return;
@@ -44,78 +67,42 @@ export class Character {
       if (n === 'Skin_T4') o.material.color.setRGB(...SKINS[look.skin]);
       if (n === 'Hair_Black') o.material.color.setRGB(...HAIRS[look.hair]);
     });
+    // Əvvəlki geyimi təmizlə (həndəsə + material).
     const oldMaterials = new Set(this.clothes.map((m) => m.material));
-    for (const m of this.clothes) {
-      m.parent && m.parent.remove(m);
-      m.geometry.dispose();
-    }
-    // Wardrobe changes rebuild these meshes; dispose their shared materials too.
-    for (const material of oldMaterials) material.dispose();
+    for (const m of this.clothes) { m.parent && m.parent.remove(m); m.geometry.dispose(); }
+    for (const material of oldMaterials) { material.map && material.map.dispose(); material.dispose(); }
     this.clothes.length = 0;
+
+    // Geyim "rest" pozada və dünya başlanğıcında qurulur; sonra oyunçunun mövqeyi bərpa olunur
+    // (əvvəl root sıfırlanırdı və qarderobu açan oyunçu xəritənin (0,0) nöqtəsinə atılırdı).
+    const keepPos = this.root.position.clone(), keepRot = this.root.rotation.clone(), keepScale = this.root.scale.clone();
     this.root.position.set(0, 0, 0); this.root.rotation.set(0, 0, 0); this.root.scale.set(1, 1, 1);
-    // dress up in rest pose
     const prevT = this.mixer.time;
     this.mixer.stopAllAction();
     this.root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.pose(); });
     this.root.updateMatrixWorld(true);
-    const newsUniform = look.uniform === 'news';
-    const policeUniform = look.uniform === 'police';
-    const emsUniform = look.uniform === 'ems';
-    const shirtColor = newsUniform ? 0x101b2c : policeUniform ? 0x17243a : emsUniform ? 0xe7edf2 : look.shirt;
-    const pantsColor = newsUniform ? 0x171d29 : policeUniform ? 0x111722 : emsUniform ? 0x263747 : look.pants;
-    const shirt = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.78, metalness: 0.04 });
-    const pants = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.9 });
-    const tie = new THREE.MeshStandardMaterial({ color: 0x8f1d32, roughness: 0.62 });
-    const trim = new THREE.MeshStandardMaterial({ color: 0xc6a45b, metalness: 0.58, roughness: 0.32 });
-    const white = new THREE.MeshStandardMaterial({ color: 0xe8edf2, roughness: 0.75 });
-    const shoes = new THREE.MeshStandardMaterial({ color: 0x15151a, roughness: 0.6 });
-    const seg = (a, b, rA, rB, mat, o = {}) => this._seg(a, b, rA, rB, mat, o);
-    // torso + pelvis
-    seg('Hips', 'Neck', 0.178, 0.182, shirt, { ext0: look.jacket ? 0.1 : 0.03, ext1: -0.03, sx: 1.18, sz: 0.76 });
-    seg('Spine', 'Hips', 0.19, 0.2, pants, { ext1: look.jacket ? 0.0 : 0.13, ext0: -0.04, sx: 1.08, sz: 0.78 });
-    for (const S of ['Left', 'Right']) {
-      seg(`${S}Shoulder`, `${S}Arm`, 0.058, 0.066, shirt, { ext1: 0.01 });
-      seg(`${S}Arm`, `${S}ForeArm`, 0.064, 0.056, shirt, { ext0: 0.02, ext1: look.jacket ? 0.0 : -0.12 });
-      if (look.jacket) seg(`${S}ForeArm`, `${S}Hand`, 0.056, 0.048, shirt, { ext1: -0.07 });
-      this._sphere(`${S}Arm`, 0.072, shirt);
-      seg(`${S}UpLeg`, `${S}Leg`, 0.108, 0.078, pants, { ext0: 0.03 });
-      seg(`${S}Leg`, `${S}Foot`, 0.079, 0.064, pants, { ext1: -0.035 });
-      seg(`${S}Foot`, `${S}Toe_End`, 0.055, 0.047, shoes, { ext0: 0.045, ext1: 0.035 });
-    }
-    if (policeUniform) {
-      // Clean navy patrol uniform with reflective shoulder piping, chest badge and duty belt.
-      const belt = new THREE.MeshStandardMaterial({ color: 0x090d14, roughness: 0.72 });
-      const silver = new THREE.MeshStandardMaterial({ color: 0xc7d0dc, metalness: 0.72, roughness: 0.28 });
-      const patch = new THREE.MeshStandardMaterial({ color: 0x244b79, roughness: 0.8 });
-      this._box('Spine', [0.36, 0.045, 0.19], belt, [0, -0.02, 0.0]);
-      this._box('Spine', [0.055, 0.075, 0.018], silver, [-0.105, 0.13, 0.105]);
-      this._box('Spine', [0.10, 0.055, 0.018], patch, [0.105, 0.13, 0.105]);
-      this._box('Spine', [0.055, 0.055, 0.025], belt, [0.0, -0.015, 0.105]);
-      for (const side of ['Left', 'Right']) seg(`${side}Shoulder`, 'Neck', 0.014, 0.009, silver, { ext0: 0.02, ext1: -0.035 });
-    }
-    if (emsUniform) {
-      // EMS clinical uniform: light tunic, dark utility trousers and red medical insignia.
-      const red = new THREE.MeshStandardMaterial({ color: 0xc62828, roughness: 0.7 });
-      const navy = new THREE.MeshStandardMaterial({ color: 0x172b42, roughness: 0.8 });
-      this._box('Spine', [0.10, 0.065, 0.02], red, [-0.105, 0.13, 0.105]);
-      this._box('Spine', [0.075, 0.045, 0.018], navy, [0.105, 0.13, 0.105]);
-      this._box('Spine', [0.035, 0.12, 0.02], red, [0, 0.02, 0.11]);
-    }
-    if (newsUniform) {
-      // Tailored broadcast blazer details: shirt front, burgundy tie, gold press pin and shoulder trim.
-      seg('Spine', 'Neck', 0.026, 0.012, white, { ext0: -0.012, ext1: -0.02, sx: 0.38, sz: 0.2 });
-      seg('Spine', 'Neck', 0.018, 0.009, tie, { ext0: -0.025, ext1: -0.045, sx: 0.62, sz: 0.32 });
-      for (const side of ['Left', 'Right']) {
-        seg(`${side}Shoulder`, 'Neck', 0.018, 0.008, trim, { ext0: 0.025, ext1: -0.035 });
-      }
-      this._box('Spine', [0.045, 0.065, 0.018], trim, [0.105, 0.13, 0.105]);
-      this._box('Spine', [0.026, 0.038, 0.012], white, [-0.105, 0.13, 0.105]);
-      this._box('Spine', [0.07, 0.018, 0.018], trim, [0, 0.19, 0.105]);
-    }
+    buildOutfit(this, look, HAIRS[look.hair]);
+    this.root.position.copy(keepPos); this.root.rotation.copy(keepRot);
+    this.root.scale.setScalar(look.gender === 'female' ? FEMALE_SCALE : 1);
     this.mixer.setTime(prevT);
     if (this.current) this.actions[this.current].reset().play();
   }
 
+  /** Üniforma yalnız `look.uniform` sahəsidir; mülki geyim seçimləri dəyişmir. */
+  applyUniform(uniform) { this.setLook({ ...this.look, uniform: uniform || null }); }
+
+  _attach(bone, mesh) {
+    const a = this.bones[bone]; if (!a) { mesh.geometry.dispose(); return null; }
+    mesh.castShadow = true; a.add(mesh); this.clothes.push(mesh); return mesh;
+  }
+  _mesh(bone, geometry, mat, pos = [0, 0, 0], rot = null, scale = null) {
+    const m = new THREE.Mesh(geometry, mat);
+    m.position.set(...pos); if (rot) m.rotation.set(...rot); if (scale) m.scale.set(...scale);
+    return this._attach(bone, m);
+  }
+  _box(bone, size, mat, offset = [0, 0, 0]) { return this._mesh(bone, new THREE.BoxGeometry(...size), mat, offset); }
+  _sphere(bone, r, mat) { return this._mesh(bone, new THREE.SphereGeometry(r, 12, 10), mat); }
+  _ring(bone, y, r, sx, sz, mat, h = 0.035) { return this._mesh(bone, new THREE.CylinderGeometry(r, r, h, 20), mat, [0, y, 0], null, [sx, 1, sz]); }
   _seg(boneA, boneB, rA, rB, mat, o) {
     const a = this.bones[boneA], b = this.bones[boneB];
     if (!a || !b) return;
@@ -123,31 +110,13 @@ export class Character {
     const dir = pb.clone().sub(pa).normalize();
     pa.addScaledVector(dir, -(o.ext0 || 0)); pb.addScaledVector(dir, (o.ext1 || 0));
     const L = pa.distanceTo(pb); if (L < 0.01) return;
-    const g = new THREE.CylinderGeometry(rB, rA, L, 14, 1);
-    const m = new THREE.Mesh(g, mat);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(rB, rA, L, 14, 1), mat);
     const mid = pa.clone().add(pb).multiplyScalar(0.5);
     const la = a.worldToLocal(pa.clone()), lb = a.worldToLocal(pb.clone());
     m.position.copy(a.worldToLocal(mid));
     m.quaternion.setFromUnitVectors(Y, lb.sub(la).normalize());
     if (o.sx) m.scale.set(o.sx, 1, o.sz || 1);
-    m.castShadow = true; a.add(m); this.clothes.push(m);
-  }
-  _box(bone, size, mat, offset = [0, 0, 0]) {
-    const a = this.bones[bone]; if (!a) return;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(...size), mat);
-    m.position.set(...offset); m.castShadow = true; a.add(m); this.clothes.push(m);
-  }
-  _sphere(bone, r, mat) {
-    const a = this.bones[bone]; if (!a) return;
-    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), mat); m.castShadow = true; a.add(m); this.clothes.push(m);
-  }
-
-  applyUniform(uniform) {
-    const next = { ...this.look, uniform: uniform || null };
-    if (next.uniform === 'news') { next.shirt = '#101b2c'; next.pants = '#171d29'; next.jacket = true; }
-    if (next.uniform === 'police') { next.shirt = '#17243a'; next.pants = '#111722'; next.jacket = true; }
-    if (next.uniform === 'ems') { next.shirt = '#e7edf2'; next.pants = '#263747'; next.jacket = false; }
-    this.setLook(next);
+    this._attach(boneA, m);
   }
 
   play(name, fade = 0.2, timeScale = 1) {
@@ -158,7 +127,6 @@ export class Character {
     if (prev) prev.crossFadeTo(next, fade, false);
     this.current = name;
   }
-  // speed in m/s
   locomote(speed) {
     if (this.waving > 0 && speed < 0.2) return;
     if (this.waving > 0) this.waving = 0;
@@ -170,5 +138,11 @@ export class Character {
   update(dt) {
     this.mixer.update(dt);
     if (this.waving > 0) { this.waving -= dt; if (this.waving <= 0) this.play('Idle'); }
+  }
+  dispose() {
+    // Geometriya models.man ilə paylaşılır (silinməməlidir); yalnız klonlanmış materiallar və geyim təmizlənir.
+    for (const m of this.clothes) { m.geometry.dispose(); m.material.map && m.material.map.dispose(); m.material.dispose(); }
+    this.clothes.length = 0;
+    this.root.traverse((o) => { if ((o.isMesh || o.isSkinnedMesh) && o.material && !Array.isArray(o.material)) o.material.dispose(); });
   }
 }

@@ -165,7 +165,7 @@ export function buildWorld(scene, env) {
     '2,1': ['gas', 'apt', 'apt', 'taxi'],
     '0,2': ['apt', 'home', 'apt', 'apt'],
     '1,2': ['courier', 'apt', 'apt', 'park'],
-    '2,2': ['apt', 'apt', 'apt', 'apt'],
+    '2,2': ['police', 'news', 'apt', 'apt'],
   };
   const treeSpots = [], palmSpots = [], benchSpots = [];
   const flagTex = T.makeFlag();
@@ -230,6 +230,15 @@ export function buildWorld(scene, env) {
         door(dx, dz, dir, 0xfbc02d, 'TAKSİ PARKI', 'Şirkət avtomobili', 9);
         poi('taxi', 'job', dx, dz, 'Taksi Parkı', 0xffd54f, '🚕');
         world.spawn.taxi = { x: dx + 8, z: dz + 1.5, h: 0 };
+      } else if (kind === 'police') {
+        building(lx, lz, 24, 20, 12, solid(variants[4]));
+        door(dx, dz, dir, 0x1a3a6b, 'POLİS BÖLMƏSİ', 'LSPD · Bakı', 10);
+        flagPole(dx - 8, dz + dir * -0.5, 9);
+        poi('police', 'job', dx, dz, 'Polis Bölməsi', 0x3f6fd1, '🚔', 3.6);
+      } else if (kind === 'news') {
+        building(lx, lz, 24, 20, 14, [glassMat, glassMat, roofMat, roofMat, glassMat, glassMat]);
+        door(dx, dz, dir, 0x7a1020, 'NEWS TV', 'Xəbər · Media', 9);
+        poi('news', 'job', dx, dz, 'News Studiya', 0xe5484d, '📰', 3.6);
       } else if (kind === 'courier') {
         building(lx, lz, 24, 20, 8, solid(variants[2]));
         door(dx, dz, dir, 0xef6c00, 'KURYER ANBARI', 'Çatdırılma', 9);

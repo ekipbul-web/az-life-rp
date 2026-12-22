@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Environment } from './env.js';
 import { buildWorld, R } from './world.js';
-import { Character, SKINS, HAIRS, SHIRTS, PANTS, randomLook } from './character.js';
+import { Character, SKINS, HAIRS, SHIRTS, PANTS, HAIR_STYLES, randomLook, normalizeLook } from './character.js';
+import { post } from './api.js';
 import { Car, CAR_SPECS, wrap } from './vehicles.js';
 import { spawnPeds, spawnTraffic, addBubble, updateBubbles, PED_LINES } from './npcs.js';
 import { input, consume } from './input.js';
 import * as UI from './ui.js';
 import { initAudio, engine, horn, setVolume, sfx } from './audio.js';
-import { handlePOI, openPhone, openWardrobe } from './rp.js';
+import { handlePOI, openPhone, applyProfile } from './rp.js';
 
 const SAVE_KEY = 'azerplife_save_v1', SET_KEY = 'azerplife_settings_v1';
 const FIN_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -18,8 +19,8 @@ const cleanPersonName = (v) => String(v ?? '').replace(/[^\p{L}\p{M}\s'-]/gu, ''
 
 export function defaultState() {
   let fin = ''; for (let i = 0; i < 7; i++) fin += FIN_CHARS[Math.floor(Math.random() * FIN_CHARS.length)];
-  return { name: '', surname: '', age: 25, look: { skin: 3, hair: 0, shirt: SHIRTS[1], pants: PANTS[0], jacket: false },
-    cash: 300, bank: 700, health: 100, hunger: 90, thirst: 90, energy: 90, license: false, hour: 9, cars: [],
+  return { name: '', surname: '', age: 25, look: normalizeLook({ gender: 'male', skin: 3, hair: 0, shirt: SHIRTS[1], pants: PANTS[0] }),
+    cash: 1250, bank: 0, ownedVehicles: [], serverJob: 'İşsiz', health: 100, hunger: 90, thirst: 90, energy: 90, license: false, hour: 9, cars: [],
     stats: { rides: 0, parcels: 0, earned: 0 }, fin, created: Date.now(), job: null, pos: null };
 }
 
@@ -75,13 +76,15 @@ export class Game {
     S.pos = { x: p.char.root.position.x, z: p.char.root.position.z, h: p.heading };
     S.cars = this.cars.filter((c) => c.owned).map((c) => ({ id: c.id, fuel: c.fuel, x: c.pos.x, z: c.pos.z, h: c.h }));
     S.hour = this.hour;
+    const own = this.cars.find((c) => c.owned);
+    if (own) S.fuelPct = Math.round(own.fuel / own.spec.tank * 100);
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch {}
   }
   wipe() { try { localStorage.removeItem(SAVE_KEY); } catch {} }
 
   attachPlayer(look) {
     if (this.player.char) { this.scene.remove(this.player.char.root); }
-    this.player.char = new Character(look);
+    this.player.char = new Character(normalizeLook(look));
     this.scene.add(this.player.char.root);
   }
   spawnOwnedCar(entry) {
@@ -92,13 +95,22 @@ export class Game {
   beginGame(S, fresh) {
     S.name = cleanPersonName(S.name);
     S.surname = cleanPersonName(S.surname);
-    this.S = S; this.clearCars(); this.cancelMission(true);
+    S.look = normalizeLook(S.look);
+    this.S = S; this.clearCars(); this.cancelMission(true); this.cancelFactionMission(true);
     this.attachPlayer(S.look);
     const sp = this.world.spawn.home;
     const pos = (!fresh && S.pos) ? S.pos : { x: sp.x, z: sp.z, h: sp.h };
     this.player.char.root.position.set(pos.x, this.world.groundHeight(pos.x, pos.z), pos.z); this.player.heading = pos.h; this.player.char.root.rotation.y = pos.h;
     this.player.car = null; this.player.char.root.visible = true;
-    for (const e of S.cars || []) this.spawnOwnedCar(e);
+    for (const e of S.cars || []) {
+      const spec = CAR_SPECS[e.id]; if (!spec) continue;
+      const d = this.world.spawn.dealer, ok = Number.isFinite(Number(e.x)) && Number.isFinite(Number(e.z));
+      this.spawnOwnedCar({ id: e.id, x: ok ? e.x : d.x, z: ok ? e.z : d.z, h: ok ? e.h : d.h, fuel: S.fuelPct != null ? spec.tank * S.fuelPct / 100 : e.fuel });
+    }
+    if ((S.ownedVehicles || []).length && !this.cars.some((c) => c.owned)) {
+      const id = S.selectedVehicle || S.ownedVehicles[0], spec = CAR_SPECS[id], d = this.world.spawn.dealer;
+      if (spec) this.spawnOwnedCar({ id, x: d.x, z: d.z, h: d.h, fuel: spec.tank * (S.fuelPct ?? 100) / 100 });
+    }
     this.hour = S.hour ?? 9;
     this.cam.yaw = pos.h + Math.PI; this.cam.pitch = 0.3;
     this.camera.position.set(pos.x - Math.sin(pos.h) * 4.2, 2.6, pos.z - Math.cos(pos.h) * 4.2);
@@ -120,31 +132,90 @@ export class Game {
 
   // ---------- creator ----------
   openCreator() {
-    this.draft = { name: '', surname: '', age: 25, look: { skin: 3, hair: 0, shirt: SHIRTS[1], pants: PANTS[0], jacket: false } };
+    this.draft = { name: '', surname: '', age: 25, look: normalizeLook({ gender: 'male', skin: 3, hair: 0, shirt: SHIRTS[1], pants: PANTS[0] }) };
     this.attachPlayer(this.draft.look);
     this.previewPos = new THREE.Vector3(0, 0.15, -52);
     const c = this.player.char.root; c.position.copy(this.previewPos); c.rotation.y = Math.PI * 0.1;
     this.player.char.locomote(0);
     this.setMode('creator'); this.hour = 16.5;
     const L = this.draft.look, ch = this.player.char;
-    UI.swatches(UI.$('swSkin'), SKINS, L.skin, (i) => { L.skin = i; ch.setLook(L); }, false);
-    UI.swatches(UI.$('swHair'), HAIRS, L.hair, (i) => { L.hair = i; ch.setLook(L); }, false);
-    UI.swatches(UI.$('swShirt'), SHIRTS, L.shirt, (v) => { L.shirt = v; ch.setLook(L); });
-    UI.swatches(UI.$('swPants'), PANTS, L.pants, (v) => { L.pants = v; ch.setLook(L); });
-    // skin/hair swatches show their colours
-    [['swSkin', SKINS], ['swHair', HAIRS]].forEach(([id, arr]) => UI.$(id).querySelectorAll('i').forEach((el, i) => { el.style.background = `rgb(${arr[i].map((c) => Math.round(Math.pow(Math.min(1, c * (id === 'swSkin' ? 1.9 : 3)), 1 / 2.2) * 255)).join(',')})`; }));
+    const redraw = () => ch.setLook(L);
+    const paint = () => {
+      UI.swatches(UI.$('swSkin'), SKINS, L.skin, (i) => { L.skin = i; redraw(); paint(); }, false);
+      UI.swatches(UI.$('swHair'), HAIRS, L.hair, (i) => { L.hair = i; redraw(); paint(); }, false);
+      UI.swatches(UI.$('swShirt'), SHIRTS, L.shirt, (v) => { L.shirt = v; redraw(); });
+      UI.swatches(UI.$('swPants'), PANTS, L.pants, (v) => { L.pants = v; redraw(); });
+      [['swSkin', SKINS], ['swHair', HAIRS]].forEach(([id, arr]) => UI.$(id).querySelectorAll('i').forEach((el, i) => { el.style.background = `rgb(${arr[i].map((c) => Math.round(Math.pow(Math.min(1, c * (id === 'swSkin' ? 1.9 : 3)), 1 / 2.2) * 255)).join(',')})`; }));
+      UI.$('btnGenderM').classList.toggle('on', L.gender === 'male'); UI.$('btnGenderF').classList.toggle('on', L.gender === 'female');
+      UI.show('hairStyleBox', L.gender === 'female');
+      const row = UI.$('hairStyleRow'); row.innerHTML = '';
+      for (const [key, label] of HAIR_STYLES) { const bt = UI.h('button', 'btn small' + (L.hairStyle === key ? ' on' : ''), label); bt.onclick = () => { L.hairStyle = key; redraw(); paint(); }; row.appendChild(bt); }
+    };
+    const setGender = (gender) => { L.gender = gender; L.hairStyle = gender === 'female' ? 'long' : 'short'; redraw(); paint(); };
+    UI.$('btnGenderM').onclick = () => setGender('male'); UI.$('btnGenderF').onclick = () => setGender('female');
+    paint();
     UI.$('inJacket').checked = false; UI.$('inName').value = ''; UI.$('inSurname').value = ''; UI.$('inAge').value = 25; UI.$('ageVal').textContent = 25;
   }
   finishCreator() {
     const name = cleanPersonName(UI.$('inName').value), surname = cleanPersonName(UI.$('inSurname').value);
     if (name.length < 2 || surname.length < 2) { UI.toast('Ad və soyad ən azı 2 hərf olmalıdır; yalnız hərflərdən istifadə et.', 'err'); return false; }
-    const S = defaultState(); S.name = name; S.surname = surname; S.age = +UI.$('inAge').value; S.look = { ...this.draft.look, jacket: UI.$('inJacket').checked };
+    const S = defaultState(); S.name = name; S.surname = surname; S.age = +UI.$('inAge').value; S.look = normalizeLook({ ...this.draft.look, jacket: UI.$('inJacket').checked, uniform: null });
     this.wipe(); this.beginGame(S, true); this.save(); return true;
   }
 
   // ---------- helpers for RP layer ----------
   pay(amount) { if (this.S.cash < amount - 1e-6) { UI.toast('Kifayət qədər nağd pulun yoxdur.', 'err'); return false; } this.S.cash -= amount; sfx.buy(); return true; }
   earn(amount, msg) { this.S.cash += amount; this.S.stats.earned += amount; UI.toast(`${msg} +₼ ${UI.fmt(amount)}`, 'money'); }
+  /** Taksi/kuryer gəliri YALNIZ server təsdiq etdikdə verilir (əvvəl yalnız lokal idi və yenidən girişdə itirdi). */
+  async serverPayout(kind, from, to, msg) {
+    if (!window.__multiplayer?.connected) { UI.toast('Gəlir üçün multiplayer serverə qoşulu olmalısan.', 'err'); return false; }
+    try {
+      const before = this.S.cash, out = await post('/api/jobs/payout', { kind, from: { x: from.x, z: from.z }, to: { x: to.x, z: to.z } });
+      applyProfile(this, out.profile); this.S.stats.earned += out.fare;
+      UI.toast(`${msg} +₼ ${UI.fmt(this.S.cash - before)}`, 'money'); this.save(); return true;
+    } catch (error) { UI.toast(error.message, 'err'); return false; }
+  }
+  announceLook() { window.__multiplayer?.sendLook(); this.save(); }
+  /** Server növbəni təsdiq etdikdən sonra uniformanı tətbiq edir. */
+  applyDuty(uniform) {
+    if (!this.S || !this.player.char) return;
+    this.S.look = { ...this.S.look, uniform: uniform || null };
+    this.player.char.applyUniform(uniform || null);
+  }
+  startFactionMission() {
+    this.factionMission = { active: true, busy: false, wait: 0, mission: null, step: 0, total: 0 };
+    this.cancelMission(true); this.refreshFactionMission();
+  }
+  cancelFactionMission(silent) {
+    if (!this.factionMission?.active) { this.factionMission = null; return; }
+    this.factionMission = null; this.clearTarget(); UI.setJobBanner('');
+    if (!silent) UI.toast('Missiya dayandırıldı.');
+  }
+  async refreshFactionMission() {
+    const fm = this.factionMission; if (!fm) return;
+    try {
+      const d = await (await import('./api.js')).api('/api/missions/current');
+      if (!this.factionMission) return;
+      if (!d.eligible) { UI.toast(d.reason || 'Missiya yoxdur.', 'err'); this.cancelFactionMission(true); return; }
+      Object.assign(fm, { mission: d.mission, step: d.step, total: d.total, radius: d.radius || 10 });
+      this.setTarget(d.mission.x, d.mission.z);
+    } catch (error) { UI.toast(error.message, 'err'); this.cancelFactionMission(true); }
+  }
+  async updateFactionMission(dt) {
+    const fm = this.factionMission; if (!fm?.active || !fm.mission) return;
+    const p = this.player, pos = p.car ? p.car.pos : p.char.root.position, d = dist2(pos, fm.mission);
+    UI.setJobBanner(`🎯 ${fm.mission.title} · ${fm.step}/${fm.total} · ${Math.round(d)} m`);
+    fm.wait -= dt;
+    if (d < (fm.radius || 10) - 3 && !fm.busy && fm.wait <= 0 && Math.abs(p.car ? p.car.speed : 0) < 6) {
+      fm.busy = true;
+      try {
+        const out = await post('/api/missions/complete');
+        applyProfile(this, out.profile); UI.toast(`✅ Missiya tamamlandı +₼ ${UI.fmt(out.reward)}${out.achievement ? ' · 🏆 Nailiyyət!' : ''}`, 'money');
+        Object.assign(fm, { mission: out.mission, step: out.step, total: out.total, wait: 2 }); this.setTarget(out.mission.x, out.mission.z); this.save();
+      } catch (error) { UI.toast(error.message, 'err'); fm.wait = 6; }
+      fm.busy = false;
+    }
+  }
   fadeThen(fn, text = '') {
     const f = UI.$('fade'); f.textContent = text; f.classList.add('on');
     setTimeout(() => { fn(); setTimeout(() => f.classList.remove('on'), 500); }, 700);
@@ -169,7 +240,7 @@ export class Game {
       const c = new Car('modern', this.scene); c.company = true; c.addRoofSign('TAKSİ');
       const sp = this.world.spawn.taxi; c.place(sp.x, sp.z, sp.h); this.cars.push(c); this.companyCar = c;
     }
-    this.cancelMission(true); S.job = 'taxi'; UI.toast('🚕 Növbə başladı! Şirkət taksisinə min.', 'ok'); this.nextRide();
+    this.cancelMission(true); this.cancelFactionMission(true); S.job = 'taxi'; UI.toast('🚕 Növbə başladı! Şirkət taksisinə min.', 'ok'); this.nextRide();
   }
   nextRide() {
     const nodes = this.world.pedNodes; let a, b, g = 0;
@@ -179,7 +250,7 @@ export class Game {
     this.setTarget(a.x, a.z);
   }
   startCourier() {
-    this.cancelMission(true);
+    this.cancelMission(true); this.cancelFactionMission(true);
     const poi = this.world.pois.find((p) => p.id === 'courier'); const doors = this.world.aptDoors.filter((d) => dist2(d, poi) > 50);
     const stops = []; while (stops.length < 3) { const d = doors[Math.floor(Math.random() * doors.length)]; if (!stops.includes(d)) stops.push(d); }
     this.mission = { type: 'courier', stops, idx: 0, last: poi }; this.S.job = 'courier';
@@ -199,10 +270,10 @@ export class Game {
             addBubble(cc.obj, ['Salam, tələsirəm, zəhmət olmasa tez.', 'Sağ olun, ünvana aparın.', 'Salam! Mərkəzə getməliyəm.'][Math.floor(Math.random() * 3)], '#ffe082', 2.0, 5);
             UI.toast('Sərnişin mindi. Hədəfə apar!', 'ok');
           } else {
-            const fare = Math.round((7 + dist2(m.from, m.to) * 0.11 + Math.random() * 3) * 100) / 100;
-            this.earn(fare, '🚕 Gediş tamamlandı'); this.S.stats.rides++;
+            const ride = { from: m.from, to: m.to };
             addBubble(cc.obj, ['Çox sağ olun!', 'Əla sürücüsünüz!', 'Sağ olun, qalın salamat.'][Math.floor(Math.random() * 3)], '#ffe082', 2.0, 4);
             this.scene.remove(m.ped.root); this.clearTarget(); this.mission = { type: 'taxi', stage: 'wait', t: 3 };
+            this.serverPayout('taxi', ride.from, ride.to, '🚕 Gediş tamamlandı').then((ok) => { if (ok) this.S.stats.rides++; });
           }
         }
       } else if (m.stage !== 'wait') UI.setJobBanner('🚕 Şirkət taksisinə min');
@@ -211,8 +282,9 @@ export class Game {
       const stop = m.stops[m.idx]; const d = dist2(pos, stop);
       UI.setJobBanner(`📦 Bağlama ${m.idx + 1}/3 · ${stop.name} · ${Math.round(d)} m`);
       if (d < 3.6 && !p.car) {
-        const pay = Math.round(12 + dist2(m.last, stop) * 0.17); this.earn(pay, '📦 Bağlama çatdırıldı'); this.S.stats.parcels++; m.last = stop; m.idx++;
-        if (m.idx >= 3) { this.earn(12, '🎁 Bonus'); this.cancelMission(true); UI.toast('Bütün bağlamalar çatdırıldı. Anbara qayıdıb yenisini götür!', 'ok'); }
+        const prev = m.last; m.last = stop; m.idx++;
+        this.serverPayout('courier', prev, stop, '📦 Bağlama çatdırıldı').then((ok) => { if (ok) this.S.stats.parcels++; });
+        if (m.idx >= 3) { this.cancelMission(true); UI.toast('Bütün bağlamalar çatdırıldı. Anbara qayıdıb yenisini götür!', 'ok'); }
         else this.setTarget(m.stops[m.idx].x, m.stops[m.idx].z);
       }
     }
@@ -232,13 +304,13 @@ export class Game {
   }
   faint() {
     if (this.fainting) return; this.fainting = true;
-    this.cancelMission(true);
+    this.cancelMission(true); this.cancelFactionMission(true);
     this.fadeThen(() => {
       const S = this.S, p = this.player;
       if (p.car) this.exitCar(true);
       const poi = this.world.pois.find((q) => q.id === 'hospital');
       p.char.root.position.set(poi.x, 0.15, poi.z + 2); p.heading = 0;
-      const fee = Math.min(S.cash, 40); S.cash -= fee; S.health = 55; S.hunger = Math.max(S.hunger, 40); S.thirst = Math.max(S.thirst, 40); S.energy = Math.max(S.energy, 40);
+      const fee = Math.min(S.cash, 40); S.cash -= fee; post('/api/profile/respawn').then((o) => applyProfile(this, o.profile)).catch(() => {}); S.health = 55; S.hunger = Math.max(S.hunger, 40); S.thirst = Math.max(S.thirst, 40); S.energy = Math.max(S.energy, 40);
       UI.toast(`Huşunu itirdin. Xəstəxanada ayıldın (müalicə ₼ ${fee}).`, 'err'); this.fainting = false;
     }, '🏥 Huşunu itirdin…');
   }
@@ -358,7 +430,7 @@ export class Game {
       if (blocked) { if (k === 'back') { if (this.chatOpen) this.closeChat(); else UI.closeModal(); } continue; }
       if (k === 'interact') this.doInteract();
       else if (k === 'enter') { if (p.car) this.exitCar(); else { const c = this.findNearCar(); if (c) this.enterCar(c); else UI.toast('Yaxında maşın yoxdur.'); } }
-      else if (k === 'emote' && !p.car) p.char.wave();
+      else if (k === 'emote' && !p.car) { p.char.wave(); window.__multiplayer?.sendEmote(); }
       else if (k === 'chat') this.openChat();
       else if (k === 'phone') openPhone(this);
       else if (k === 'horn' && p.car) { this._hornUntil = this.t + 0.28; }
@@ -373,7 +445,7 @@ export class Game {
 
     if (!p.car) this.updateFoot(dt, inp); else this.updateDriving(dt, inp);
     this.updateNeeds(dt);
-    this.updateMission(dt);
+    this.updateMission(dt); this.updateFactionMission(dt);
     this.updateProximity();
     this.updateCamera(dt);
 
@@ -383,7 +455,7 @@ export class Game {
       this.hudTimer = 0.2;
       const pos = p.car ? p.car.pos : p.char.root.position;
       UI.updateHUD(S, this.hour, w.streetAt(pos.x, pos.z));
-      if (!this.mission) UI.setJobBanner('');
+      if (!this.mission && !this.factionMission?.active) UI.setJobBanner('');
       UI.setSpeedo(!!p.car, p.car ? Math.abs(p.car.speed) * 3.6 : 0, p.car ? p.car.fuel / p.car.spec.tank * 100 : 0);
     }
     { const pos = p.car ? p.car.pos : p.char.root.position; UI.drawMinimap(w, pos.x, pos.z, this.cam.yaw, p.car ? p.car.h : p.heading, this.target, w.pois); }

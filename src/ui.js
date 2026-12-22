@@ -1,13 +1,17 @@
 import { R, CENTERS } from './world.js';
 import { sfx } from './audio.js';
+import { esc } from './api.js';
 
 export const $ = (id) => document.getElementById(id);
 export function show(id, on = true) { $(id).classList.toggle('hidden', !on); }
 
+/** DİQQƏT: `html` etibarlı (statik) mətn olmalıdır. İstifadəçi/server məlumatı üçün esc() və ya txt() işlət. */
 export function h(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; }
 
+export function txt(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = String(text ?? ''); return e; }
+
 export function toast(msg, kind = '') {
-  const d = h('div', kind, msg); $('toast').appendChild(d);
+  const d = h('div', kind); d.textContent = String(msg); $('toast').appendChild(d);
   while ($('toast').children.length > 4) $('toast').firstChild.remove();
   setTimeout(() => d.remove(), 3700);
   if (kind === 'err') sfx.err(); else if (kind === 'money') sfx.money(); else if (kind === 'ok') sfx.ok();
@@ -36,8 +40,8 @@ export function closeModal() { show('modal', false); const f = onClose; onClose 
 
 export function itemRow(icon, name, sub, price, btnLabel, onClick, disabled = false) {
   const r = h('div', 'item');
-  r.appendChild(h('div', 'ic', icon));
-  const t = h('div', 'tx', `<b>${name}</b><span>${sub || ''}</span>`); r.appendChild(t);
+  r.appendChild(h('div', 'ic', esc(icon)));
+  const t = h('div', 'tx', `<b>${esc(name)}</b><span>${esc(sub || '')}</span>`); r.appendChild(t);
   if (price !== null && price !== undefined) r.appendChild(h('div', 'pr', price === 0 ? 'Pulsuz' : `₼ ${fmt(price)}`));
   if (btnLabel) { const b = h('button', 'btn small', btnLabel); b.disabled = disabled; b.onclick = () => { sfx.tap(); onClick && onClick(b); }; r.appendChild(b); }
   return r;

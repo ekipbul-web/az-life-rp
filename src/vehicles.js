@@ -3,7 +3,7 @@ import { models } from './assets.js';
 import * as T from './assets.js';
 
 export const CAR_SPECS = {
-  modern: { id: 'modern', key: 'carModern', name: 'Modern Sedan', desc: 'Rahat, sürətli, müasir.', s: 2.4, minY: -0.3077, price: 6500, maxSpeed: 42, accel: 10.5, brake: 24, wheelBase: 2.8, tank: 55, roofY: 1.48, roofZ: -0.5 },
+  modern: { id: 'modern', key: 'carModern', name: 'Modern Sedan', desc: 'Rahat, sürətli, müasir.', s: 2.4, minY: -0.3077, price: 3500, maxSpeed: 42, accel: 10.5, brake: 24, wheelBase: 2.8, tank: 55, roofY: 1.48, roofZ: -0.5 },
   wedge: { id: 'wedge', key: 'carWedge', name: 'Klassik 80-ci il Coupe', desc: 'Alçaq, geniş, nostalji.', s: 2.3, minY: -0.2685, price: 2800, maxSpeed: 36, accel: 8.6, brake: 22, wheelBase: 2.6, tank: 45, roofY: 1.26, roofZ: -0.4 },
 };
 
@@ -30,7 +30,7 @@ export class Car {
   addRoofSign(text) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.26, 0.34), new THREE.MeshBasicMaterial({ map: T.makeSign(text, '', '#f5c400', '#1a1a1a') }));
     m.position.set(0, this.spec.roofY + 0.15, this.spec.roofZ); this.obj.add(m);
-    const g = new THREE.BoxGeometry(0.92, 0.28, 0.34); this.roofSign = m;
+    this.roofSign = m;
   }
   get forward() { return new THREE.Vector3(Math.sin(this.h), 0, Math.cos(this.h)); }
 
