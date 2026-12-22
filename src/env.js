@@ -60,11 +60,12 @@ export class Environment {
     const on = q !== 'low';
     this.renderer.shadowMap.enabled = on;
     this.renderer.shadowMap.type = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-    const size = q === 'high' ? 2048 : 1024;
+    const size = q === 'high' ? 2048 : q === 'med' ? 1024 : 512;
     this.sun.shadow.mapSize.set(size, size);
     if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
-    const s = this.sun.shadow.camera; s.left = -48; s.right = 48; s.top = 48; s.bottom = -48; s.near = 1; s.far = 320; s.updateProjectionMatrix();
-    this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.05;
+    const s = this.sun.shadow.camera; s.left = -82; s.right = 82; s.top = 82; s.bottom = -82; s.near = 1; s.far = 420; s.updateProjectionMatrix();
+    this.sun.shadow.radius = q === 'high' ? 4 : q === 'med' ? 2 : 1;
+    this.sun.shadow.bias = -0.00025; this.sun.shadow.normalBias = 0.035;
     this.scene.traverse((o) => { if (o.material) { const m = Array.isArray(o.material) ? o.material : [o.material]; m.forEach((x) => (x.needsUpdate = true)); } });
   }
   update(hour, center, camPos) {

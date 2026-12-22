@@ -101,7 +101,7 @@ export class Character {
     return this._attach(bone, m);
   }
   _box(bone, size, mat, offset = [0, 0, 0]) { return this._mesh(bone, new THREE.BoxGeometry(...size), mat, offset); }
-  _sphere(bone, r, mat) { return this._mesh(bone, new THREE.SphereGeometry(r, 12, 10), mat); }
+  _sphere(bone, r, mat) { return this._mesh(bone, new THREE.SphereGeometry(r, 20, 16), mat); }
   _ring(bone, y, r, sx, sz, mat, h = 0.035) { return this._mesh(bone, new THREE.CylinderGeometry(r, r, h, 20), mat, [0, y, 0], null, [sx, 1, sz]); }
   _seg(boneA, boneB, rA, rB, mat, o) {
     const a = this.bones[boneA], b = this.bones[boneB];
@@ -110,7 +110,7 @@ export class Character {
     const dir = pb.clone().sub(pa).normalize();
     pa.addScaledVector(dir, -(o.ext0 || 0)); pb.addScaledVector(dir, (o.ext1 || 0));
     const L = pa.distanceTo(pb); if (L < 0.01) return;
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(rB, rA, L, 14, 1), mat);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(rB, rA, L, 20, 1), mat);
     const mid = pa.clone().add(pb).multiplyScalar(0.5);
     const la = a.worldToLocal(pa.clone()), lb = a.worldToLocal(pb.clone());
     m.position.copy(a.worldToLocal(mid));

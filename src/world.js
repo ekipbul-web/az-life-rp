@@ -367,6 +367,50 @@ export function buildWorld(scene, env) {
     scene.add(poleI, headI);
   }
 
+  // ---------- animated city traffic signals ----------
+  // Compact instanced traffic lights add depth and recognizable street furniture
+  // without creating hundreds of individual draw calls on mobile devices.
+  {
+    const positions = [];
+    for (const x of R) for (const z of R) {
+      for (const [dx, dz, rot] of [[-9, -9, 0], [9, -9, Math.PI / 2], [9, 9, Math.PI], [-9, 9, -Math.PI / 2]]) {
+        positions.push([x + dx, z + dz, rot, x, z]);
+      }
+    }
+    const poleGeo = new THREE.CylinderGeometry(0.11, 0.14, 4.8, 8);
+    poleGeo.translate(0, 2.4, 0);
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x303944, metalness: 0.65, roughness: 0.38 });
+    const poles = new THREE.InstancedMesh(poleGeo, poleMat, positions.length);
+    const caseGeo = new THREE.BoxGeometry(0.52, 1.55, 0.42);
+    const caseMat = new THREE.MeshStandardMaterial({ color: 0x111820, metalness: 0.25, roughness: 0.55 });
+    const cases = new THREE.InstancedMesh(caseGeo, caseMat, positions.length);
+    const bulbGeo = new THREE.SphereGeometry(0.145, 10, 8);
+    const bulbMats = [0xff2638, 0xffb52e, 0x35e477].map((color) =>
+      new THREE.MeshStandardMaterial({ color: 0x20252b, emissive: color, emissiveIntensity: 0, roughness: 0.35 })
+    );
+    const bulbs = bulbMats.map((mat) => new THREE.InstancedMesh(bulbGeo, mat, positions.length));
+    const dummy = new THREE.Object3D();
+    positions.forEach(([x, z, rot], i) => {
+      dummy.position.set(x, SIDEWALK_H, z); dummy.rotation.y = rot; dummy.updateMatrix(); poles.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(x, SIDEWALK_H + 4.25, z); dummy.updateMatrix(); cases.setMatrixAt(i, dummy.matrix);
+      for (let c = 0; c < 3; c++) {
+        dummy.position.set(x, SIDEWALK_H + 4.78 - c * 0.5, z + 0.23);
+        dummy.updateMatrix(); bulbs[c].setMatrixAt(i, dummy.matrix);
+      }
+    });
+    poles.castShadow = cases.castShadow = true;
+    scene.add(poles, cases, ...bulbs);
+    let lastTick = -1;
+    world.animated.push((dt, t) => {
+      const tick = Math.floor(t * 2);
+      if (tick === lastTick) return;
+      lastTick = tick;
+      const phase = Math.floor(t * 0.5) % 8;
+      const active = phase < 3 ? 0 : phase === 3 ? 1 : phase < 7 ? 2 : 1;
+      bulbMats.forEach((mat, i) => { mat.emissiveIntensity = i === active ? 2.4 : 0.08; });
+    });
+  }
+
   // ---------- pedestrian graph (sidewalk ring per block) ----------
   let bid = 0;
   for (const cx of CENTERS) for (const cz of CENTERS) {

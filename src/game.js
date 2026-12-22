@@ -28,9 +28,13 @@ export class Game {
   constructor(canvas) {
     this.canvas = canvas;
     this.settings = Object.assign({ quality: 'med', volume: 0.7, sens: 1 }, this.loadJSON(SET_KEY));
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, stencil: false, powerPreference: 'high-performance' });
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.3, 1500);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.info.autoReset = true;
+    this.camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.15, 1800);
     const pm = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     this.env = new Environment(this.scene, this.renderer, this.settings.quality);
@@ -59,7 +63,8 @@ export class Game {
   applyQuality(q) {
     this.settings.quality = q;
     const dpr = window.devicePixelRatio || 1;
-    this.renderer.setPixelRatio(q === 'high' ? Math.min(dpr, 2) : q === 'med' ? Math.min(dpr, 1.5) : 1);
+    const cap = q === 'high' ? 1.75 : q === 'med' ? 1.25 : 1;
+    this.renderer.setPixelRatio(Math.min(dpr, cap));
     this.renderer.setSize(innerWidth, innerHeight, false);
     this.env.setQuality(q);
     this.saveSettings();
@@ -524,7 +529,7 @@ export class Game {
     const p = this.player, cam = this.cam, car = p.car;
     const pos = car ? car.pos : p.char.root.position;
     if (car && performance.now() - input.lastLook > 1800 && Math.abs(car.speed) > 2) cam.yaw += wrap(car.h + Math.PI - cam.yaw) * Math.min(1, dt * 2.2) * (car.speed > 0 ? 1 : 0);
-    const dist = car ? 8.2 : (p.speed > 3.5 ? 4.9 : 4.2), height = car ? 1.5 : 1.55;
+    const dist = car ? 9.2 : (p.speed > 3.5 ? 5.6 : 4.9), height = car ? 1.8 : 1.72;
     const cp = Math.cos(cam.pitch);
     const ox = Math.sin(cam.yaw) * cp, oy = Math.sin(cam.pitch), oz = Math.cos(cam.yaw) * cp;
     const tx = pos.x, ty = pos.y + height, tz = pos.z;
