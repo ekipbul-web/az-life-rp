@@ -308,3 +308,15 @@ CREATE TABLE IF NOT EXISTS forum_reports (
  resolved_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS forum_reports_queue_idx ON forum_reports(server_id,status,created_at DESC);
+
+
+-- Forum-only sanctions are separate from game bans.
+CREATE TABLE IF NOT EXISTS forum_sanctions (
+ server_id VARCHAR(8) NOT NULL CHECK(server_id IN ('az1','tr1')),
+ player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+ reason VARCHAR(500) NOT NULL,
+ created_by BIGINT REFERENCES players(id) ON DELETE SET NULL,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ expires_at TIMESTAMPTZ,
+ PRIMARY KEY(server_id,player_id)
+);

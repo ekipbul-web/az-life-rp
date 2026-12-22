@@ -666,6 +666,13 @@ const FORUM_CATEGORIES = new Set(['general','admin-application','leader-applicat
 const FORUM_STATUSES = new Set(['pending_review','on_consideration','approved','rejected','important','interesting']);
 const FORUM_REACTIONS = new Set(['helpful','like']);
 const FORUM_LEADER_ROLES = new Set(ORG_ROLES);
+
+async function checkForumSanction(req,res){
+ const result=await pool.query('SELECT reason,expires_at FROM forum_sanctions WHERE server_id=$1 AND player_id=$2 AND (expires_at IS NULL OR expires_at>NOW())',[req.serverId,req.player.sub]);
+ if(!result.rowCount)return false;
+ res.status(403).json({error:'Forumdan yazma və mesaj göndərmə hüququn məhdudlaşdırılıb: '+result.rows[0].reason,expires_at:result.rows[0].expires_at});return true;
+}
+
 async function forumActor(req){const role=await getActorRole(req.player.sub);req.player.role=role;return {role,isAdmin:isAdminRole(role),isLeader:FORUM_LEADER_ROLES.has(role)}}
 app.get('/api/forum/me',requireAuth,async(req,res)=>{try{res.json(await forumActor(req))}catch(error){console.error('forum role lookup failed',error.message);res.status(500).json({error:'Forum rolu yüklənmədi.'})}});
 app.get('/api/forum/topics', async (req,res)=>{
@@ -686,6 +693,7 @@ app.post('/api/forum/topics',requireAuth,rateLimit({windowMs:60000,max:8,message
  if(evidence&&!/^https:\/\//i.test(evidence))return res.status(400).json({error:'Sübut üçün HTTPS linki daxil edin.'});
  if(applicationType&&!['admin','leader','lspd','ems','news'].includes(applicationType))return res.status(400).json({error:'Başvuru növü yanlışdır.'});
  try {
+  if(await checkForumSanction(req,res))return;
   const result=await pool.query('INSERT INTO forum_topics(server_id,author_id,author_name,category,title,body,target_username,evidence_url,application_type) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,server_id,author_name,category,title,body,status,is_locked,target_username,evidence_url,application_type,created_at',[req.serverId,req.player.sub,req.player.username,category,title,body,target||null,evidence||null,applicationType||null]);
   res.status(201).json({topic:result.rows[0]});
  } catch(error){console.error('forum create failed',error.message);res.status(500).json({error:'Mövzu yaradıla bilmədi.'});}
@@ -715,7 +723,7 @@ app.get('/api/forum/topics/:id/replies',async(req,res)=>{
 });
 app.post('/api/forum/topics/:id/replies',requireAuth,rateLimit({windowMs:60000,max:20}),async(req,res)=>{
  const id=Number(req.params.id),body=String(req.body?.body||'').trim();if(!Number.isSafeInteger(id)||id<1||body.length<1||body.length>3000)return res.status(400).json({error:'Cavab 1-3000 simvol olmalıdır.'});
- try{const topic=await pool.query("SELECT id FROM forum_topics WHERE id=$1 AND server_id=$2 AND is_locked=FALSE AND status<>'rejected'",[id,req.serverId]);if(!topic.rowCount)return res.status(404).json({error:'Mövzu tapılmadı və ya bağlanıb.'});const result=await pool.query('INSERT INTO forum_replies(topic_id,author_id,author_name,body) VALUES($1,$2,$3,$4) RETURNING id,author_name,body,created_at',[id,req.player.sub,req.player.username,body]);await pool.query('UPDATE forum_topics SET updated_at=NOW() WHERE id=$1',[id]);
+ try{if(await checkForumSanction(req,res))return;const topic=await pool.query("SELECT id FROM forum_topics WHERE id=$1 AND server_id=$2 AND is_locked=FALSE AND status<>'rejected'",[id,req.serverId]);if(!topic.rowCount)return res.status(404).json({error:'Mövzu tapılmadı və ya bağlanıb.'});const result=await pool.query('INSERT INTO forum_replies(topic_id,author_id,author_name,body) VALUES($1,$2,$3,$4) RETURNING id,author_name,body,created_at',[id,req.player.sub,req.player.username,body]);await pool.query('UPDATE forum_topics SET updated_at=NOW() WHERE id=$1',[id]);
  const owner=await pool.query('SELECT author_id,title FROM forum_topics WHERE id=$1 AND server_id=$2',[id,req.serverId]);
  if(owner.rows[0]&&String(owner.rows[0].author_id)!==String(req.player.sub))await pool.query('INSERT INTO forum_notifications(server_id,player_id,actor_id,topic_id,kind,message) VALUES($1,$2,$3,$4,$5,$6)',[req.serverId,owner.rows[0].author_id,req.player.sub,id,'new_reply','“'+owner.rows[0].title.slice(0,150)+'” mövzusuna yeni cavab gəldi.']);
  res.status(201).json({reply:result.rows[0]});}
@@ -798,6 +806,7 @@ app.get('/api/forum/messages',requireAuth,async(req,res)=>{
 app.post('/api/forum/messages',requireAuth,rateLimit({windowMs:60000,max:30}),async(req,res)=>{
  const name=String(req.body?.to||'').trim(),message=String(req.body?.message||'').trim();if(!/^[A-Za-z0-9_]{3,24}$/.test(name)||message.length<1||message.length>500)return res.status(400).json({error:'Mesaj məlumatı yanlışdır.'});
  try{const target=await pool.query('SELECT id,username FROM players WHERE lower(username)=lower($1)',[name]);if(!target.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});if(String(target.rows[0].id)===String(req.player.sub))return res.status(400).json({error:'Özünə mesaj göndərə bilməzsən.'});
+ if(await checkForumSanction(req,res))return;
  const blocked=await pool.query('SELECT 1 FROM forum_user_blocks WHERE server_id=$1 AND ((blocker_id=$2 AND blocked_id=$3) OR (blocker_id=$3 AND blocked_id=$2))',[req.serverId,req.player.sub,target.rows[0].id]);if(blocked.rowCount)return res.status(403).json({error:'Bu istifadəçi ilə mesajlaşma bloklanıb.'});
  const result=await pool.query('INSERT INTO private_messages(sender_id,receiver_id,message) VALUES($1,$2,$3) RETURNING id,sender_id,receiver_id,message,created_at',[req.player.sub,target.rows[0].id,message]);
  await pool.query('INSERT INTO forum_notifications(server_id,player_id,actor_id,topic_id,kind,message) VALUES($1,$2,$3,NULL,$4,$5)',[req.serverId,target.rows[0].id,req.player.sub,'private_message','Sənə '+req.player.username+' tərəfindən yeni şəxsi mesaj gəldi.']);res.status(201).json({message:result.rows[0]});
@@ -859,6 +868,22 @@ app.post('/api/forum/users/:username/block',requireAuth,rateLimit({windowMs:6000
 app.delete('/api/forum/users/:username/block',requireAuth,async(req,res)=>{
  try{const result=await pool.query('DELETE FROM forum_user_blocks b USING players p WHERE b.server_id=$1 AND b.blocker_id=$2 AND b.blocked_id=p.id AND lower(p.username)=lower($3)',[req.serverId,req.player.sub,req.params.username]);res.json({blocked:false,removed:result.rowCount});}
  catch(error){console.error('forum unblock failed',error.message);res.status(500).json({error:'Blok götürülmədi.'});}
+});
+
+
+app.post('/api/forum/users/:username/sanctions',requireAuth,rateLimit({windowMs:60000,max:20}),async(req,res)=>{
+ const name=String(req.params.username||''),reason=String(req.body?.reason||'').trim().slice(0,500),hours=req.body?.hours===null?null:Number(req.body?.hours);
+ if(reason.length<5||(hours!==null&&(!Number.isFinite(hours)||hours<1||hours>8760)))return res.status(400).json({error:'Məhdudiyyət müddəti və səbəbi yanlışdır.'});
+ try{const actor=await forumActor(req);if(!actor.isAdmin)return res.status(403).json({error:'Forum məhdudiyyəti tətbiq etmək üçün admin səlahiyyəti lazımdır.'});const target=await pool.query('SELECT id FROM players WHERE lower(username)=lower($1)',[name]);if(!target.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});if(String(target.rows[0].id)===String(req.player.sub))return res.status(400).json({error:'Öz hesabına məhdudiyyət tətbiq edə bilməzsən.'});const expires=hours===null?null:new Date(Date.now()+hours*3600000).toISOString();await pool.query('INSERT INTO forum_sanctions(server_id,player_id,reason,created_by,expires_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(server_id,player_id) DO UPDATE SET reason=EXCLUDED.reason,created_by=EXCLUDED.created_by,created_at=NOW(),expires_at=EXCLUDED.expires_at',[req.serverId,target.rows[0].id,reason,req.player.sub,expires]);await auditAdmin(req.player.sub,target.rows[0].id,'forum_sanction',{reason,hours},req.serverId);res.json({ok:true,expires_at:expires});}
+ catch(error){console.error('forum sanction failed',error.message);res.status(500).json({error:'Forum məhdudiyyəti tətbiq edilmədi.'});}
+});
+app.delete('/api/forum/users/:username/sanctions',requireAuth,async(req,res)=>{
+ try{const actor=await forumActor(req);if(!actor.isAdmin)return res.status(403).json({error:'Forum məhdudiyyətini yalnız admin götürə bilər.'});const result=await pool.query('DELETE FROM forum_sanctions s USING players p WHERE s.server_id=$1 AND s.player_id=p.id AND lower(p.username)=lower($2) RETURNING s.player_id',[req.serverId,req.params.username]);if(!result.rowCount)return res.status(404).json({error:'Aktiv forum məhdudiyyəti tapılmadı.'});await auditAdmin(req.player.sub,result.rows[0].player_id,'forum_unsanction',{},req.serverId);res.json({ok:true});}
+ catch(error){console.error('forum unsanction failed',error.message);res.status(500).json({error:'Məhdudiyyət götürülmədi.'});}
+});
+app.get('/api/forum/staff/audit',requireAuth,async(req,res)=>{
+ try{const actor=await forumActor(req);if(!actor.isAdmin)return res.status(403).json({error:'Audit tarixçəsini yalnız adminlər görə bilər.'});const result=await pool.query('SELECT l.id,l.action,l.details,l.created_at,a.username AS actor,t.username AS target FROM admin_action_logs l LEFT JOIN players a ON a.id=l.actor_id LEFT JOIN players t ON t.id=l.target_id WHERE l.server_id=$1 AND l.action LIKE $2 ORDER BY l.created_at DESC LIMIT 100',[req.serverId,'forum_%']);res.json({entries:result.rows});}
+ catch(error){console.error('forum audit failed',error.message);res.status(500).json({error:'Audit tarixçəsi yüklənmədi.'});}
 });
 
 server.listen(PORT, '0.0.0.0', () => console.log(`AZ Life RP server listening on ${PORT}`));
