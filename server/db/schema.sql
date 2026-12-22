@@ -250,3 +250,35 @@ ALTER TABLE forum_topics ADD COLUMN IF NOT EXISTS assigned_to BIGINT REFERENCES 
 ALTER TABLE forum_topics ADD COLUMN IF NOT EXISTS decision_note TEXT;
 ALTER TABLE forum_topics ADD COLUMN IF NOT EXISTS decision_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS forum_topics_staff_queue_idx ON forum_topics(server_id,status,category,created_at DESC);
+
+
+-- Community hub phase 4: events, attendance and profile badges.
+CREATE TABLE IF NOT EXISTS forum_events (
+ id BIGSERIAL PRIMARY KEY,
+ server_id VARCHAR(8) NOT NULL CHECK(server_id IN ('az1','tr1')),
+ title VARCHAR(120) NOT NULL,
+ description TEXT NOT NULL CHECK(length(description) BETWEEN 10 AND 3000),
+ starts_at TIMESTAMPTZ NOT NULL,
+ location VARCHAR(120) NOT NULL DEFAULT 'Server',
+ created_by BIGINT REFERENCES players(id) ON DELETE SET NULL,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS forum_events_server_date_idx ON forum_events(server_id,starts_at);
+CREATE TABLE IF NOT EXISTS forum_event_rsvps (
+ event_id BIGINT NOT NULL REFERENCES forum_events(id) ON DELETE CASCADE,
+ server_id VARCHAR(8) NOT NULL CHECK(server_id IN ('az1','tr1')),
+ player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ PRIMARY KEY(event_id,player_id)
+);
+CREATE TABLE IF NOT EXISTS forum_badges (
+ id BIGSERIAL PRIMARY KEY,
+ server_id VARCHAR(8) NOT NULL CHECK(server_id IN ('az1','tr1')),
+ player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+ badge_key VARCHAR(32) NOT NULL CHECK(badge_key IN ('vip','premium','helper','veteran','event_winner','verified')),
+ label VARCHAR(48) NOT NULL,
+ assigned_by BIGINT REFERENCES players(id) ON DELETE SET NULL,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ UNIQUE(server_id,player_id,badge_key)
+);
+CREATE INDEX IF NOT EXISTS forum_badges_player_idx ON forum_badges(server_id,player_id);
