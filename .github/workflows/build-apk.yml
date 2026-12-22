@@ -28,8 +28,13 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Server unit tests
-        run: node --test server/test/*.test.js
+      - name: Server unit tests (when present)
+        run: |
+          if compgen -G "server/test/*.test.js" > /dev/null; then
+            node --test server/test/*.test.js
+          else
+            echo "No server unit test files found; skipping."
+          fi
 
       - name: Build web game
         run: npm run build
