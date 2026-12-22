@@ -60,7 +60,7 @@ function applyForumLanguage(root=document){
  $('serverLabel').textContent=server==='az1'?'AZ#1 / AZƏRBAYCAN':'TR#1 / TÜRKİYE';
  const eyebrow=document.querySelector('.eyebrow');if(eyebrow)eyebrow.textContent=lang==='az'?'AZ#1 · İCMA MƏRKƏZİ':'TR#1 · TOPLULUK MERKEZİ';
  const footer=document.querySelector('footer');if(footer)footer.textContent=lang==='az'?'AZE LIFE RP İCMA FORUMU':'AZE LIFE RP TOPLULUK FORUMU';
- document.querySelectorAll('[data-server]').forEach(b=>{b.textContent=server==='az1'?(b.dataset.server==='az1'?'AZ#1 · Azərbaycan':'TR#1 · Türkiyə'):(b.dataset.server==='az1'?'AZ#1 · Azerbaycan':'TR#1 · Türkiye')});
+ document.querySelectorAll('[data-server]').forEach(b=>{b.classList.toggle('active',b.dataset.server===server);b.textContent=server==='az1'?(b.dataset.server==='az1'?'AZ#1 · Azərbaycan':'TR#1 · Türkiyə'):(b.dataset.server==='az1'?'AZ#1 · Azerbaycan':'TR#1 · Türkiye')});
  const names=lang==='az'?['Bütün mövzular','Ümumi söhbət','Admin müraciətləri','Liderlik müraciətləri','Oyunçu şikayətləri','Rəhbər şikayətləri','Texniki dəstək']:['Tüm konular','Genel sohbet','Admin başvuruları','Liderlik başvuruları','Oyuncu şikâyetleri','Yönetici şikâyetleri','Teknik destek'];
  const keys=['all','general','admin-application','leader-application','player-complaint','admin-complaint','technical'];
  document.querySelectorAll('[data-category]').forEach(b=>{const i=keys.indexOf(b.dataset.category);if(i>=0)b.firstChild.nodeValue=names[i]+' '});
