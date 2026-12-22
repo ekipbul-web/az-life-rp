@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Character, randomLook, normalizeLook } from './character.js';
-import { Car } from './vehicles.js';
-import { makeLabel } from './assets.js';
+import { Car, CAR_SPECS } from './vehicles.js';
+import { makeLabel, loadPoliceModels, models } from './assets.js';
 import { WS_URL, getToken, getServer } from './api.js';
 import * as UI from './ui.js';
 
@@ -118,7 +118,11 @@ export class Multiplayer {
   }
 
   setRemoteVehicle(remote, vehicle) {
-    if (!vehicle || typeof vehicle !== 'object' || !['modern', 'wedge'].includes(vehicle.id)) {
+    if (vehicle && typeof vehicle === 'object' && ['police_lambo', 'police_shelby', 'police_gtr'].includes(vehicle.id)) {
+      const spec = CAR_SPECS[vehicle.id];
+      if (spec && !models[spec.key]) { loadPoliceModels().then(() => this.setRemoteVehicle(remote, vehicle)).catch(() => {}); return; }
+    }
+    if (!vehicle || typeof vehicle !== 'object' || !['modern', 'wedge', 'police_lambo', 'police_shelby', 'police_gtr'].includes(vehicle.id)) {
       if (remote.vehicle) { this.game.scene.remove(remote.vehicle.obj); disposeTree(remote.vehicle.obj); remote.vehicle = null; }
       remote.character.root.visible = true; return;
     }

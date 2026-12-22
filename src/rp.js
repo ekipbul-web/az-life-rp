@@ -99,6 +99,7 @@ function dealer(g) {
       b.innerHTML = ''; b.appendChild(status);
       b.appendChild(h('div', 'muted', `Nağd: ₼ ${fmt(Number(profile.cash))} · Bank: ₼ ${fmt(Number(profile.bank))}`));
       for (const spec of Object.values(CAR_SPECS)) {
+        if (spec.policeOnly) continue;
         const owned = (profile.ownedVehicles || []).includes(spec.id);
         b.appendChild(itemRow(spec.id === 'modern' ? '🚘' : '🏎️', spec.name, spec.desc, spec.price, owned ? 'Sahibsən' : 'Al', (button) => guarded(button, async () => {
           status.textContent = 'Alış serverdə yoxlanılır…';
@@ -161,6 +162,26 @@ async function factionBasePanel(g, key, body) {
       if (!out.uniform) g.cancelFactionMission(true);
       UI.toast(out.uniform ? '🧥 Növbə başladı. Uniforma geyinildi.' : 'Növbə bitdi.', 'ok'); render(out.onDuty);
     })));
+    if (onDuty && key === 'police') {
+      body.appendChild(h('div', 'lbl', '🚔 LSPD patrul qarajı'));
+      body.appendChild(h('div', 'muted', 'Bu xüsusi avtomobillər yalnız növbədə olan polis əməkdaşları üçündür.'));
+      const policeCars = [
+        ['police_lambo', 'Lamborghini Sesto Elemento Patrol'],
+        ['police_shelby', 'Ford Shelby GT500 Patrol'],
+        ['police_gtr', 'Nissan GT-R Black Edition Patrol'],
+      ];
+      for (const [model, label] of policeCars) body.appendChild(itemRow('🚓', label, 'Xidməti patrul avtomobilini çağır', null, 'Çağır', (button) => guarded(button, async () => {
+        if (g.player.car) throw new Error('Əvvəlcə hazırkı avtomobildən düş.');
+        const [{ loadPoliceModels }, { Car }] = await Promise.all([import('./assets.js'), import('./vehicles.js')]);
+        await loadPoliceModels();
+        await post('/api/factions/vehicle', { model });
+        const old = g.cars.find((car) => !car.owned && car.spec.policeOnly);
+        if (old) { g.scene.remove(old.obj); g.cars = g.cars.filter((car) => car !== old); }
+        const p = g.player.char.root.position, heading = g.player.heading;
+        const car = new Car(model, g.scene); car.owned = false; car.place(p.x + Math.sin(heading) * 5, p.z + Math.cos(heading) * 5, heading); g.cars.push(car);
+        UI.toast(label + ' çağırıldı.', 'ok'); UI.closeModal();
+      })));
+    }
     if (onDuty) {
       const active = g.factionMission?.active;
       body.appendChild(itemRow('🎯', active ? 'Missiyanı dayandır' : 'Missiyalara başla', active ? 'Cari tapşırıq ləğv olunur' : 'Serverdə yoxlanılan növbəti tapşırıq (hədəf xəritədə)', null, active ? 'Dayan' : 'Başla', () => {

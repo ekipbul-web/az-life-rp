@@ -5,6 +5,9 @@ import * as T from './assets.js';
 export const CAR_SPECS = {
   modern: { id: 'modern', key: 'carModern', name: 'Modern Sedan', desc: 'Rahat, sürətli, müasir.', s: 2.4, minY: -0.3077, price: 3500, maxSpeed: 42, accel: 10.5, brake: 24, wheelBase: 2.8, tank: 55, roofY: 1.48, roofZ: -0.5 },
   wedge: { id: 'wedge', key: 'carWedge', name: 'Klassik 80-ci il Coupe', desc: 'Alçaq, geniş, nostalji.', s: 2.3, minY: -0.2685, price: 2800, maxSpeed: 36, accel: 8.6, brake: 22, wheelBase: 2.6, tank: 45, roofY: 1.26, roofZ: -0.4 },
+  police_lambo: { id: 'police_lambo', key: 'carPoliceLambo', name: 'Lamborghini Sesto Elemento Patrol', desc: 'LSPD xüsusi patrul avtomobili.', policeOnly: true, fit: 4.7, maxSpeed: 52, accel: 13, brake: 28, wheelBase: 2.75, tank: 65, roofY: 1.35, roofZ: -0.45 },
+  police_shelby: { id: 'police_shelby', key: 'carPoliceShelby', name: 'Ford Shelby GT500 Patrol', desc: 'LSPD yüksək sürətli patrul avtomobili.', policeOnly: true, fit: 4.9, maxSpeed: 55, accel: 14, brake: 29, wheelBase: 2.8, tank: 70, roofY: 1.4, roofZ: -0.45 },
+  police_gtr: { id: 'police_gtr', key: 'carPoliceGtr', name: 'Nissan GT-R Black Edition Patrol', desc: 'LSPD performans patrul avtomobili.', policeOnly: true, fit: 4.8, maxSpeed: 54, accel: 14, brake: 29, wheelBase: 2.78, tank: 68, roofY: 1.38, roofZ: -0.45 },
 };
 
 const wrap = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
@@ -16,8 +19,18 @@ export class Car {
     this.id = specId;
     this.obj = new THREE.Group();
     this.inner = models[this.spec.key].scene.clone(true);
-    this.inner.scale.setScalar(this.spec.s);
-    this.inner.position.y = -this.spec.minY * this.spec.s;
+    if (this.spec.policeOnly) {
+      const bounds = new THREE.Box3().setFromObject(this.inner);
+      const size = bounds.getSize(new THREE.Vector3());
+      const center = bounds.getCenter(new THREE.Vector3());
+      const footprint = Math.max(size.x, size.z) || 1;
+      const scale = this.spec.fit / footprint;
+      this.inner.scale.setScalar(scale);
+      this.inner.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
+    } else {
+      this.inner.scale.setScalar(this.spec.s);
+      this.inner.position.y = -this.spec.minY * this.spec.s;
+    }
     this.inner.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     this.obj.add(this.inner);
     scene.add(this.obj);

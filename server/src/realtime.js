@@ -202,7 +202,7 @@ export function attachRealtime(httpServer, { jwtSecret, allowedOrigins = [], han
     if (!isInsideMap(x, z) || !Number.isFinite(h) || Math.abs(h) > 100) return;
     if (p.frozen) { send(ws, { type: 'reset', x: p.x, z: p.z }); return; }
 
-    const driving = msg.vehicle && typeof msg.vehicle === 'object' && ['modern', 'wedge'].includes(String(msg.vehicle.id));
+    const driving = msg.vehicle && typeof msg.vehicle === 'object' && ['modern', 'wedge', 'police_lambo', 'police_shelby', 'police_gtr'].includes(String(msg.vehicle.id));
     const dt = p.lastState ? Math.max(0.05, (now - p.lastState) / 1000) : 0;
     if (dt) {
       const maxSpeed = driving ? DRIVE_MAX_SPEED : WALK_MAX_SPEED;

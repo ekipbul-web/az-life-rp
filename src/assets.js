@@ -3,6 +3,22 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 export const models = {};
 
+let policeModelsPromise = null;
+export function loadPoliceModels() {
+  if (policeModelsPromise) return policeModelsPromise;
+  const base = import.meta.env.BASE_URL || './';
+  const loader = new GLTFLoader();
+  const files = {
+    carPoliceLambo: '2010_lamborghini_sesto_elemento_-_patrol.glb',
+    carPoliceShelby: '2013_ford_shelby_gt500_-_patrol.glb',
+    carPoliceGtr: '2013_nissan_gt-r_black_edition_ultimate_-_patrol.glb',
+  };
+  policeModelsPromise = Promise.all(Object.entries(files).map(([key, file]) => new Promise((resolve, reject) => {
+    loader.load(`${base}models/police/${file}`, (gltf) => { models[key] = gltf; resolve(gltf); }, undefined, reject);
+  }))).catch((error) => { policeModelsPromise = null; throw error; });
+  return policeModelsPromise;
+}
+
 export function loadModels(onProgress) {
   const manager = new THREE.LoadingManager();
   manager.onProgress = (url, loaded, total) => onProgress && onProgress(loaded / total);
