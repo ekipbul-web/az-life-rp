@@ -55,6 +55,22 @@ export class Environment {
 
     this.facadeMats = []; this.glowMats = []; this.lampMat = null;
     this._c1 = new THREE.Color();
+
+    // Lightweight local rain follows the camera for mobile-friendly rendering.
+    this.weather = 'clear'; this.rainAmount = 0; this.rainTarget = 0;
+    this.rainGeo = new THREE.BufferGeometry();
+    this.rainCount = quality === 'low' ? 180 : quality === 'med' ? 360 : 560;
+    this.rainPositions = new Float32Array(this.rainCount * 2 * 3);
+    for (let i = 0; i < this.rainCount; i++) {
+      const x = (Math.random() - 0.5) * 150, y = Math.random() * 85, z = (Math.random() - 0.5) * 150;
+      const k = i * 6;
+      this.rainPositions[k] = x; this.rainPositions[k + 1] = y; this.rainPositions[k + 2] = z;
+      this.rainPositions[k + 3] = x + 0.45; this.rainPositions[k + 4] = y + 2.8; this.rainPositions[k + 5] = z + 0.18;
+    }
+    this.rainGeo.setAttribute('position', new THREE.BufferAttribute(this.rainPositions, 3));
+    this.rainMat = new THREE.LineBasicMaterial({ color: 0x9fc9e8, transparent: true, opacity: 0, depthWrite: false });
+    this.rain = new THREE.LineSegments(this.rainGeo, this.rainMat);
+    this.rain.frustumCulled = false; this.rain.renderOrder = 5; scene.add(this.rain);
   }
   setQuality(q) {
     const on = q !== 'low';
@@ -68,6 +84,31 @@ export class Environment {
     this.sun.shadow.bias = -0.00025; this.sun.shadow.normalBias = 0.035;
     this.scene.traverse((o) => { if (o.material) { const m = Array.isArray(o.material) ? o.material : [o.material]; m.forEach((x) => (x.needsUpdate = true)); } });
   }
+  setWeather(type) {
+    if (!['clear', 'cloudy', 'rain'].includes(type)) return;
+    this.weather = type;
+    this.rainTarget = type === 'rain' ? 1 : 0;
+  }
+  updateWeather(dt, camPos) {
+    this.rainAmount += (this.rainTarget - this.rainAmount) * Math.min(1, dt * 0.35);
+    this.rain.visible = this.rainAmount > 0.015;
+    this.rainMat.opacity = this.rainAmount * 0.62;
+    if (!this.rain.visible) return;
+    this.rain.position.copy(camPos);
+    for (let i = 0; i < this.rainCount; i++) {
+      const k = i * 6;
+      this.rainPositions[k + 1] -= dt * 72;
+      this.rainPositions[k + 4] -= dt * 72;
+      this.rainPositions[k] += dt * 9; this.rainPositions[k + 3] += dt * 9;
+      this.rainPositions[k + 2] += dt * 3; this.rainPositions[k + 5] += dt * 3;
+      if (this.rainPositions[k + 1] < -4) {
+        const x = (Math.random() - 0.5) * 150, y = 55 + Math.random() * 35, z = (Math.random() - 0.5) * 150;
+        this.rainPositions[k] = x; this.rainPositions[k + 1] = y; this.rainPositions[k + 2] = z;
+        this.rainPositions[k + 3] = x + 0.45; this.rainPositions[k + 4] = y + 2.8; this.rainPositions[k + 5] = z + 0.18;
+      }
+    }
+    this.rainGeo.attributes.position.needsUpdate = true;
+  }
   update(hour, center, camPos) {
     let a = KEYS[0], b = KEYS[1];
     for (let i = 0; i < KEYS.length - 1; i++) if (hour >= KEYS[i].h && hour <= KEYS[i + 1].h) { a = KEYS[i]; b = KEYS[i + 1]; break; }
@@ -75,6 +116,10 @@ export class Environment {
     this.skyMat.uniforms.top.value.copy(a.top).lerp(b.top, s);
     this.skyMat.uniforms.bot.value.copy(a.bot).lerp(b.bot, s);
     this.scene.fog.color.copy(this.skyMat.uniforms.bot.value);
+    const rain = this.weather === 'rain' ? 1 : 0;
+    const cloudy = this.weather === 'cloudy' ? 1 : 0;
+    this.scene.fog.near = 90 - rain * 42 - cloudy * 12;
+    this.scene.fog.far = 560 - rain * 245 - cloudy * 80;
     this.sun.color.copy(a.sun).lerp(b.sun, s);
     const sunBase = a.si + (b.si - a.si) * s;
     this.hemi.intensity = a.hi + (b.hi - a.hi) * s;
