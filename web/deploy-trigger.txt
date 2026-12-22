@@ -1,0 +1,1 @@
+Render static site watches this directory; source build is in the repository root.
