@@ -19,7 +19,7 @@ export function toast(msg, kind = '') {
 }
 
 export function chatAdd(text, color = '#fff') {
-  const d = h('div'); d.textContent = text; d.style.color = color; $('chatLog').appendChild(d);
+  const d = h('div'); d.textContent = t(text); d.style.color = color; $('chatLog').appendChild(d);
   while ($('chatLog').children.length > 6) $('chatLog').firstChild.remove();
   setTimeout(() => d.remove(), 14000);
 }
@@ -80,7 +80,7 @@ export function setSpeedo(on, kmh, fuelPct) {
   setText('kmh', String(Math.round(kmh)));
   const el = $('bFuel'); el.style.width = Math.round(fuelPct) + '%';
 }
-export function setJobBanner(text) { const j = $('job'); if (!text) { j.classList.add('hidden'); return; } j.classList.remove('hidden'); if (cache.job !== text) { cache.job = text; j.textContent = text; } }
+export function setJobBanner(text) { const j = $('job'); if (!text) { j.classList.add('hidden'); return; } j.classList.remove('hidden'); if (cache.job !== text) { cache.job = text; j.textContent = t(text); } }
 
 // ---------- expanded map ----------
 export function drawLargeMap(cv, world, px, pz, target, pois, zoom = 1) {
