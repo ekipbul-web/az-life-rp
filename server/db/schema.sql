@@ -286,3 +286,23 @@ CREATE TABLE IF NOT EXISTS forum_audit (
   details JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+
+-- Compatibility migration for the live per-server forum schema.
+ALTER TABLE forum_topics ADD COLUMN IF NOT EXISTS server_id VARCHAR(8);
+ALTER TABLE forum_topics ADD COLUMN IF NOT EXISTS author_name VARCHAR(24);
+UPDATE forum_topics t SET author_name=p.username FROM players p WHERE t.author_id=p.id AND (t.author_name IS NULL OR t.author_name='');
+ALTER TABLE forum_replies ADD COLUMN IF NOT EXISTS author_name VARCHAR(24);
+UPDATE forum_replies r SET author_name=p.username FROM players p WHERE r.author_id=p.id AND (r.author_name IS NULL OR r.author_name='');
+ALTER TABLE forum_events ADD COLUMN IF NOT EXISTS server_id VARCHAR(8);
+ALTER TABLE forum_events ADD COLUMN IF NOT EXISTS created_by BIGINT;
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='forum_events' AND column_name='author_id') THEN EXECUTE 'UPDATE forum_events SET created_by=author_id WHERE created_by IS NULL'; END IF; END $$;
+ALTER TABLE forum_announcements ADD COLUMN IF NOT EXISTS server_id VARCHAR(8);
+ALTER TABLE forum_announcements ADD COLUMN IF NOT EXISTS author_name VARCHAR(24);
+UPDATE forum_announcements a SET author_name=p.username FROM players p WHERE a.author_id=p.id AND (a.author_name IS NULL OR a.author_name='');
+ALTER TABLE forum_notifications ADD COLUMN IF NOT EXISTS server_id VARCHAR(8);
+ALTER TABLE forum_notifications ADD COLUMN IF NOT EXISTS actor_id BIGINT;
+ALTER TABLE forum_notifications ADD COLUMN IF NOT EXISTS kind VARCHAR(32) DEFAULT 'reply';
+ALTER TABLE forum_reports ADD COLUMN IF NOT EXISTS server_id VARCHAR(8);
+ALTER TABLE forum_reports ADD COLUMN IF NOT EXISTS reported_player_id BIGINT;
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='forum_reports' AND column_name='reported_username') THEN EXECUTE 'UPDATE forum_reports r SET reported_player_id=p.id FROM players p WHERE lower(r.reported_username)=lower(p.username) AND r.reported_player_id IS NULL'; END IF; END $$;
