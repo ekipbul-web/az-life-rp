@@ -193,3 +193,14 @@ CREATE TABLE IF NOT EXISTS forum_replies (
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS forum_replies_topic_created_idx ON forum_replies(topic_id,created_at ASC);
+
+
+-- Forum moderation workflow and durable browser sessions.
+ALTER TABLE forum_topics DROP CONSTRAINT IF EXISTS forum_topics_status_check;
+ALTER TABLE forum_topics ALTER COLUMN status TYPE VARCHAR(32);
+UPDATE forum_topics SET status=CASE status WHEN 'open' THEN 'pending_review' WHEN 'reviewing' THEN 'on_consideration' WHEN 'answered' THEN 'approved' WHEN 'closed' THEN 'rejected' ELSE status END;
+ALTER TABLE forum_topics ALTER COLUMN status SET DEFAULT 'pending_review';
+ALTER TABLE forum_topics ADD CONSTRAINT forum_topics_status_check CHECK(status IN ('pending_review','on_consideration','approved','rejected','important','interesting'));
+ALTER TABLE forum_topics ADD COLUMN IF NOT EXISTS is_locked BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE forum_topics ADD COLUMN IF NOT EXISTS moderated_by BIGINT REFERENCES players(id) ON DELETE SET NULL;
+ALTER TABLE forum_topics ADD COLUMN IF NOT EXISTS moderated_at TIMESTAMPTZ;
