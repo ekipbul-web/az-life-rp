@@ -118,7 +118,7 @@ export class Multiplayer {
   }
 
   setRemoteVehicle(remote, vehicle) {
-    if (!vehicle || typeof vehicle !== 'object' || !['modern', 'wedge'].includes(vehicle.id)) {
+    if (!vehicle || typeof vehicle !== 'object' || !['modern', 'wedge', 'police_lambo', 'police_shelby', 'police_gtr'].includes(vehicle.id)) {
       if (remote.vehicle) { this.game.scene.remove(remote.vehicle.obj); disposeTree(remote.vehicle.obj); remote.vehicle = null; }
       remote.character.root.visible = true; return;
     }
