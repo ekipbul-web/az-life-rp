@@ -19,6 +19,27 @@ section{padding:72px 0}.section-head{display:flex;align-items:end;justify-conten
 footer{border-top:1px solid #ffffff12;padding:28px 0;color:#7f8b9a;font-size:11px}.foot{display:flex;justify-content:space-between;gap:20px;align-items:center}.foot strong{color:#e5edf6}
 @media(max-width:760px){.links{display:none}.hero{padding:65px 0 55px}.hero-grid{grid-template-columns:1fr;gap:30px}.visual{height:290px}.section-head{display:block}.section-head p{margin-top:10px}.features{grid-template-columns:1fr 1fr}.updates{grid-template-columns:1fr}.forum-band{display:block}.forum-link{display:inline-block;margin-top:20px}.servers{grid-template-columns:1fr}.foot{display:block}.foot span{display:block;margin-top:8px}}
 @media(max-width:430px){.features{grid-template-columns:1fr}.wrap{width:min(100% - 30px,1120px)}.hero h1{font-size:44px}}
+
+/* Premium visual refresh */
+:root{--bg:#07090e;--panel:#10151e;--line:#26303d;--muted:#91a0b2;--text:#f4f6fa;--blue:#5aa5ff;--red:#ff5265;--gold:#d9b36b}
+body{background:#07090e;background-image:radial-gradient(ellipse at 80% 5%,#12243a 0,transparent 34%),radial-gradient(ellipse at 5% 40%,#24121b 0,transparent 28%);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+header{background:#07090edb;border-bottom:1px solid #ffffff12}
+.nav{height:78px}.brand-mark{border-radius:12px;background:linear-gradient(145deg,#172c49,#10141d);box-shadow:inset 0 1px #ffffff26,0 12px 35px #0008}
+.nav-cta,.primary{border-radius:7px;background:linear-gradient(135deg,#438cf0,#2865ba);box-shadow:0 10px 26px #2769c52b}
+.hero{padding:100px 0 92px;background:linear-gradient(90deg,#07090e 0%,#07090edb 46%,#07090e55 100%),radial-gradient(ellipse at 75% 40%,#1b3d63 0,transparent 42%),linear-gradient(145deg,#101a29,#080b12 72%);border-bottom:1px solid #ffffff0b}
+.hero:after{display:none}.hero-grid{gap:54px}.eyebrow{border-radius:5px;background:#10243b;border-color:#294a70;color:#9bc8ff;letter-spacing:.16em}
+.hero h1{font-size:clamp(48px,7vw,86px);max-width:720px;line-height:.94;letter-spacing:-.065em;margin:26px 0 20px}.hero h1 em{background:linear-gradient(100deg,#6eb5ff,#d6e8ff 50%,#e7bd77);-webkit-background-clip:text;background-clip:text}
+.lead{font-size:16px;line-height:1.8;color:#a7b3c3}.actions{margin-top:32px}.secondary{border-radius:7px;background:#111a26;border-color:#34465c}
+.visual{height:430px;border-radius:13px;border-color:#3b506b;background:radial-gradient(ellipse at 50% 68%,#2c5a80,#142237 42%,#0b1019 80%);box-shadow:0 35px 100px #000b,inset 0 0 80px #0007}
+.visual:before{background:linear-gradient(180deg,#08111c22,#07090e99),repeating-linear-gradient(90deg,transparent 0 39px,#ffffff08 40px)}
+.visual-label,.visual-title{letter-spacing:.22em}.tower{background:linear-gradient(90deg,#172a40,#49617a,#172a40);box-shadow:0 0 40px #70b7ff1c}.car{background:linear-gradient(160deg,#506b88,#182b40 55%,#070b11);filter:drop-shadow(0 20px 18px #000c)}.plate{background:#e2e9f1;color:#152438}
+section{padding:86px 0}.section-head{margin-bottom:30px}.kicker{letter-spacing:.22em;color:#79b7ff}.section-head h2{font-size:clamp(30px,4vw,44px);letter-spacing:-.055em}
+.servers{gap:18px}.server{border-radius:12px;padding:28px;background:linear-gradient(135deg,#131d2a,#0b111a);border-color:#2a3849;transition:transform .2s,border-color .2s}.server:hover{transform:translateY(-4px);border-color:#53769e}.server:after{width:190px;height:190px;right:-65px;top:-80px;background:#438bff16}.server.tr:after{background:#ef444416}.server-code{font-size:32px}.server h3{font-size:20px}.server p{line-height:1.7}
+.features{gap:14px}.feature{border-radius:11px;background:linear-gradient(145deg,#111923,#0b1018);border-color:#253241;padding:23px;min-height:165px;transition:transform .2s,border-color .2s}.feature:hover{transform:translateY(-3px);border-color:#4a6889}.feature .ico{border-radius:8px;background:#142b46;color:#8dc3ff}.feature p,.update p{line-height:1.7}
+.updates{gap:12px}.update{border-radius:10px;background:#0d141e;border-color:#253241;padding:20px}.update .num{font-size:11px;color:#7db7ff}.update h3{font-size:14px}
+.forum-band{border-radius:12px;padding:38px;border-color:#344a65;background:radial-gradient(ellipse at 100% 0,#1c4165 0,transparent 45%),linear-gradient(120deg,#121d2b,#0a1018)}.forum-band h2{font-size:30px;letter-spacing:-.04em}.forum-link{border-radius:7px;background:#e9f1fa;transition:transform .2s}.forum-link:hover{transform:translateY(-2px)}
+footer{border-color:#ffffff12;padding:32px 0}.foot strong{letter-spacing:.1em}
+@media(max-width:760px){.hero{padding:65px 0 60px}.hero-grid{gap:28px}.visual{height:280px}.visual .bridge{top:75px}.section-head{margin-bottom:22px}section{padding:62px 0}}
 </style>
 </head>
 <body>
@@ -32,7 +53,7 @@ footer{border-top:1px solid #ffffff12;padding:28px 0;color:#7f8b9a;font-size:11p
 <div class="eyebrow"><span class="dot"></span> AZ#1 · TR#1 ROLEPLAY</div>
 <h1>Kendi hikâyeni <em>yaz.</em></h1>
 <p class="lead">Şehrin sokaklarında yeni bir hayat kur. Mesleğini seç, ekibini oluştur, araçlarını geliştir ve kendi rolünü yaşa. AZE Life RP dünyasına hoş geldin.</p>
-<div class="actions"><span class="primary disabled" aria-disabled="true">Android için indir <span class="soon">YAKINDA</span></span><a class="secondary" href="https://forum.azrplife.onrender.com" target="_blank" rel="noopener">Forum sitesine git ↗</a></div>
+<div class="actions"><span class="primary disabled" aria-disabled="true">Android için indir <span class="soon">YAKINDA</span></span><a class="secondary" href="https://aze-life-rp-forum.onrender.com" target="_blank" rel="noopener">Forum sitesine git ↗</a></div>
 </div><div class="visual" aria-label="AZE Life RP şehir ve araç görseli"><div class="visual-label">AZE LIFE RP / CITY STORIES</div><div class="server-float"><b>AZ#1</b><b>TR#1</b></div><div class="bridge"><i></i></div><div class="tower t1"></div><div class="tower t2"></div><div class="tower t3"></div><div class="car"></div><div class="wheel w1"></div><div class="wheel w2"></div><div class="plate">AZE RP</div><div class="visual-title">YOUR CITY. YOUR STORY.</div></div>
 </div></section>
 <section id="sunucular"><div class="wrap"><div class="section-head"><div><div class="kicker">İki ayrı dünya</div><h2>Sunucunu seç.</h2></div><p>AZ#1 ve TR#1 toplulukları ayrı sunucu ortamlarında kendi hikâyelerini oluşturur.</p></div><div class="servers">
@@ -55,7 +76,7 @@ footer{border-top:1px solid #ffffff12;padding:28px 0;color:#7f8b9a;font-size:11p
 <article class="update"><div class="num">05</div><div><h3>Çok oyunculu araç senkronizasyonu</h3><p>Araç hareketlerinin oyuncular arasında eşleştirilmesi geliştirildi.</p></div></article>
 <article class="update"><div class="num">06</div><div><h3>Yönetim ve organizasyon sistemi</h3><p>Yetki seviyeleri, organizasyon liderleri ve moderasyon komutları.</p></div></article>
 </div></div></section>
-<section id="forum"><div class="wrap"><div class="forum-band"><div><div class="kicker">Resmî topluluk alanı</div><h2>Forumda söz senin.</h2><p>Yönetim ve liderlik başvuruları, oyuncu veya yönetici şikâyetleri, teknik destek konuları ve sunucuya özel tartışmalar için forum merkezimizi ziyaret et.</p></div><a class="forum-link" href="https://forum.azrplife.onrender.com" target="_blank" rel="noopener">Foruma katıl ↗</a></div></div></section>
+<section id="forum"><div class="wrap"><div class="forum-band"><div><div class="kicker">Resmî topluluk alanı</div><h2>Forumda söz senin.</h2><p>Yönetim ve liderlik başvuruları, oyuncu veya yönetici şikâyetleri, teknik destek konuları ve sunucuya özel tartışmalar için forum merkezimizi ziyaret et.</p></div><a class="forum-link" href="https://aze-life-rp-forum.onrender.com" target="_blank" rel="noopener">Foruma katıl ↗</a></div></div></section>
 </main>
 <footer><div class="wrap foot"><strong>AZE LIFE RP</strong><span>© 2026 AZE Life RP. Tüm hakları saklıdır.</span><span>AZ#1 · TR#1</span></div></footer>
 </body></html>
