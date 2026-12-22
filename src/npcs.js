@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { t } from './locale.js';
 import { Character, randomLook } from './character.js';
 import { Car, wrap } from './vehicles.js';
 import { R } from './world.js';
