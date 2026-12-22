@@ -62,7 +62,7 @@ input, textarea { font:inherit; color:#fff; background:rgba(255,255,255,.08); bo
 .gbtn.big { width:clamp(64px,15vmin,104px); height:clamp(64px,15vmin,104px); background:rgba(30,124,52,.7); }
 .gbtn.big.idle { opacity:.45; filter:grayscale(.7); }
 .gbtn.huge { width:clamp(68px,16vmin,110px); height:clamp(68px,16vmin,110px); font-size:.95em; font-weight:900; }
-.gas { background:rgba(46,160,67,.75) } .brake { background:rgba(220,50,60,.75) }
+.gas { background:rgba(46,160,67,.75) } .brake { background:rgba(220,50,60,.75) } .drift { background:rgba(35,105,190,.78); font-size:.78em; font-weight:900; }
 .tr1 { position:absolute; right:max(1.4vmin, env(safe-area-inset-right)); top:1.4vmin; width:clamp(40px,9vmin,60px); height:clamp(40px,9vmin,60px); }
 .tr2 { position:absolute; right:max(1.4vmin, env(safe-area-inset-right)); top:calc(1.4vmin + clamp(40px,9vmin,60px) + 1vmin); width:clamp(40px,9vmin,60px); height:clamp(40px,9vmin,60px); }
 .tr3 { position:absolute; right:max(1.4vmin, env(safe-area-inset-right)); top:calc(1.4vmin + 2 * (clamp(40px,9vmin,60px) + 1vmin)); width:clamp(40px,9vmin,60px); height:clamp(40px,9vmin,60px); }
@@ -75,6 +75,7 @@ input, textarea { font:inherit; color:#fff; background:rgba(255,255,255,.08); bo
 #carBtns > .gbtn:nth-child(3) { position:absolute; right:1vmin; bottom:19vmin; }
 #carBtns > .gbtn:nth-child(4) { position:absolute; right:19vmin; bottom:19vmin; }
 #carBtns > .gbtn:nth-child(5) { position:absolute; right:30vmin; bottom:12vmin; }
+#carBtns > .drift { position:absolute; right:18vmin; bottom:18vmin; }
 
 #modal { position:fixed; inset:0; z-index:60; background:rgba(3,6,14,.55); display:flex; align-items:center; justify-content:center; padding:2vmin; }
 #modalPanel { width:min(92vw,640px); max-height:92vh; overflow-y:auto; touch-action:pan-y; }
