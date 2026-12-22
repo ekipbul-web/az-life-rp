@@ -783,6 +783,26 @@ app.patch('/api/forum/topics/:id/assign',requireAuth,rateLimit({windowMs:60000,m
  }catch(error){console.error('forum assignment failed',error.message);res.status(500).json({error:'Mövzu təyin edilmədi.'});}
 });
 
+
+app.get('/api/forum/users/:username',async(req,res)=>{
+ const name=String(req.params.username||'').trim();if(!/^[A-Za-z0-9_]{3,24}$/.test(name))return res.status(400).json({error:'İstifadəçi adı yanlışdır.'});
+ try{const result=await pool.query(`SELECT p.id,p.username,p.role,p.created_at,(SELECT faction_key FROM faction_members fm WHERE fm.player_id=p.id LIMIT 1) AS faction,(SELECT COUNT(*)::int FROM forum_topics ft WHERE ft.server_id=$2 AND ft.author_id=p.id) AS topics,(SELECT COUNT(*)::int FROM forum_replies fr JOIN forum_topics ft ON ft.id=fr.topic_id WHERE ft.server_id=$2 AND fr.author_id=p.id) AS replies,(SELECT COUNT(*)::int FROM forum_reactions rx WHERE rx.server_id=$2 AND rx.topic_id IN (SELECT id FROM forum_topics WHERE author_id=p.id)) AS reactions FROM players p WHERE lower(p.username)=lower($1) LIMIT 1`,[name,req.serverId]);if(!result.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});res.json({profile:result.rows[0]});}
+ catch(error){console.error('forum profile failed',error.message);res.status(500).json({error:'Profil yüklənmədi.'});}
+});
+app.get('/api/forum/messages',requireAuth,async(req,res)=>{
+ const name=String(req.query.with||'').trim();if(!/^[A-Za-z0-9_]{3,24}$/.test(name))return res.status(400).json({error:'Mesajlaşmaq üçün oyunçu seçin.'});
+ try{const target=await pool.query('SELECT id,username FROM players WHERE lower(username)=lower($1)',[name]);if(!target.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});const id=target.rows[0].id;
+ const messages=await pool.query(`SELECT m.id,m.sender_id,m.receiver_id,m.message,m.created_at,s.username AS sender_name,r.username AS receiver_name FROM private_messages m JOIN players s ON s.id=m.sender_id JOIN players r ON r.id=m.receiver_id WHERE (m.sender_id=$1 AND m.receiver_id=$2) OR (m.sender_id=$2 AND m.receiver_id=$1) ORDER BY m.created_at DESC LIMIT 100`,[req.player.sub,id]);res.json({with:target.rows[0].username,messages:messages.rows.reverse()});}
+ catch(error){console.error('forum messages load failed',error.message);res.status(500).json({error:'Mesajlar yüklənmədi.'});}
+});
+app.post('/api/forum/messages',requireAuth,rateLimit({windowMs:60000,max:30}),async(req,res)=>{
+ const name=String(req.body?.to||'').trim(),message=String(req.body?.message||'').trim();if(!/^[A-Za-z0-9_]{3,24}$/.test(name)||message.length<1||message.length>500)return res.status(400).json({error:'Mesaj məlumatı yanlışdır.'});
+ try{const target=await pool.query('SELECT id,username FROM players WHERE lower(username)=lower($1)',[name]);if(!target.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});if(String(target.rows[0].id)===String(req.player.sub))return res.status(400).json({error:'Özünə mesaj göndərə bilməzsən.'});
+ const result=await pool.query('INSERT INTO private_messages(sender_id,receiver_id,message) VALUES($1,$2,$3) RETURNING id,sender_id,receiver_id,message,created_at',[req.player.sub,target.rows[0].id,message]);
+ await pool.query('INSERT INTO forum_notifications(server_id,player_id,actor_id,topic_id,kind,message) VALUES($1,$2,$3,NULL,$4,$5)',[req.serverId,target.rows[0].id,req.player.sub,'private_message','Sənə '+req.player.username+' tərəfindən yeni şəxsi mesaj gəldi.']);res.status(201).json({message:result.rows[0]});
+ }catch(error){console.error('forum message send failed',error.message);res.status(500).json({error:'Mesaj göndərilmədi.'});}
+});
+
 server.listen(PORT, '0.0.0.0', () => console.log(`AZ Life RP server listening on ${PORT}`));
 
 async function shutdown(signal) {
