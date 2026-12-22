@@ -73,9 +73,9 @@ input, textarea { font:inherit; color:#fff; background:rgba(255,255,255,.08); bo
 #footBtns > .gbtn:nth-child(4) { position:absolute; right:19vmin; bottom:13vmin; }
 #carBtns .gas { position:absolute; right:0; bottom:0; } #carBtns .brake { position:absolute; right:18vmin; bottom:0; }
 #carBtns > .gbtn:nth-child(3) { position:absolute; right:1vmin; bottom:19vmin; }
-#carBtns > .gbtn:nth-child(4) { position:absolute; right:19vmin; bottom:19vmin; }
-#carBtns > .gbtn:nth-child(5) { position:absolute; right:30vmin; bottom:12vmin; }
-#carBtns > .drift { position:absolute; right:18vmin; bottom:18vmin; }
+#carBtns #btnExit { position:absolute; right:19vmin; bottom:19vmin; }
+#carBtns #btnInteractCar { position:absolute; right:30vmin; bottom:12vmin; }
+#carBtns > .drift { position:absolute; right:19vmin; bottom:12vmin; }
 
 #modal { position:fixed; inset:0; z-index:60; background:rgba(3,6,14,.55); display:flex; align-items:center; justify-content:center; padding:2vmin; }
 #modalPanel { width:min(92vw,640px); max-height:92vh; overflow-y:auto; touch-action:pan-y; }
