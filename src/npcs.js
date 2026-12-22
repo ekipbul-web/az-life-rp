@@ -21,7 +21,7 @@ export const PED_LINES = [
   'Salam! Necəsən?', 'Bu gün hava çox gözəldir.', 'Bakıda tıxac həmişə çoxdur.', 'Çay içməyə gedirəm.', 'Sağ ol, qardaş!',
   'Bir dəqiqə, tələsirəm.', 'Dənizkənarı bulvara getmək istəyirəm.', 'Yeni maşın almısan? Təbrik edirəm!', 'Marketdə çörək təzə idi.',
   'Allah amanında!', 'Xoş gördük!', 'Bu şəhəri çox sevirəm.',
-];
+].map(t);
 
 // ---------- pedestrians ----------
 export class Ped {
