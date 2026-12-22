@@ -722,8 +722,7 @@ app.post('/api/forum/topics/:id/replies',requireAuth,rateLimit({windowMs:60000,m
 app.get('/api/forum/search',async(req,res)=>{
  const q=String(req.query.q||'').trim().slice(0,100),category=String(req.query.category||'').trim();
  if(q.length<2)return res.status(400).json({error:'Axtarış üçün ən azı 2 simvol yazın.'});
- try{const values=[req.serverId,'%'+q.replace(/[\\%_]/g,'\\
-server.listen(PORT, '0.0.0.0', () => console.log(`AZ Life RP server listening on ${PORT}`));')+'%'];let filter='server_id=$1 AND (title ILIKE $2 ESCAPE \'\\\\\' OR body ILIKE $2 ESCAPE \'\\\\\' OR author_name ILIKE $2 ESCAPE \'\\\\\')';if(category&&FORUM_CATEGORIES.has(category)){values.push(category);filter+=' AND category=$3';}const result=await pool.query(`SELECT id,server_id,author_name,category,title,body,status,is_locked,created_at,updated_at FROM forum_topics WHERE ${filter} ORDER BY created_at DESC LIMIT 100`,values);res.json({topics:result.rows});}
+ try{const values=[req.serverId,'%'+q+'%'];let filter='server_id=$1 AND (title ILIKE $2 OR body ILIKE $2 OR author_name ILIKE $2)';if(category&&FORUM_CATEGORIES.has(category)){values.push(category);filter+=' AND category=$3';}const result=await pool.query(`SELECT id,server_id,author_name,category,title,body,status,is_locked,created_at,updated_at FROM forum_topics WHERE ${filter} ORDER BY created_at DESC LIMIT 100`,values);res.json({topics:result.rows});}
  catch(error){console.error('forum search failed',error.message);res.status(500).json({error:'Axtarış alınmadı.'});}
 });
 app.get('/api/forum/notifications',requireAuth,async(req,res)=>{
@@ -733,6 +732,11 @@ app.get('/api/forum/notifications',requireAuth,async(req,res)=>{
 app.patch('/api/forum/notifications/read',requireAuth,async(req,res)=>{
  try{await pool.query('UPDATE forum_notifications SET is_read=TRUE WHERE server_id=$1 AND player_id=$2',[req.serverId,req.player.sub]);res.json({ok:true});}
  catch(error){console.error('notification read failed',error.message);res.status(500).json({error:'Bildirişlər yenilənmədi.'});}
+});
+app.get('/api/forum/topics/:id/reactions',async(req,res)=>{
+ const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:'Mövzu ID yanlışdır.'});
+ try{const topic=await pool.query('SELECT id FROM forum_topics WHERE id=$1 AND server_id=$2',[id,req.serverId]);if(!topic.rowCount)return res.status(404).json({error:'Mövzu tapılmadı.'});const counts=await pool.query('SELECT reaction,COUNT(*)::int AS count FROM forum_reactions WHERE server_id=$1 AND topic_id=$2 GROUP BY reaction',[req.serverId,id]);const result={helpful:0,like:0};for(const row of counts.rows)result[row.reaction]=row.count;res.json(result);}
+ catch(error){console.error('forum reaction counts failed',error.message);res.status(500).json({error:'Reaksiyalar yüklənmədi.'});}
 });
 app.post('/api/forum/topics/:id/reactions',requireAuth,rateLimit({windowMs:60000,max:40}),async(req,res)=>{
  const id=Number(req.params.id),reaction=String(req.body?.reaction||'helpful');
