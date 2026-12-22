@@ -17,21 +17,22 @@ async function sanctionCheck(playerId) {
   if(s && (!s.expires_at || new Date(s.expires_at)>new Date())) throw new HttpError(403,'Forum istifadən məhdudlaşdırılıb: '+s.reason);
   if(s) await pool.query('DELETE FROM forum_sanctions WHERE player_id=$1',[playerId]);
 }
-async function topicRows(where='',params=[]) {
-  const r=await pool.query(`SELECT t.* FROM forum_topics t ${where} ORDER BY t.created_at DESC LIMIT 100`,params);
+async function topicRows(serverId,where='',params=[]) {
+  const clause=where?`AND ${where}`:'';
+  const r=await pool.query(`SELECT t.* FROM forum_topics t WHERE t.server_id=$1 ${clause} ORDER BY t.created_at DESC LIMIT 100`,[serverId,...params]);
   return r.rows;
 }
 
 export function registerForumRoutes(app,{live}) {
   app.get('/api/forum/topics',wrap(async(req,res)=>{
     const category=str(req.query.category,32);
-    const rows=await topicRows(category&&category!=='all'?'WHERE t.category=$1':'',category&&category!=='all'?[category]:[]);
+    const rows=await topicRows(req.serverId,category&&category!=='all'?'t.category=$2':'',category&&category!=='all'?[category]:[]);
     res.json({topics:rows});
   }));
   app.get('/api/forum/search',wrap(async(req,res)=>{
     const q=str(req.query.q,100);
     if(q.length<2) return res.json({topics:[]});
-    const rows=await topicRows('WHERE (t.title ILIKE $1 OR t.body ILIKE $1) AND ($2::text IS NULL OR t.category=$2)',[`%${q}%`,str(req.query.category,32)||null]);
+    const rows=await topicRows(req.serverId,'(t.title ILIKE $2 OR t.body ILIKE $2) AND ($3::text IS NULL OR t.category=$3)',[`%${q}%`,str(req.query.category,32)||null]);
     res.json({topics:rows});
   }));
   app.post('/api/forum/topics',requireAuth,wrap(async(req,res)=>{
@@ -55,29 +56,29 @@ export function registerForumRoutes(app,{live}) {
     await sanctionCheck(req.player.sub);
     const topicId=id(req.params.id),body=str(req.body?.body,3000);
     if(body.length<1) throw new HttpError(400,'Cavab boş ola bilməz.');
-    const t=await pool.query('SELECT is_locked FROM forum_topics WHERE id=$1',[topicId]);
+    const t=await pool.query('SELECT is_locked FROM forum_topics WHERE id=$1 AND server_id=$2',[topicId,req.serverId]);
     if(!t.rowCount) throw new HttpError(404,'Konu tapılmadı.');
     if(t.rows[0].is_locked) throw new HttpError(423,'Bu mövzu kilidlənib.');
     const r=await pool.query('INSERT INTO forum_replies(topic_id,author_id,author_name,body) VALUES($1,$2,$3,$4) RETURNING *',[topicId,req.player.sub,req.player.username,body]);
-    const owner=await pool.query('SELECT author_id FROM forum_topics WHERE id=$1',[topicId]);
+    const owner=await pool.query('SELECT author_id FROM forum_topics WHERE id=$1 AND server_id=$2',[topicId,req.serverId]);
     if(String(owner.rows[0].author_id)!==String(req.player.sub)) await pool.query('INSERT INTO forum_notifications(server_id,player_id,actor_id,topic_id,kind,message) VALUES($1,$2,$3,$4,$5,$6)',[req.serverId,owner.rows[0].author_id,req.player.sub,topicId,'reply',req.player.username+' mövzuna cavab yazdı.']);
     res.status(201).json({reply:r.rows[0]});
   }));
   app.patch('/api/forum/topics/:id',requireAuth,wrap(async(req,res)=>{
-    const topicId=id(req.params.id),q=await pool.query('SELECT * FROM forum_topics WHERE id=$1',[topicId]);
+    const topicId=id(req.params.id),q=await pool.query('SELECT * FROM forum_topics WHERE id=$1 AND server_id=$2',[topicId,req.serverId]);
     if(!q.rowCount) throw new HttpError(404,'Konu tapılmadı.');
     const t=q.rows[0]; if(!canModerate(req,t)) throw new HttpError(403,'Bu mövzunu idarə etməyə icazən yoxdur.');
     const status=str(req.body?.status,32)||t.status;
     const title=str(req.body?.title,120)||t.title,body=str(req.body?.body,5000)||t.body;
     const locked=typeof req.body?.is_locked==='boolean'?req.body.is_locked:t.is_locked;
     const note=str(req.body?.decision_note,1000);
-    const r=await pool.query('UPDATE forum_topics SET status=$2,title=$3,body=$4,is_locked=$5,decision_note=$6,updated_at=NOW() WHERE id=$1 RETURNING *',[topicId,status,title,body,locked,note]);
+    const r=await pool.query('UPDATE forum_topics SET status=$2,title=$3,body=$4,is_locked=$5,decision_note=$6,updated_at=NOW() WHERE id=$1 AND server_id=$7 RETURNING *',[topicId,status,title,body,locked,note,req.serverId]);
     await audit(req,'topic_moderated',String(topicId),{status,is_locked:locked});
     res.json({topic:r.rows[0]});
   }));
   app.delete('/api/forum/topics/:id',requireAuth,wrap(async(req,res)=>{
     if(!isAdmin(req)) throw new HttpError(403,'Yalnız forum administratorları mövzunu silə bilər.');
-    const topicId=id(req.params.id); await pool.query('DELETE FROM forum_topics WHERE id=$1',[topicId]); await audit(req,'topic_deleted',String(topicId)); res.json({ok:true});
+    const topicId=id(req.params.id); await pool.query('DELETE FROM forum_topics WHERE id=$1 AND server_id=$2',[topicId,req.serverId]); await audit(req,'topic_deleted',String(topicId)); res.json({ok:true});
   }));
   app.get('/api/forum/topics/:id/reactions',wrap(async(req,res)=>{
     const topicId=id(req.params.id);
@@ -87,20 +88,20 @@ export function registerForumRoutes(app,{live}) {
   app.post('/api/forum/topics/:id/reactions',requireAuth,wrap(async(req,res)=>{
     const topicId=id(req.params.id),reaction=str(req.body?.reaction,16);
     if(!['helpful','like'].includes(reaction)) throw new HttpError(400,'Reaksiya düzgün deyil.');
-    await pool.query('INSERT INTO forum_reactions(topic_id,player_id,reaction) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[topicId,req.player.sub,reaction]);
+    await pool.query('INSERT INTO forum_reactions(topic_id,player_id,reaction) SELECT $1,$2,$3 WHERE EXISTS(SELECT 1 FROM forum_topics WHERE id=$1 AND server_id=$4) ON CONFLICT DO NOTHING',[topicId,req.player.sub,reaction,req.serverId]);
     res.json({ok:true});
   }));
 
   app.get('/api/forum/me',requireAuth,wrap(async(req,res)=>res.json({role:req.player.role||'player'})));
   app.get('/api/forum/stats',wrap(async(req,res)=>{
-    const [p,t,e]=await Promise.all([pool.query('SELECT COUNT(*)::int AS n FROM players'),pool.query('SELECT COUNT(*)::int AS n FROM forum_topics'),pool.query('SELECT COUNT(*)::int AS n FROM forum_events WHERE starts_at>NOW()')]);
+    const [p,t,e]=await Promise.all([pool.query('SELECT COUNT(*)::int AS n FROM players'),pool.query('SELECT COUNT(*)::int AS n FROM forum_topics WHERE server_id=$1',[req.serverId]),pool.query('SELECT COUNT(*)::int AS n FROM forum_events WHERE server_id=$1 AND starts_at>NOW()',[req.serverId])')]);
     res.json({online:live?.count?.(req.serverId)||0,players:p.rows[0].n,topics:t.rows[0].n,upcomingEvents:e.rows[0].n});
   }));
   app.get('/api/forum/events',wrap(async(req,res)=>{
     const r=await pool.query(`SELECT e.*,p.username AS author_name,COUNT(r.player_id)::int AS attendees,
       BOOL_OR(r.player_id=$1) AS attending FROM forum_events e LEFT JOIN players p ON p.id=e.created_by
-      LEFT JOIN forum_event_rsvps r ON r.event_id=e.id WHERE e.starts_at>NOW()-INTERVAL '1 day'
-      GROUP BY e.id,p.username ORDER BY e.starts_at LIMIT 30`,[req.player?.sub||null]);
+      LEFT JOIN forum_event_rsvps r ON r.event_id=e.id WHERE e.server_id=$2 AND e.starts_at>NOW()-INTERVAL '1 day'
+      GROUP BY e.id,p.username ORDER BY e.starts_at LIMIT 30`,[req.player?.sub||null,req.serverId]);
     res.json({events:r.rows.map(x=>({...x,attending:Boolean(x.attending)}))});
   }));
   app.post('/api/forum/events',requireAuth,wrap(async(req,res)=>{
@@ -168,10 +169,10 @@ export function registerForumRoutes(app,{live}) {
 
   app.get('/api/forum/users/:username',wrap(async(req,res)=>{
     const name=str(req.params.username,24),r=await pool.query(`SELECT p.id,p.username,p.role,p.created_at,
-      (SELECT COUNT(*)::int FROM forum_topics t WHERE t.author_id=p.id) AS topics,
+      (SELECT COUNT(*)::int FROM forum_topics t WHERE t.author_id=p.id AND t.server_id=$2) AS topics,
       (SELECT COUNT(*)::int FROM forum_replies x WHERE x.author_id=p.id) AS replies,
       (SELECT COUNT(*)::int FROM forum_reactions x WHERE x.player_id=p.id) AS reactions,
-      f.faction_key AS faction FROM players p LEFT JOIN faction_members f ON f.player_id=p.id WHERE lower(p.username)=lower($1) LIMIT 1`,[name]);
+      f.faction_key AS faction FROM players p LEFT JOIN faction_members f ON f.player_id=p.id WHERE lower(p.username)=lower($1) LIMIT 1`,[name,req.serverId]);
     if(!r.rowCount)throw new HttpError(404,'Oyunçu tapılmadı.');
     const badges=await pool.query('SELECT badge_key,label FROM forum_badges WHERE player_id=$1',[r.rows[0].id]);
     res.json({profile:{...r.rows[0],badges:badges.rows}});
