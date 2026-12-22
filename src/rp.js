@@ -99,6 +99,7 @@ function dealer(g) {
       b.innerHTML = ''; b.appendChild(status);
       b.appendChild(h('div', 'muted', `Nağd: ₼ ${fmt(Number(profile.cash))} · Bank: ₼ ${fmt(Number(profile.bank))}`));
       for (const spec of Object.values(CAR_SPECS)) {
+        if (spec.policeOnly) continue;
         const owned = (profile.ownedVehicles || []).includes(spec.id);
         b.appendChild(itemRow(spec.id === 'modern' ? '🚘' : '🏎️', spec.name, spec.desc, spec.price, owned ? 'Sahibsən' : 'Al', (button) => guarded(button, async () => {
           status.textContent = 'Alış serverdə yoxlanılır…';
