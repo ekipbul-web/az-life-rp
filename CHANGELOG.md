@@ -8,3 +8,9 @@
 - Added instanced, animated traffic signals across the city intersections with a mobile-friendly draw-call footprint.
 - Tuned directional shadow coverage and softness for more consistent outdoor lighting.
 
+
+## 2.1.0 — Living City & Dynamic Weather
+- Added lightweight camera-following rain particles with Android-friendly quality scaling.
+- Added clear, cloudy and rainy weather states with atmospheric fog changes.
+- Added a gradual weather cycle and in-game weather notifications.
+- Increased pedestrian and ambient traffic density on medium/high graphics while retaining a lower-cost preset.
