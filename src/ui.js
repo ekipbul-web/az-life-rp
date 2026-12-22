@@ -1,24 +1,25 @@
 import { R, CENTERS } from './world.js';
 import { sfx } from './audio.js';
 import { esc } from './api.js';
+import { t } from './locale.js';
 
 export const $ = (id) => document.getElementById(id);
 export function show(id, on = true) { $(id).classList.toggle('hidden', !on); }
 
 /** DİQQƏT: `html` etibarlı (statik) mətn olmalıdır. İstifadəçi/server məlumatı üçün esc() və ya txt() işlət. */
-export function h(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; }
+export function h(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) { e.innerHTML = t(html); const w=document.createTreeWalker(e,NodeFilter.SHOW_TEXT); while(w.nextNode())w.currentNode.__azrpAlreadyLocalized=true; } return e; }
 
-export function txt(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = String(text ?? ''); return e; }
+export function txt(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = t(text); if(e.firstChild)e.firstChild.__azrpAlreadyLocalized=true; return e; }
 
 export function toast(msg, kind = '') {
-  const d = h('div', kind); d.textContent = String(msg); $('toast').appendChild(d);
+  const d = h('div', kind); d.textContent = t(msg); if(d.firstChild)d.firstChild.__azrpAlreadyLocalized=true; $('toast').appendChild(d);
   while ($('toast').children.length > 4) $('toast').firstChild.remove();
   setTimeout(() => d.remove(), 3700);
   if (kind === 'err') sfx.err(); else if (kind === 'money') sfx.money(); else if (kind === 'ok') sfx.ok();
 }
 
 export function chatAdd(text, color = '#fff') {
-  const d = h('div'); d.textContent = text; d.style.color = color; $('chatLog').appendChild(d);
+  const d = h('div'); d.textContent = t(text); d.style.color = color; $('chatLog').appendChild(d);
   while ($('chatLog').children.length > 6) $('chatLog').firstChild.remove();
   setTimeout(() => d.remove(), 14000);
 }
@@ -79,7 +80,7 @@ export function setSpeedo(on, kmh, fuelPct) {
   setText('kmh', String(Math.round(kmh)));
   const el = $('bFuel'); el.style.width = Math.round(fuelPct) + '%';
 }
-export function setJobBanner(text) { const j = $('job'); if (!text) { j.classList.add('hidden'); return; } j.classList.remove('hidden'); if (cache.job !== text) { cache.job = text; j.textContent = text; } }
+export function setJobBanner(text) { const j = $('job'); if (!text) { j.classList.add('hidden'); return; } j.classList.remove('hidden'); if (cache.job !== text) { cache.job = text; j.textContent = t(text); } }
 
 // ---------- expanded map ----------
 export function drawLargeMap(cv, world, px, pz, target, pois, zoom = 1) {

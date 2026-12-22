@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { t } from './locale.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as T from './assets.js';
 import { models } from './assets.js';
@@ -8,8 +9,8 @@ export const RW = 14;                             // road width
 export const BLK = 64;                            // block size
 export const CENTERS = [-78, 0, 78];
 export const BOUNDS = { minX: -133, maxX: 133, minZ: -146, maxZ: 133 };
-export const STREETS_X = { '-117': 'Hüseyn Cavid pr.', '-39': 'Azadlıq pr.', '39': 'Nərimanov pr.', '117': 'Xətai pr.' };   // vertical roads (x = const)
-export const STREETS_Z = { '-117': 'Dənizkənarı Bulvar', '-39': 'İstiqlaliyyət küç.', '39': 'Nizami küç.', '117': 'Neftçilər pr.' };
+export const STREETS_X = { '-117': t('Hüseyn Cavid pr.'), '-39': t('Azadlıq pr.'), '39': t('Nərimanov pr.'), '117': t('Xətai pr.') };   // vertical roads (x = const)
+export const STREETS_Z = { '-117': t('Dənizkənarı Bulvar'), '-39': t('İstiqlaliyyət küç.'), '39': t('Nizami küç.'), '117': t('Neftçilər pr.') };
 const SIDEWALK_H = 0.15;
 
 function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
@@ -131,7 +132,7 @@ export function buildWorld(scene, env) {
     aw.position.set(x, SIDEWALK_H + 3.9, zFace + dir * 1.0); aw.castShadow = true; scene.add(aw);
     if (signText) {
       const key = signText + signSub;
-      if (!signCache[key]) signCache[key] = T.makeSign(signText, signSub);
+      if (!signCache[key]) signCache[key] = T.makeSign(t(signText), t(signSub));
       const s = new THREE.Mesh(new THREE.PlaneGeometry(signW, signW / 4), new THREE.MeshBasicMaterial({ map: signCache[key] }));
       s.position.set(x, SIDEWALK_H + 6.2, zFace + dir * 0.15); s.rotation.y = dir > 0 ? 0 : Math.PI; scene.add(s);
     }
@@ -151,7 +152,7 @@ export function buildWorld(scene, env) {
   }
   world.createMarker = (x, z, color) => { const g = marker(x, z, color); g.userData.always = true; return g; };
   function poi(id, type, x, z, label, color, icon, r = 3.2, extra = {}) {
-    const p = { id, type, x, z, label, color, icon, r, ...extra };
+    const p = { id, type, x, z, label: t(label), color, icon, r, ...extra };
     p.marker = marker(x, z, color); world.pois.push(p); return p;
   }
 
@@ -492,7 +493,7 @@ export function buildWorld(scene, env) {
   };
   world.pointBlocked = (x, z, pad = 0.6) => world.colliders.some((c) => x > c.x0 - pad && x < c.x1 + pad && z > c.z0 - pad && z < c.z1 + pad);
   world.streetAt = (x, z) => {
-    if (z < -124) return 'Dənizkənarı Bulvar';
+    if (z < -124) return t('Dənizkənarı Bulvar');
     let best = null, bd = 1e9;
     for (const r of R) { const dx = Math.abs(x - r), dz = Math.abs(z - r); if (dx < bd) { bd = dx; best = STREETS_X[r]; } if (dz < bd) { bd = dz; best = STREETS_Z[r]; } }
     return best;

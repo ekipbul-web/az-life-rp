@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { t } from './locale.js';
 import { Character, randomLook } from './character.js';
 import { Car, wrap } from './vehicles.js';
 import { R } from './world.js';
@@ -8,7 +9,7 @@ import { makeBubble } from './assets.js';
 const bubbles = [];
 export function addBubble(parent, text, color = '#ffffff', y = 2.35, life = 5) {
   for (let i = bubbles.length - 1; i >= 0; i--) if (bubbles[i].parent === parent) { removeBubble(i); }
-  const { texture, aspect } = makeBubble(text, color);
+  const { texture, aspect } = makeBubble(t(text), color);
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, depthTest: false }));
   sp.scale.set(3.6, 3.6 / aspect, 1); sp.position.set(0, y + 0.9, 0); sp.renderOrder = 20;
   parent.add(sp); bubbles.push({ sp, parent, t: life });
@@ -20,7 +21,7 @@ export const PED_LINES = [
   'Salam! Necəsən?', 'Bu gün hava çox gözəldir.', 'Bakıda tıxac həmişə çoxdur.', 'Çay içməyə gedirəm.', 'Sağ ol, qardaş!',
   'Bir dəqiqə, tələsirəm.', 'Dənizkənarı bulvara getmək istəyirəm.', 'Yeni maşın almısan? Təbrik edirəm!', 'Marketdə çörək təzə idi.',
   'Allah amanında!', 'Xoş gördük!', 'Bu şəhəri çox sevirəm.',
-];
+].map(t);
 
 // ---------- pedestrians ----------
 export class Ped {

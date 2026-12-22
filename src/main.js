@@ -8,6 +8,7 @@ import * as UI from './ui.js';
 import { Multiplayer } from './multiplayer.js';
 import { api, post, getServer, setServer, getToken, setToken, setUnauthorizedHandler } from './api.js';
 import { applyProfile } from './rp.js';
+import { setLocale, observeLocale } from './locale.js';
 import { CAR_SPECS } from './vehicles.js';
 
 const $ = UI.$;
@@ -88,9 +89,10 @@ function serverMenu() {
     for (const [id, label, desc] of [['az1', 'AZ#1', 'Azərbaycan · Bakı'], ['tr1', 'TR#1', 'Türkiyə · ayrıca server']]) {
       const b = UI.h('button', 'btn wide' + (getServer() === id ? ' primary' : ''), label + ' — ' + desc);
       b.onclick = () => {
-        setServer(id); multiplayer?.stop(); UI.closeModal();
-        $('btnServer').textContent = '🌐 ' + (id === 'az1' ? 'AZ#1' : 'TR#1');
-        UI.show('btnContinue', Boolean(getToken())); UI.toast('Server seçildi: ' + label); refreshAdminButton();
+        game?.save();
+        setServer(id); setLocale(id); multiplayer?.stop();
+        // Dünya yazıları və 3D lövhələr də server dilində yenidən qurulsun.
+        location.reload();
       };
       body.appendChild(b);
     }
@@ -129,6 +131,8 @@ function signOut() {
 }
 
 async function boot() {
+  setLocale(getServer()); observeLocale();
+  $('btnServer').textContent = '🌐 ' + (getServer() === 'az1' ? 'AZ#1' : 'TR#1');
   initInput();
   try { await loadModels((p) => { $('loadBar').style.width = Math.round(p * 90) + '%'; }); }
   catch (e) { $('loadTxt').textContent = 'Model yüklənmədi: ' + e; return; }
