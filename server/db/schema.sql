@@ -168,3 +168,28 @@ ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS has_license BOOLEAN NOT NUL
 
 ALTER TABLE player_profiles ALTER COLUMN selected_vehicle SET DEFAULT 'modern';
 UPDATE player_profiles SET selected_vehicle='modern' WHERE selected_vehicle='default';
+
+
+-- Community forum: server-isolated topics and replies.
+CREATE TABLE IF NOT EXISTS forum_topics (
+ id BIGSERIAL PRIMARY KEY,
+ server_id VARCHAR(8) NOT NULL CHECK(server_id IN ('az1','tr1')),
+ author_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+ author_name VARCHAR(24) NOT NULL,
+ category VARCHAR(32) NOT NULL CHECK(category IN ('general','admin-application','leader-application','player-complaint','admin-complaint','technical')),
+ title VARCHAR(120) NOT NULL,
+ body TEXT NOT NULL CHECK(length(body) BETWEEN 10 AND 5000),
+ status VARCHAR(16) NOT NULL DEFAULT 'open' CHECK(status IN ('open','reviewing','answered','closed')),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS forum_topics_server_created_idx ON forum_topics(server_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS forum_replies (
+ id BIGSERIAL PRIMARY KEY,
+ topic_id BIGINT NOT NULL REFERENCES forum_topics(id) ON DELETE CASCADE,
+ author_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+ author_name VARCHAR(24) NOT NULL,
+ body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 3000),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS forum_replies_topic_created_idx ON forum_replies(topic_id,created_at ASC);

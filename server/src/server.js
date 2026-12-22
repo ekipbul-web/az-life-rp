@@ -661,6 +661,38 @@ const heartbeat = setInterval(() => {
   }
 }, 30000);
 heartbeat.unref();
+
+const FORUM_CATEGORIES = new Set(['general','admin-application','leader-application','player-complaint','admin-complaint','technical']);
+app.get('/api/forum/topics', async (req,res)=>{
+ try {
+  const category=String(req.query.category||'').trim();
+  const values=[req.serverId];
+  let filter='server_id=$1';
+  if(category){if(!FORUM_CATEGORIES.has(category))return res.status(400).json({error:'Kateqoriya yanlışdır.'});values.push(category);filter+=' AND category=$2';}
+  const result=await pool.query(`SELECT id,server_id,author_name,category,title,body,status,created_at,updated_at FROM forum_topics WHERE ${filter} ORDER BY created_at DESC LIMIT 100`,values);
+  res.json({topics:result.rows});
+ } catch(error){console.error('forum list failed',error.message);res.status(500).json({error:'Forum mövzuları yüklənmədi.'});}
+});
+app.post('/api/forum/topics',requireAuth,rateLimit({windowMs:60000,max:8,message:'Çox mövzu açıldı. Bir az gözləyin.'}),async(req,res)=>{
+ const category=String(req.body?.category||'').trim(),title=String(req.body?.title||'').trim(),body=String(req.body?.body||'').trim();
+ if(!FORUM_CATEGORIES.has(category))return res.status(400).json({error:'Kateqoriya yanlışdır.'});
+ if(title.length<5||title.length>120||body.length<10||body.length>5000)return res.status(400).json({error:'Başlıq 5-120, mətn isə 10-5000 simvol olmalıdır.'});
+ try {
+  const result=await pool.query('INSERT INTO forum_topics(server_id,author_id,author_name,category,title,body) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,server_id,author_name,category,title,body,status,created_at',[req.serverId,req.player.sub,req.player.username,category,title,body]);
+  res.status(201).json({topic:result.rows[0]});
+ } catch(error){console.error('forum create failed',error.message);res.status(500).json({error:'Mövzu yaradıla bilmədi.'});}
+});
+app.get('/api/forum/topics/:id/replies',async(req,res)=>{
+ const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:'Mövzu ID yanlışdır.'});
+ try{const topic=await pool.query('SELECT id FROM forum_topics WHERE id=$1 AND server_id=$2',[id,req.serverId]);if(!topic.rowCount)return res.status(404).json({error:'Mövzu tapılmadı.'});const result=await pool.query('SELECT id,author_name,body,created_at FROM forum_replies WHERE topic_id=$1 ORDER BY created_at ASC LIMIT 200',[id]);res.json({replies:result.rows});}
+ catch(error){console.error('forum replies failed',error.message);res.status(500).json({error:'Cavablar yüklənmədi.'});}
+});
+app.post('/api/forum/topics/:id/replies',requireAuth,rateLimit({windowMs:60000,max:20}),async(req,res)=>{
+ const id=Number(req.params.id),body=String(req.body?.body||'').trim();if(!Number.isSafeInteger(id)||id<1||body.length<1||body.length>3000)return res.status(400).json({error:'Cavab 1-3000 simvol olmalıdır.'});
+ try{const topic=await pool.query("SELECT id FROM forum_topics WHERE id=$1 AND server_id=$2 AND status<>'closed'",[id,req.serverId]);if(!topic.rowCount)return res.status(404).json({error:'Mövzu tapılmadı və ya bağlanıb.'});const result=await pool.query('INSERT INTO forum_replies(topic_id,author_id,author_name,body) VALUES($1,$2,$3,$4) RETURNING id,author_name,body,created_at',[id,req.player.sub,req.player.username,body]);await pool.query('UPDATE forum_topics SET updated_at=NOW() WHERE id=$1',[id]);res.status(201).json({reply:result.rows[0]});}
+ catch(error){console.error('forum reply failed',error.message);res.status(500).json({error:'Cavab göndərilmədi.'});}
+});
+
 server.listen(PORT, '0.0.0.0', () => console.log(`AZ Life RP server listening on ${PORT}`));
 
 async function shutdown(signal) {
