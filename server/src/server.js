@@ -11,6 +11,7 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerProfileRoutes } from './routes/profile.js';
 import { registerFactionRoutes } from './routes/factions.js';
 import { registerAdminRoutes } from './routes/admin.js';
+import { registerForumRoutes } from './routes/forum.js';
 
 const PORT = Number(process.env.PORT || 8080);
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map((v) => v.trim()).filter(Boolean);
@@ -44,6 +45,7 @@ registerAuthRoutes(app);
 registerProfileRoutes(app, { live });
 registerFactionRoutes(app, { live });
 registerAdminRoutes(app, { live });
+registerForumRoutes(app, { live });
 app.use('/api', (req, res) => res.status(404).json({ error: 'Belə API ünvanı yoxdur.' }));
 app.use(errorHandler);
 
