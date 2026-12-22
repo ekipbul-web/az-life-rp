@@ -34,7 +34,7 @@ export const POIS = {
   courier: { x: -16, z: 50, r: 8 },
   home: { x: -62, z: 50, r: 6 },
   dealer: { x: 78, z: -106, r: 10 },
-  police: { x: 62, z: 50, r: 8 },
+  police: { x: 62, z: 50, r: 18 },
   news: { x: 94, z: 50, r: 8 },
   tower: { x: 0, z: -60.5, r: 6 }
 };
