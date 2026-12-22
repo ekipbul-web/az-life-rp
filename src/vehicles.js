@@ -24,9 +24,9 @@ export class Car {
     this.pos = this.obj.position;
     this.h = 0; this.speed = 0; this.steer = 0; this.fuel = this.spec.tank; this.accel = 0;
     this.driven = false; this.owned = false; this.company = false; this.ai = false;
-    this.roll = 0; this.pitch = 0; this.lastHit = 0;
+    this.roll = 0; this.pitch = 0; this.lastHit = 0; this.slip = 0;
   }
-  place(x, z, h = 0) { this.pos.set(x, 0, z); this.h = h; this.obj.rotation.y = h; this.speed = 0; }
+  place(x, z, h = 0) { this.pos.set(x, 0, z); this.h = h; this.obj.rotation.y = h; this.speed = 0; this.slip = 0; }
   addRoofSign(text) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.26, 0.34), new THREE.MeshBasicMaterial({ map: T.makeSign(text, '', '#f5c400', '#1a1a1a') }));
     m.position.set(0, this.spec.roofY + 0.15, this.spec.roofZ); this.obj.add(m);
@@ -36,6 +36,7 @@ export class Car {
 
   // throttle -1..1 (negative = brake / reverse), steerIn -1..1 (positive = turn right)
   update(dt, throttle, steerIn, world, handbrake = false) {
+    dt = Math.max(0, Math.min(0.05, Number(dt) || 0));
     const sp = this.spec;
     if (this.fuel <= 0) throttle = Math.min(0, throttle);
     let accel = 0;
@@ -52,9 +53,17 @@ export class Car {
 
     const target = -steerIn * 0.62 / (1 + Math.abs(this.speed) * 0.11);   // +steerIn = right = clockwise from above
     this.steer += (target - this.steer) * Math.min(1, dt * 7);
-    this.h += this.speed / sp.wheelBase * Math.tan(this.steer) * dt * (handbrake ? 1.6 : 1);
-    this.pos.x += Math.sin(this.h) * this.speed * dt;
-    this.pos.z += Math.cos(this.h) * this.speed * dt;
+    this.h += this.speed / sp.wheelBase * Math.tan(this.steer) * dt * (handbrake ? 1.9 : 1);
+    // Rear-wheel slip gives the handbrake a controllable drift instead of only slowing the car.
+    if (handbrake && Math.abs(this.speed) > 4) {
+      this.slip += steerIn * Math.abs(this.speed) * 0.95 * dt;
+      this.slip = Math.max(-9, Math.min(9, this.slip));
+    } else {
+      this.slip *= Math.max(0, 1 - dt * 5.5);
+    }
+    const sideX = Math.cos(this.h), sideZ = -Math.sin(this.h);
+    this.pos.x += (Math.sin(this.h) * this.speed + sideX * this.slip) * dt;
+    this.pos.z += (Math.cos(this.h) * this.speed + sideZ * this.slip) * dt;
 
     if (!this.ai || world.__hitAI) this.fuel = Math.max(0, this.fuel - (Math.abs(this.speed) * 0.0035 + Math.max(0, throttle) * 0.002) * dt);
 
@@ -65,7 +74,7 @@ export class Car {
       const r = world.resolveCircle(cx, cz, 1.0);
       if (r.hit) { this.pos.x += r.x - cx; this.pos.z += r.z - cz; hit = Math.max(hit, Math.abs(this.speed)); }
     }
-    if (hit > 2) { this.speed *= 0.45; }
+    if (hit > 2) { this.speed *= 0.45; this.slip *= 0.25; }
     this.lastHit = hit;
 
     // visuals
