@@ -31,7 +31,7 @@ app.disable('x-powered-by');
 app.use(helmet());
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(v => v.trim()).filter(Boolean);
 app.use(cors({
-  origin: (origin, cb) => cb(null, !origin || !ALLOWED_ORIGINS.length || ALLOWED_ORIGINS.includes(origin)),
+  origin: (origin, cb) => cb(null, !origin || !ALLOWED_ORIGINS.length || ALLOWED_ORIGINS.includes(origin) || origin === 'https://aze-life-rp-forum.onrender.com'),
   methods: ['GET', 'POST', 'PATCH', 'DELETE'],
   maxAge: 600
 }));
