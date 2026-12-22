@@ -1,0 +1,8 @@
+{
+  "name": "az-life-rp-render-web",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "build": "npm --prefix .. install && npm --prefix .. run build && rm -rf dist && cp -R ../dist ./dist"
+  }
+}
