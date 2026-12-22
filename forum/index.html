@@ -53,7 +53,7 @@ const TR_TO_AZ=Object.fromEntries(Object.entries(AZ_TO_TR).map(([a,b])=>[b,a]));
 function forumLang(){return server==='tr1'?'tr':'az'}
 function ft(value){const v=String(value??'');const map=forumLang()==='az'?TR_TO_AZ:AZ_TO_TR;return map[v]||v}
 function applyForumLanguage(root=document){
- const lang=forumLang(),map=lang==='az'?AZ_TO_TR:TR_TO_AZ;
+ const lang=forumLang(),map=lang==='az'?TR_TO_AZ:AZ_TO_TR;
  const walk=n=>{if(n.nodeType===Node.TEXT_NODE){if(!n.__forumOriginal)n.__forumOriginal=n.nodeValue;const v=map[n.__forumOriginal]||n.__forumOriginal;if(n.nodeValue!==v)n.nodeValue=v}
  else if(n.nodeType===Node.ELEMENT_NODE){if(['SCRIPT','STYLE'].includes(n.tagName))return;for(const a of ['placeholder','title','aria-label'])if(n.hasAttribute(a)){const k='__forum_'+a;if(!(k in n))n[k]=n.getAttribute(a);const v=map[n[k]]||n[k];if(n.getAttribute(a)!==v)n.setAttribute(a,v)}for(const c of n.childNodes)walk(c)}};
  walk(root);document.documentElement.lang=lang==='az'?'az':'tr';
@@ -151,5 +151,5 @@ $('newTopic').onclick=()=>token?modal('topicModal'):modal('loginModal');$('refre
 $('topicCategory').onchange=()=>{const c=$('topicCategory').value;$('applicationFields').style.display=['admin-application','leader-application'].includes(c)?'grid':'none';$('complaintFields').style.display=['player-complaint','admin-complaint'].includes(c)?'grid':'none'};
 $('topicForm').onsubmit=async e=>{e.preventDefault();try{await request('/api/forum/topics',{method:'POST',body:JSON.stringify({category:$('topicCategory').value,title:$('topicTitle').value,body:$('topicBody').value,target_username:$('targetUsername').value,evidence_url:$('evidenceUrl').value,application_type:$('applicationType').value})});modal('topicModal',false);$('topicForm').reset();notify('Konun foruma eklendi.');loadTopics()}catch(err){notify(err.message)}};
 $('replyForm').onsubmit=async e=>{e.preventDefault();if(!token)return modal('loginModal');try{await request('/api/forum/topics/'+currentTopic.id+'/replies',{method:'POST',body:JSON.stringify({body:$('replyBody').value})});$('replyBody').value='';notify('Cevabın gönderildi.');await openTopic(currentTopic.id)}catch(err){notify(err.message)}};
-restoreSession();applyForumLanguage();$('loginServer').value=server;updateUser();loadForumRole().then(()=>{loadAnnouncements();loadStaffPanel();loadCommunityStats();loadEvents();updateNotificationCount()});loadTopics();
+restoreSession();applyForumLanguage();$('loginServer').value=server;$('loginServer').onchange=()=>{server=$('loginServer').value;applyForumLanguage()};$('registerServer').value=server;$('registerServer').onchange=()=>{server=$('registerServer').value;applyForumLanguage()};updateUser();loadForumRole().then(()=>{loadAnnouncements();loadStaffPanel();loadCommunityStats();loadEvents();updateNotificationCount()});loadTopics();
 </script></body></html>
