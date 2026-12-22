@@ -172,3 +172,117 @@ $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS player_economy_audit ON player_profiles;
 CREATE TRIGGER player_economy_audit AFTER UPDATE OF cash,bank ON player_profiles
 FOR EACH ROW EXECUTE FUNCTION log_player_economy_change();
+
+
+-- Community Forum: hər AZ#1/TR#1 DB-də ayrıca saxlanılır.
+CREATE TABLE IF NOT EXISTS forum_topics (
+  id BIGSERIAL PRIMARY KEY,
+  author_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  category VARCHAR(32) NOT NULL CHECK (category IN ('general','admin-application','leader-application','player-complaint','admin-complaint','technical')),
+  title VARCHAR(120) NOT NULL,
+  body TEXT NOT NULL,
+  status VARCHAR(32) NOT NULL DEFAULT 'open',
+  is_locked BOOLEAN NOT NULL DEFAULT FALSE,
+  target_username VARCHAR(24),
+  evidence_url TEXT,
+  application_type VARCHAR(32),
+  decision_note TEXT NOT NULL DEFAULT '',
+  assigned_to BIGINT REFERENCES players(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS forum_topics_created_idx ON forum_topics(created_at DESC);
+CREATE INDEX IF NOT EXISTS forum_topics_category_idx ON forum_topics(category,created_at DESC);
+CREATE TABLE IF NOT EXISTS forum_replies (
+  id BIGSERIAL PRIMARY KEY,
+  topic_id BIGINT NOT NULL REFERENCES forum_topics(id) ON DELETE CASCADE,
+  author_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS forum_replies_topic_idx ON forum_replies(topic_id,created_at);
+CREATE TABLE IF NOT EXISTS forum_reactions (
+  topic_id BIGINT NOT NULL REFERENCES forum_topics(id) ON DELETE CASCADE,
+  player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  reaction VARCHAR(16) NOT NULL CHECK (reaction IN ('helpful','like')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY(topic_id,player_id,reaction)
+);
+CREATE TABLE IF NOT EXISTS forum_events (
+  id BIGSERIAL PRIMARY KEY,
+  author_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  title VARCHAR(120) NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  starts_at TIMESTAMPTZ NOT NULL,
+  location VARCHAR(160) NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS forum_event_rsvps (
+  event_id BIGINT NOT NULL REFERENCES forum_events(id) ON DELETE CASCADE,
+  player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY(event_id,player_id)
+);
+CREATE TABLE IF NOT EXISTS forum_announcements (
+  id BIGSERIAL PRIMARY KEY,
+  author_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  title VARCHAR(120) NOT NULL,
+  body TEXT NOT NULL,
+  is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS forum_reports (
+  id BIGSERIAL PRIMARY KEY,
+  reporter_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  reported_username VARCHAR(24),
+  topic_id BIGINT REFERENCES forum_topics(id) ON DELETE SET NULL,
+  reason TEXT NOT NULL,
+  evidence_url TEXT,
+  status VARCHAR(24) NOT NULL DEFAULT 'open',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS forum_notifications (
+  id BIGSERIAL PRIMARY KEY,
+  player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  topic_id BIGINT REFERENCES forum_topics(id) ON DELETE CASCADE,
+  message TEXT NOT NULL,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS forum_messages (
+  id BIGSERIAL PRIMARY KEY,
+  sender_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  receiver_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  message VARCHAR(500) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS forum_messages_pair_idx ON forum_messages(sender_id,receiver_id,created_at DESC);
+CREATE TABLE IF NOT EXISTS forum_blocks (
+  blocker_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  blocked_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY(blocker_id,blocked_id)
+);
+CREATE TABLE IF NOT EXISTS forum_sanctions (
+  player_id BIGINT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,
+  expires_at TIMESTAMPTZ,
+  created_by BIGINT REFERENCES players(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS forum_badges (
+  id BIGSERIAL PRIMARY KEY,
+  player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  badge_key VARCHAR(40) NOT NULL,
+  label VARCHAR(48) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(player_id,badge_key)
+);
+CREATE TABLE IF NOT EXISTS forum_audit (
+  id BIGSERIAL PRIMARY KEY,
+  actor_id BIGINT REFERENCES players(id) ON DELETE SET NULL,
+  action VARCHAR(80) NOT NULL,
+  target VARCHAR(160),
+  details JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
