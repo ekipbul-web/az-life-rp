@@ -451,8 +451,8 @@ export class Game {
       else if (k === 'horn' && p.car) { this._hornUntil = this.t + 0.28; }
       else if (k === 'back') openPhone(this);
     }
-    const inp = blocked ? { mx: 0, my: 0, gas: false, brake: false, run: false, horn: false } :
-      { mx: input.moveX, my: input.moveY, gas: !!input.held.gas, brake: !!input.held.brake, run: !!(input.held.run || input.runToggle), horn: !!input.held.horn };
+    const inp = blocked ? { mx: 0, my: 0, gas: false, brake: false, run: false, handbrake: false, horn: false } :
+      { mx: input.moveX, my: input.moveY, gas: !!input.held.gas, brake: !!input.held.brake, run: !!(input.held.run || input.runToggle), handbrake: !!input.held.handbrake, horn: !!input.held.horn };
     // camera look
     const sens = 0.0055 * this.settings.sens;
     this.cam.yaw -= input.look.dx * sens; this.cam.pitch = clamp(this.cam.pitch - input.look.dy * sens * 0.8, 0.05, 1.25);
@@ -500,7 +500,7 @@ export class Game {
   updateDriving(dt, inp) {
     const p = this.player, car = p.car, w = this.world;
     const thr = clamp((inp.gas ? 1 : 0) - (inp.brake ? 1 : 0) + inp.my, -1, 1);
-    const hit = car.update(dt, thr, inp.mx, w, false);
+    const hit = car.update(dt, thr, inp.mx, w, inp.handbrake);
     p.char.root.position.copy(car.pos); p.heading = car.h; p.speed = Math.abs(car.speed);
     engine(true, Math.abs(car.speed), thr);
     if (hit > 6) { sfx.err(); this.S.health = clamp(this.S.health - hit * 0.25, 0, 100); }
