@@ -204,3 +204,39 @@ ALTER TABLE forum_topics ADD CONSTRAINT forum_topics_status_check CHECK(status I
 ALTER TABLE forum_topics ADD COLUMN IF NOT EXISTS is_locked BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE forum_topics ADD COLUMN IF NOT EXISTS moderated_by BIGINT REFERENCES players(id) ON DELETE SET NULL;
 ALTER TABLE forum_topics ADD COLUMN IF NOT EXISTS moderated_at TIMESTAMPTZ;
+
+
+-- Community hub phase 1: server-isolated notifications, reactions and official announcements.
+CREATE TABLE IF NOT EXISTS forum_notifications (
+ id BIGSERIAL PRIMARY KEY,
+ server_id VARCHAR(8) NOT NULL CHECK(server_id IN ('az1','tr1')),
+ player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+ actor_id BIGINT REFERENCES players(id) ON DELETE SET NULL,
+ topic_id BIGINT REFERENCES forum_topics(id) ON DELETE CASCADE,
+ kind VARCHAR(32) NOT NULL,
+ message VARCHAR(240) NOT NULL,
+ is_read BOOLEAN NOT NULL DEFAULT FALSE,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS forum_notifications_inbox_idx ON forum_notifications(server_id,player_id,is_read,created_at DESC);
+CREATE TABLE IF NOT EXISTS forum_reactions (
+ id BIGSERIAL PRIMARY KEY,
+ server_id VARCHAR(8) NOT NULL CHECK(server_id IN ('az1','tr1')),
+ topic_id BIGINT NOT NULL REFERENCES forum_topics(id) ON DELETE CASCADE,
+ player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+ reaction VARCHAR(24) NOT NULL DEFAULT 'helpful' CHECK(reaction IN ('helpful','like')),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ UNIQUE(server_id,topic_id,player_id,reaction)
+);
+CREATE INDEX IF NOT EXISTS forum_reactions_topic_idx ON forum_reactions(server_id,topic_id,reaction);
+CREATE TABLE IF NOT EXISTS forum_announcements (
+ id BIGSERIAL PRIMARY KEY,
+ server_id VARCHAR(8) NOT NULL CHECK(server_id IN ('az1','tr1')),
+ author_id BIGINT REFERENCES players(id) ON DELETE SET NULL,
+ author_name VARCHAR(24) NOT NULL,
+ title VARCHAR(120) NOT NULL,
+ body TEXT NOT NULL CHECK(length(body) BETWEEN 10 AND 3000),
+ is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS forum_announcements_server_idx ON forum_announcements(server_id,is_pinned DESC,created_at DESC);
