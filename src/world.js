@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { t } from './locale.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as T from './assets.js';
 import { models } from './assets.js';
@@ -131,7 +132,7 @@ export function buildWorld(scene, env) {
     aw.position.set(x, SIDEWALK_H + 3.9, zFace + dir * 1.0); aw.castShadow = true; scene.add(aw);
     if (signText) {
       const key = signText + signSub;
-      if (!signCache[key]) signCache[key] = T.makeSign(signText, signSub);
+      if (!signCache[key]) signCache[key] = T.makeSign(t(signText), t(signSub));
       const s = new THREE.Mesh(new THREE.PlaneGeometry(signW, signW / 4), new THREE.MeshBasicMaterial({ map: signCache[key] }));
       s.position.set(x, SIDEWALK_H + 6.2, zFace + dir * 0.15); s.rotation.y = dir > 0 ? 0 : Math.PI; scene.add(s);
     }
@@ -151,7 +152,7 @@ export function buildWorld(scene, env) {
   }
   world.createMarker = (x, z, color) => { const g = marker(x, z, color); g.userData.always = true; return g; };
   function poi(id, type, x, z, label, color, icon, r = 3.2, extra = {}) {
-    const p = { id, type, x, z, label, color, icon, r, ...extra };
+    const p = { id, type, x, z, label: t(label), color, icon, r, ...extra };
     p.marker = marker(x, z, color); world.pois.push(p); return p;
   }
 
