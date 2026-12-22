@@ -1,19 +1,35 @@
-# Aze Rp Life
+# AZ Life RP
 
-Android üçün 3D RP oyunu (three.js + Capacitor). APK GitHub Actions ilə qurulur.
+Bakı mühitində 3D mobil/web rol-oyunu (Three.js + Vite + Capacitor) və Node.js/PostgreSQL serveri.
 
-## Telefondan APK necə alınır
-1. GitHub-da yeni repo aç (github.com → New repository).
-2. `project.zip` faylını repoya yüklə (Add file → Upload files).
-3. Repoda `.github/workflows/build-apk.yml` faylını yarat (Add file → Create new file, adı tam belə yazılsın) və verilən mətni yapışdır.
-4. Actions sekməsi → "Build Android APK" → Run workflow. ~8-12 dəq sonra "AzeRpLife-apk" artifact-ı yüklə, zip-dən çıxarıb `app-debug.apk`-ı qur.
+## Client
+```bash
+npm install
+npm run dev          # http://localhost:5173
+npm run build        # dist/
+```
+`VITE_RP_API_URL` (məs. `https://api.example.com`) və istəyə görə `VITE_RP_WS_URL` mühit dəyişənləri ilə server ünvanı seçilir.
 
-## Oyun
-Sol tərəf: joystick · Sağ tərəf: kamera · 🏃 qaçış · 🚗 maşına min/düş · ✋ əlaqə · 📱 telefon · 💬 çat (/me /do /try /b).
+## Server
+```bash
+cd server
+cp .env.example .env     # JWT_SECRET və AZ_DATABASE_URL doldur
+npm install
+npm test                 # qaydaların birim testləri
+npm start
+```
+* Sxem (`server/db/schema.sql`) hər açılışda təkrar-təhlükəsiz tətbiq olunur.
+* İstehsalda mütləq `ALLOWED_ORIGINS=https://localhost,capacitor://localhost` təyin edin.
+* Realtime: `wss://HOST/guest?server=az1&token=JWT` (JWT məcburidir).
 
+## Quruluş
+| Yol | Məzmun |
+|---|---|
+| `src/outfit.js` | Geyim, saç, uniforma (Polis/EMS/News × Kişi/Qadın) |
+| `src/character.js` | Skelet, animasiya, `setLook` |
+| `src/rp.js` | Market, bank, salon, fraksiya bazaları, telefon |
+| `server/src/game-rules.js` | Saf qaydalar (POI-lər, missiyalar, qiymətlər) – testlənir |
+| `server/src/realtime.js` | Autentifikasiyalı WebSocket qatı |
+| `server/src/routes/*` | REST marşrutları |
 
-## Son böyük yeniləmə
-- Serverdə təsdiqlənən market və çayxana alışları, xəstəxana müalicəsi və sürücülük vəsiqəsi.
-- Yanacaq doldurma və mənzil kirayəsi server balansı ilə işləyir.
-- Telefon menyusunda gündəlik mükafat, 7 günlük seriya, oyun statistikası və nailiyyətlər.
-- Oyunçunun pul, bank, missiya və nailiyyət məlumatları seçilmiş AZ#1/TR#1 serverində saxlanılır.
+Ətraflı dəyişikliklər: `CHANGELOG.md`.

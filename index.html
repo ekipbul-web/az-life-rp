@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#050914" />
   <meta name="description" content="AZ Life RP — Bakı şəhərində öz hekayəni yaşa." />
-  <link rel="icon" type="image/svg+xml" href="/az-life-icon.svg" />
+  <link rel="icon" type="image/svg+xml" href="./az-life-icon.svg" />
   <title>AZ Life RP — Bakı Roleplay</title>
 </head>
 <body>
@@ -47,8 +47,11 @@
       <label>Ad<input id="inName" maxlength="14" placeholder="Elnur" autocomplete="off" /></label>
       <label>Soyad<input id="inSurname" maxlength="16" placeholder="Məmmədov" autocomplete="off" /></label>
       <label>Yaş <b id="ageVal">25</b><input id="inAge" type="range" min="18" max="65" value="25" /></label>
+      <div class="lbl">Cins</div>
+      <div class="tabs"><button id="btnGenderM" class="btn small on" type="button">👨 Kişi</button><button id="btnGenderF" class="btn small" type="button">👩 Qadın</button></div>
       <div class="lbl">Dəri tonu</div><div id="swSkin" class="sw"></div>
-      <div class="lbl">Saç</div><div id="swHair" class="sw"></div>
+      <div class="lbl">Saç rəngi</div><div id="swHair" class="sw"></div>
+      <div id="hairStyleBox" class="hidden"><div class="lbl">Saç stili</div><div id="hairStyleRow" class="tabs"></div></div>
       <div class="lbl">Üst geyim</div><div id="swShirt" class="sw"></div>
       <div class="lbl">Şalvar</div><div id="swPants" class="sw"></div>
       <label class="row"><input type="checkbox" id="inJacket" /> Uzunqol gödəkçə</label>
