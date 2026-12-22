@@ -71,6 +71,9 @@ export async function initSchema() {
   const schema = await readFile(new URL('../db/schema.sql', import.meta.url), 'utf8');
   for (const [id, p] of Object.entries(pools)) {
     await p.query(schema);
+    for (const table of ['forum_topics','forum_events','forum_announcements','forum_notifications','forum_reports']) {
+      await p.query(`UPDATE ${table} SET server_id=$1 WHERE server_id IS NULL`, [id]);
+    }
     console.log(`Database schema ready for ${id}.`);
   }
 }
