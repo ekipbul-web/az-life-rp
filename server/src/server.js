@@ -786,7 +786,7 @@ app.patch('/api/forum/topics/:id/assign',requireAuth,rateLimit({windowMs:60000,m
 
 app.get('/api/forum/users/:username',async(req,res)=>{
  const name=String(req.params.username||'').trim();if(!/^[A-Za-z0-9_]{3,24}$/.test(name))return res.status(400).json({error:'İstifadəçi adı yanlışdır.'});
- try{const result=await pool.query(`SELECT p.id,p.username,p.role,p.created_at,(SELECT faction_key FROM faction_members fm WHERE fm.player_id=p.id LIMIT 1) AS faction,(SELECT COUNT(*)::int FROM forum_topics ft WHERE ft.server_id=$2 AND ft.author_id=p.id) AS topics,(SELECT COUNT(*)::int FROM forum_replies fr JOIN forum_topics ft ON ft.id=fr.topic_id WHERE ft.server_id=$2 AND fr.author_id=p.id) AS replies,(SELECT COUNT(*)::int FROM forum_reactions rx WHERE rx.server_id=$2 AND rx.topic_id IN (SELECT id FROM forum_topics WHERE author_id=p.id)) AS reactions FROM players p WHERE lower(p.username)=lower($1) LIMIT 1`,[name,req.serverId]);if(!result.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});res.json({profile:result.rows[0]});}
+ try{const result=await pool.query(`SELECT p.id,p.username,p.role,p.created_at,(SELECT faction_key FROM faction_members fm WHERE fm.player_id=p.id LIMIT 1) AS faction,(SELECT COUNT(*)::int FROM forum_topics ft WHERE ft.server_id=$2 AND ft.author_id=p.id) AS topics,(SELECT COUNT(*)::int FROM forum_replies fr JOIN forum_topics ft ON ft.id=fr.topic_id WHERE ft.server_id=$2 AND fr.author_id=p.id) AS replies,(SELECT COUNT(*)::int FROM forum_reactions rx WHERE rx.server_id=$2 AND rx.topic_id IN (SELECT id FROM forum_topics WHERE author_id=p.id)) AS reactions,(SELECT COALESCE(json_agg(json_build_object('key',badge_key,'label',label) ORDER BY created_at DESC),'[]'::json) FROM forum_badges fb WHERE fb.server_id=$2 AND fb.player_id=p.id) AS badges FROM players p WHERE lower(p.username)=lower($1) LIMIT 1`,[name,req.serverId]);if(!result.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});res.json({profile:result.rows[0]});}
  catch(error){console.error('forum profile failed',error.message);res.status(500).json({error:'Profil yüklənmədi.'});}
 });
 app.get('/api/forum/messages',requireAuth,async(req,res)=>{
@@ -801,6 +801,33 @@ app.post('/api/forum/messages',requireAuth,rateLimit({windowMs:60000,max:30}),as
  const result=await pool.query('INSERT INTO private_messages(sender_id,receiver_id,message) VALUES($1,$2,$3) RETURNING id,sender_id,receiver_id,message,created_at',[req.player.sub,target.rows[0].id,message]);
  await pool.query('INSERT INTO forum_notifications(server_id,player_id,actor_id,topic_id,kind,message) VALUES($1,$2,$3,NULL,$4,$5)',[req.serverId,target.rows[0].id,req.player.sub,'private_message','Sənə '+req.player.username+' tərəfindən yeni şəxsi mesaj gəldi.']);res.status(201).json({message:result.rows[0]});
  }catch(error){console.error('forum message send failed',error.message);res.status(500).json({error:'Mesaj göndərilmədi.'});}
+});
+
+
+app.get('/api/forum/events',async(req,res)=>{
+ try{const result=await pool.query(`SELECT e.id,e.title,e.description,e.starts_at,e.location,e.created_at,COUNT(r.player_id)::int AS attendees,BOOL_OR(r.player_id=$2) AS attending FROM forum_events e LEFT JOIN forum_event_rsvps r ON r.event_id=e.id AND r.server_id=e.server_id WHERE e.server_id=$1 GROUP BY e.id ORDER BY e.starts_at ASC LIMIT 50`,[req.serverId,req.player?.sub||null]);res.json({events:result.rows});}
+ catch(error){console.error('forum events failed',error.message);res.status(500).json({error:'Tədbirlər yüklənmədi.'});}
+});
+app.post('/api/forum/events',requireAuth,rateLimit({windowMs:60000,max:10}),async(req,res)=>{
+ const title=String(req.body?.title||'').trim(),description=String(req.body?.description||'').trim(),location=String(req.body?.location||'Server').trim().slice(0,120),startsAt=new Date(req.body?.starts_at);
+ if(title.length<5||title.length>120||description.length<10||description.length>3000||!Number.isFinite(startsAt.getTime()))return res.status(400).json({error:'Tədbir məlumatları yanlışdır.'});
+ try{const actor=await forumActor(req);if(!actor.isAdmin)return res.status(403).json({error:'Tədbir yaratmaq üçün admin səlahiyyəti lazımdır.'});const result=await pool.query('INSERT INTO forum_events(server_id,title,description,starts_at,location,created_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',[req.serverId,title,description,startsAt.toISOString(),location,req.player.sub]);res.status(201).json({event:result.rows[0]});}
+ catch(error){console.error('event create failed',error.message);res.status(500).json({error:'Tədbir yaradılmadı.'});}
+});
+app.post('/api/forum/events/:id/rsvp',requireAuth,rateLimit({windowMs:60000,max:30}),async(req,res)=>{
+ const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:'Tədbir ID yanlışdır.'});
+ try{const exists=await pool.query('SELECT id FROM forum_events WHERE id=$1 AND server_id=$2',[id,req.serverId]);if(!exists.rowCount)return res.status(404).json({error:'Tədbir tapılmadı.'});const prior=await pool.query('SELECT 1 FROM forum_event_rsvps WHERE event_id=$1 AND player_id=$2',[id,req.player.sub]);if(prior.rowCount)await pool.query('DELETE FROM forum_event_rsvps WHERE event_id=$1 AND player_id=$2',[id,req.player.sub]);else await pool.query('INSERT INTO forum_event_rsvps(event_id,server_id,player_id) VALUES($1,$2,$3)',[id,req.serverId,req.player.sub]);res.json({attending:!prior.rowCount});}
+ catch(error){console.error('event rsvp failed',error.message);res.status(500).json({error:'Qeydiyyat dəyişdirilmədi.'});}
+});
+app.get('/api/forum/stats',async(req,res)=>{
+ try{const [players,topics,events]=await Promise.all([pool.query('SELECT COUNT(*)::int AS count FROM players'),pool.query('SELECT COUNT(*)::int AS count FROM forum_topics WHERE server_id=$1',[req.serverId]),pool.query('SELECT COUNT(*)::int AS count FROM forum_events WHERE server_id=$1 AND starts_at>=NOW()',[req.serverId])]);res.json({server:req.serverId,online:[...clients.values()].filter(p=>p.serverId===req.serverId).length,players:players.rows[0].count,topics:topics.rows[0].count,upcomingEvents:events.rows[0].count});}
+ catch(error){console.error('forum stats failed',error.message);res.status(500).json({error:'Statistika yüklənmədi.'});}
+});
+app.post('/api/forum/users/:username/badges',requireAuth,rateLimit({windowMs:60000,max:30}),async(req,res)=>{
+ const name=String(req.params.username||''),key=String(req.body?.badge_key||''),label=String(req.body?.label||'').trim().slice(0,48);
+ if(!/^[A-Za-z0-9_]{3,24}$/.test(name)||!['vip','premium','helper','veteran','event_winner','verified'].includes(key)||label.length<2)return res.status(400).json({error:'Badge məlumatları yanlışdır.'});
+ try{const actor=await forumActor(req);if(!actor.isAdmin)return res.status(403).json({error:'Badge vermək üçün admin səlahiyyəti lazımdır.'});const target=await pool.query('SELECT id FROM players WHERE lower(username)=lower($1)',[name]);if(!target.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});await pool.query('INSERT INTO forum_badges(server_id,player_id,badge_key,label,assigned_by) VALUES($1,$2,$3,$4,$5) ON CONFLICT(server_id,player_id,badge_key) DO UPDATE SET label=EXCLUDED.label,assigned_by=EXCLUDED.assigned_by',[req.serverId,target.rows[0].id,key,label,req.player.sub]);res.json({ok:true});}
+ catch(error){console.error('badge assign failed',error.message);res.status(500).json({error:'Badge verilmədi.'});}
 });
 
 server.listen(PORT, '0.0.0.0', () => console.log(`AZ Life RP server listening on ${PORT}`));
