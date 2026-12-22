@@ -9,8 +9,8 @@ export const RW = 14;                             // road width
 export const BLK = 64;                            // block size
 export const CENTERS = [-78, 0, 78];
 export const BOUNDS = { minX: -133, maxX: 133, minZ: -146, maxZ: 133 };
-export const STREETS_X = { '-117': 'Hüseyn Cavid pr.', '-39': 'Azadlıq pr.', '39': 'Nərimanov pr.', '117': 'Xətai pr.' };   // vertical roads (x = const)
-export const STREETS_Z = { '-117': 'Dənizkənarı Bulvar', '-39': 'İstiqlaliyyət küç.', '39': 'Nizami küç.', '117': 'Neftçilər pr.' };
+export const STREETS_X = { '-117': t('Hüseyn Cavid pr.'), '-39': t('Azadlıq pr.'), '39': t('Nərimanov pr.'), '117': t('Xətai pr.') };   // vertical roads (x = const)
+export const STREETS_Z = { '-117': t('Dənizkənarı Bulvar'), '-39': t('İstiqlaliyyət küç.'), '39': t('Nizami küç.'), '117': t('Neftçilər pr.') };
 const SIDEWALK_H = 0.15;
 
 function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
