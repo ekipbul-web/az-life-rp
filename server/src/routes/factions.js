@@ -84,6 +84,17 @@ export function registerFactionRoutes(app, { live }) {
   }));
 
   // Növbə (duty): uniforma yalnız serverin təsdiq etdiyi növbədə görünür və hamıya yayılır.
+  app.post('/api/factions/vehicle', requireAuth, wrap(async (req, res) => {
+    const model = String(req.body?.model || '');
+    const allowed = ['police_lambo', 'police_shelby', 'police_gtr'];
+    if (!allowed.includes(model)) throw new HttpError(400, 'Polis avtomobili seçimi düzgün deyil.');
+    const membership = (await pool.query('SELECT faction_key,on_duty FROM faction_members WHERE player_id=$1', [req.player.sub])).rows[0];
+    if (!membership || membership.faction_key !== 'police' || !membership.on_duty) throw new HttpError(403, 'Polis avtomobili yalnız növbədə olan LSPD əməkdaşlarına verilir.');
+    const me = live.get(req.serverId, req.player.sub);
+    if (!live.poiPresent(me, FACTION_BASE.police)) throw new HttpError(400, 'Patrul avtomobilini yalnız polis bazasında çağıra bilərsən.');
+    res.json({ ok: true, model });
+  }));
+
   app.post('/api/factions/duty', requireAuth, wrap(async (req, res) => {
     const on = Boolean(req.body?.on);
     const m = (await pool.query('SELECT faction_key FROM faction_members WHERE player_id=$1', [req.player.sub])).rows[0];
