@@ -1,17 +1,18 @@
 import { R, CENTERS } from './world.js';
 import { sfx } from './audio.js';
 import { esc } from './api.js';
+import { t } from './locale.js';
 
 export const $ = (id) => document.getElementById(id);
 export function show(id, on = true) { $(id).classList.toggle('hidden', !on); }
 
 /** DİQQƏT: `html` etibarlı (statik) mətn olmalıdır. İstifadəçi/server məlumatı üçün esc() və ya txt() işlət. */
-export function h(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; }
+export function h(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = t(html); return e; }
 
-export function txt(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = String(text ?? ''); return e; }
+export function txt(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = t(text); return e; }
 
 export function toast(msg, kind = '') {
-  const d = h('div', kind); d.textContent = String(msg); $('toast').appendChild(d);
+  const d = h('div', kind); d.textContent = t(msg); $('toast').appendChild(d);
   while ($('toast').children.length > 4) $('toast').firstChild.remove();
   setTimeout(() => d.remove(), 3700);
   if (kind === 'err') sfx.err(); else if (kind === 'money') sfx.money(); else if (kind === 'ok') sfx.ok();
