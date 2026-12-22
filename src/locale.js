@@ -19,7 +19,8 @@ const AZ_TO_TR={
 'Project Management':'Proje Yönetimi','Curator of the Project':'Proje Küratörü','Deputy Curator of the Project':'Proje Küratör Yardımcısı','Technical Administrator':'Teknik Yönetici','Chief Administrator':'Baş Yönetici','Deputy Chief Administrator':'Baş Yönetici Yardımcısı','Senior Administrator':'Kıdemli Yönetici','Server Administrator':'Sunucu Yöneticisi','Junior Administrator':'Yardımcı Yönetici','Admin Assistent':'Yönetici Asistanı',
 'LSPD Leader of the Organization':'LSPD Organizasyon Lideri','EMS Leader of the Organization':'EMS Organizasyon Lideri','News Leader of the Organization':'Haber Organizasyonu Lideri','LSPD Deputy Leader of the Organization':'LSPD Organizasyon Lider Yardımcısı','EMS Deputy Leader of the Organization':'EMS Organizasyon Lider Yardımcısı','News Deputy Leader of the Organization':'Haber Organizasyonu Lider Yardımcısı',
 'Başvuru':'Başvuru','Oyunçu':'Oyuncu','Rəhbər':'Yönetici','Növbə':'Mesai','Təşkilat':'Organizasyon','Sürücülük':'Sürücülük','Mənzil':'Daire','Ev':'Ev','Sənəd':'Belge','Vəsiqə':'Ehliyet','İş':'İş','Gəlir':'Kazanç','Qazanc':'Kazanç','Xidmət':'Hizmet','Yaxın':'Yakın','Uzaq':'Uzak'
-\n};
+
+};
 const TR_TO_AZ=Object.fromEntries(Object.entries(AZ_TO_TR).map(([a,t])=>[t,a]));
 const maps={az:AZ_TO_TR,tr:TR_TO_AZ};
 const ordered={az:Object.keys(AZ_TO_TR).sort((a,b)=>b.length-a.length),tr:Object.keys(TR_TO_AZ).sort((a,b)=>b.length-a.length)};
