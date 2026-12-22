@@ -240,3 +240,13 @@ CREATE TABLE IF NOT EXISTS forum_announcements (
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS forum_announcements_server_idx ON forum_announcements(server_id,is_pinned DESC,created_at DESC);
+
+
+-- Community hub phase 2: structured applications, evidence and staff assignment.
+ALTER TABLE forum_topics ADD COLUMN IF NOT EXISTS target_username VARCHAR(24);
+ALTER TABLE forum_topics ADD COLUMN IF NOT EXISTS evidence_url TEXT;
+ALTER TABLE forum_topics ADD COLUMN IF NOT EXISTS application_type VARCHAR(32);
+ALTER TABLE forum_topics ADD COLUMN IF NOT EXISTS assigned_to BIGINT REFERENCES players(id) ON DELETE SET NULL;
+ALTER TABLE forum_topics ADD COLUMN IF NOT EXISTS decision_note TEXT;
+ALTER TABLE forum_topics ADD COLUMN IF NOT EXISTS decision_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS forum_topics_staff_queue_idx ON forum_topics(server_id,status,category,created_at DESC);
