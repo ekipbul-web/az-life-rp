@@ -22,8 +22,8 @@ const AZ_TO_TR={
 
 };
 const TR_TO_AZ=Object.fromEntries(Object.entries(AZ_TO_TR).map(([a,t])=>[t,a]));
-const maps={az:AZ_TO_TR,tr:TR_TO_AZ};
-const ordered={az:Object.keys(AZ_TO_TR).sort((a,b)=>b.length-a.length),tr:Object.keys(TR_TO_AZ).sort((a,b)=>b.length-a.length)};
+const maps={az:TR_TO_AZ,tr:AZ_TO_TR};
+const ordered={az:Object.keys(TR_TO_AZ).sort((a,b)=>b.length-a.length),tr:Object.keys(AZ_TO_TR).sort((a,b)=>b.length-a.length)};
 export function t(value){
  let s=String(value??'');const lang=getLocale(),map=maps[lang];
  if(Object.prototype.hasOwnProperty.call(map,s))return map[s];
