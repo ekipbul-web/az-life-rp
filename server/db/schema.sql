@@ -282,3 +282,29 @@ CREATE TABLE IF NOT EXISTS forum_badges (
  UNIQUE(server_id,player_id,badge_key)
 );
 CREATE INDEX IF NOT EXISTS forum_badges_player_idx ON forum_badges(server_id,player_id);
+
+
+-- Community hub phase 5: player blocks and formal reports.
+CREATE TABLE IF NOT EXISTS forum_user_blocks (
+ server_id VARCHAR(8) NOT NULL CHECK(server_id IN ('az1','tr1')),
+ blocker_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+ blocked_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ PRIMARY KEY(server_id,blocker_id,blocked_id),
+ CHECK(blocker_id<>blocked_id)
+);
+CREATE TABLE IF NOT EXISTS forum_reports (
+ id BIGSERIAL PRIMARY KEY,
+ server_id VARCHAR(8) NOT NULL CHECK(server_id IN ('az1','tr1')),
+ reporter_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+ reported_player_id BIGINT REFERENCES players(id) ON DELETE SET NULL,
+ topic_id BIGINT REFERENCES forum_topics(id) ON DELETE CASCADE,
+ reason VARCHAR(1000) NOT NULL,
+ evidence_url TEXT,
+ status VARCHAR(16) NOT NULL DEFAULT 'open' CHECK(status IN ('open','in_review','resolved','rejected')),
+ assigned_to BIGINT REFERENCES players(id) ON DELETE SET NULL,
+ resolution_note TEXT,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ resolved_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS forum_reports_queue_idx ON forum_reports(server_id,status,created_at DESC);

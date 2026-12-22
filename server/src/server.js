@@ -798,6 +798,7 @@ app.get('/api/forum/messages',requireAuth,async(req,res)=>{
 app.post('/api/forum/messages',requireAuth,rateLimit({windowMs:60000,max:30}),async(req,res)=>{
  const name=String(req.body?.to||'').trim(),message=String(req.body?.message||'').trim();if(!/^[A-Za-z0-9_]{3,24}$/.test(name)||message.length<1||message.length>500)return res.status(400).json({error:'Mesaj məlumatı yanlışdır.'});
  try{const target=await pool.query('SELECT id,username FROM players WHERE lower(username)=lower($1)',[name]);if(!target.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});if(String(target.rows[0].id)===String(req.player.sub))return res.status(400).json({error:'Özünə mesaj göndərə bilməzsən.'});
+ const blocked=await pool.query('SELECT 1 FROM forum_user_blocks WHERE server_id=$1 AND ((blocker_id=$2 AND blocked_id=$3) OR (blocker_id=$3 AND blocked_id=$2))',[req.serverId,req.player.sub,target.rows[0].id]);if(blocked.rowCount)return res.status(403).json({error:'Bu istifadəçi ilə mesajlaşma bloklanıb.'});
  const result=await pool.query('INSERT INTO private_messages(sender_id,receiver_id,message) VALUES($1,$2,$3) RETURNING id,sender_id,receiver_id,message,created_at',[req.player.sub,target.rows[0].id,message]);
  await pool.query('INSERT INTO forum_notifications(server_id,player_id,actor_id,topic_id,kind,message) VALUES($1,$2,$3,NULL,$4,$5)',[req.serverId,target.rows[0].id,req.player.sub,'private_message','Sənə '+req.player.username+' tərəfindən yeni şəxsi mesaj gəldi.']);res.status(201).json({message:result.rows[0]});
  }catch(error){console.error('forum message send failed',error.message);res.status(500).json({error:'Mesaj göndərilmədi.'});}
@@ -828,6 +829,36 @@ app.post('/api/forum/users/:username/badges',requireAuth,rateLimit({windowMs:600
  if(!/^[A-Za-z0-9_]{3,24}$/.test(name)||!['vip','premium','helper','veteran','event_winner','verified'].includes(key)||label.length<2)return res.status(400).json({error:'Badge məlumatları yanlışdır.'});
  try{const actor=await forumActor(req);if(!actor.isAdmin)return res.status(403).json({error:'Badge vermək üçün admin səlahiyyəti lazımdır.'});const target=await pool.query('SELECT id FROM players WHERE lower(username)=lower($1)',[name]);if(!target.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});await pool.query('INSERT INTO forum_badges(server_id,player_id,badge_key,label,assigned_by) VALUES($1,$2,$3,$4,$5) ON CONFLICT(server_id,player_id,badge_key) DO UPDATE SET label=EXCLUDED.label,assigned_by=EXCLUDED.assigned_by',[req.serverId,target.rows[0].id,key,label,req.player.sub]);res.json({ok:true});}
  catch(error){console.error('badge assign failed',error.message);res.status(500).json({error:'Badge verilmədi.'});}
+});
+
+
+app.post('/api/forum/reports',requireAuth,rateLimit({windowMs:60000,max:8}),async(req,res)=>{
+ const topicId=req.body?.topic_id?Number(req.body.topic_id):null,name=String(req.body?.username||'').trim(),reason=String(req.body?.reason||'').trim(),evidence=String(req.body?.evidence_url||'').trim();
+ if(reason.length<10||reason.length>1000||evidence&&!/^https:\/\//i.test(evidence))return res.status(400).json({error:'Şikayət mətni və sübut linki yanlışdır.'});
+ try{let targetId=null;if(name){const target=await pool.query('SELECT id FROM players WHERE lower(username)=lower($1)',[name]);if(!target.rowCount)return res.status(404).json({error:'Şikayət edilən oyunçu tapılmadı.'});targetId=target.rows[0].id;}if(topicId){const topic=await pool.query('SELECT id FROM forum_topics WHERE id=$1 AND server_id=$2',[topicId,req.serverId]);if(!topic.rowCount)return res.status(404).json({error:'Mövzu tapılmadı.'});}
+ const result=await pool.query('INSERT INTO forum_reports(server_id,reporter_id,reported_player_id,topic_id,reason,evidence_url) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,status,created_at',[req.serverId,req.player.sub,targetId,topicId,reason,evidence||null]);res.status(201).json({report:result.rows[0]});
+ }catch(error){console.error('forum report failed',error.message);res.status(500).json({error:'Şikayət göndərilmədi.'});}
+});
+app.get('/api/forum/reports',requireAuth,async(req,res)=>{
+ try{const actor=await forumActor(req);if(!actor.isAdmin)return res.status(403).json({error:'Şikayətləri yalnız adminlər görə bilər.'});const result=await pool.query(`SELECT r.id,r.reason,r.evidence_url,r.status,r.resolution_note,r.created_at,p.username AS reporter,t.title AS topic,reported.username AS reported_player,assigned.username AS assigned_admin FROM forum_reports r JOIN players p ON p.id=r.reporter_id LEFT JOIN forum_topics t ON t.id=r.topic_id LEFT JOIN players reported ON reported.id=r.reported_player_id LEFT JOIN players assigned ON assigned.id=r.assigned_to WHERE r.server_id=$1 ORDER BY CASE r.status WHEN 'open' THEN 0 WHEN 'in_review' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 100`,[req.serverId]);res.json({reports:result.rows});}
+ catch(error){console.error('forum report queue failed',error.message);res.status(500).json({error:'Şikayət siyahısı yüklənmədi.'});}
+});
+app.patch('/api/forum/reports/:id',requireAuth,rateLimit({windowMs:60000,max:30}),async(req,res)=>{
+ const id=Number(req.params.id),status=String(req.body?.status||''),note=String(req.body?.resolution_note||'').trim().slice(0,1000);
+ if(!Number.isSafeInteger(id)||id<1||!['open','in_review','resolved','rejected'].includes(status))return res.status(400).json({error:'Şikayət statusu yanlışdır.'});
+ try{const actor=await forumActor(req);if(!actor.isAdmin)return res.status(403).json({error:'Şikayət idarəetmə səlahiyyəti yoxdur.'});const result=await pool.query("UPDATE forum_reports SET status=$3,resolution_note=$4,resolved_at=CASE WHEN $3 IN ('resolved','rejected') THEN NOW() ELSE NULL END,assigned_to=$5 WHERE id=$1 AND server_id=$2 RETURNING id,status",[id,req.serverId,status,note||null,req.player.sub]);if(!result.rowCount)return res.status(404).json({error:'Şikayət tapılmadı.'});await auditAdmin(req.player.sub,null,'forum_report',{reportId:id,status},req.serverId);res.json({report:result.rows[0]});}
+ catch(error){console.error('forum report update failed',error.message);res.status(500).json({error:'Şikayət yenilənmədi.'});}
+});
+app.get('/api/forum/users/:username/block',requireAuth,async(req,res)=>{
+ const target=await pool.query('SELECT id FROM players WHERE lower(username)=lower($1)',[req.params.username]);if(!target.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});const result=await pool.query('SELECT 1 FROM forum_user_blocks WHERE server_id=$1 AND blocker_id=$2 AND blocked_id=$3',[req.serverId,req.player.sub,target.rows[0].id]);res.json({blocked:!!result.rowCount});
+});
+app.post('/api/forum/users/:username/block',requireAuth,rateLimit({windowMs:60000,max:20}),async(req,res)=>{
+ const name=String(req.params.username||'');try{const target=await pool.query('SELECT id FROM players WHERE lower(username)=lower($1)',[name]);if(!target.rowCount)return res.status(404).json({error:'Oyunçu tapılmadı.'});if(String(target.rows[0].id)===String(req.player.sub))return res.status(400).json({error:'Özünü bloklaya bilməzsən.'});await pool.query('INSERT INTO forum_user_blocks(server_id,blocker_id,blocked_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[req.serverId,req.player.sub,target.rows[0].id]);res.json({blocked:true});}
+ catch(error){console.error('forum block failed',error.message);res.status(500).json({error:'Oyunçu bloklanmadı.'});}
+});
+app.delete('/api/forum/users/:username/block',requireAuth,async(req,res)=>{
+ try{const result=await pool.query('DELETE FROM forum_user_blocks b USING players p WHERE b.server_id=$1 AND b.blocker_id=$2 AND b.blocked_id=p.id AND lower(p.username)=lower($3)',[req.serverId,req.player.sub,req.params.username]);res.json({blocked:false,removed:result.rowCount});}
+ catch(error){console.error('forum unblock failed',error.message);res.status(500).json({error:'Blok götürülmədi.'});}
 });
 
 server.listen(PORT, '0.0.0.0', () => console.log(`AZ Life RP server listening on ${PORT}`));
