@@ -94,7 +94,7 @@ export function registerForumRoutes(app,{live}) {
 
   app.get('/api/forum/me',requireAuth,wrap(async(req,res)=>res.json({role:req.player.role||'player'})));
   app.get('/api/forum/stats',wrap(async(req,res)=>{
-    const [p,t,e]=await Promise.all([pool.query('SELECT COUNT(*)::int AS n FROM players'),pool.query('SELECT COUNT(*)::int AS n FROM forum_topics WHERE server_id=$1',[req.serverId]),pool.query('SELECT COUNT(*)::int AS n FROM forum_events WHERE server_id=$1 AND starts_at>NOW()',[req.serverId])')]);
+    const [p,t,e]=await Promise.all([pool.query('SELECT COUNT(*)::int AS n FROM players'),pool.query('SELECT COUNT(*)::int AS n FROM forum_topics WHERE server_id=$1',[req.serverId]),pool.query('SELECT COUNT(*)::int AS n FROM forum_events WHERE server_id=$1 AND starts_at>NOW()',[req.serverId])]);
     res.json({online:live?.count?.(req.serverId)||0,players:p.rows[0].n,topics:t.rows[0].n,upcomingEvents:e.rows[0].n});
   }));
   app.get('/api/forum/events',wrap(async(req,res)=>{
