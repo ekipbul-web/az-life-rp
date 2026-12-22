@@ -664,6 +664,7 @@ heartbeat.unref();
 
 const FORUM_CATEGORIES = new Set(['general','admin-application','leader-application','player-complaint','admin-complaint','technical']);
 const FORUM_STATUSES = new Set(['pending_review','on_consideration','approved','rejected','important','interesting']);
+const FORUM_REACTIONS = new Set(['helpful','like']);
 const FORUM_LEADER_ROLES = new Set(ORG_ROLES);
 async function forumActor(req){const role=await getActorRole(req.player.sub);req.player.role=role;return {role,isAdmin:isAdminRole(role),isLeader:FORUM_LEADER_ROLES.has(role)}}
 app.get('/api/forum/me',requireAuth,async(req,res)=>{try{res.json(await forumActor(req))}catch(error){console.error('forum role lookup failed',error.message);res.status(500).json({error:'Forum rolu yüklənmədi.'})}});
@@ -692,7 +693,10 @@ app.patch('/api/forum/topics/:id',requireAuth,rateLimit({windowMs:60000,max:30})
  const title=req.body?.title===undefined?topic.title:String(req.body.title).trim(),body=req.body?.body===undefined?topic.body:String(req.body.body).trim(),status=req.body?.status===undefined?undefined:String(req.body.status),locked=req.body?.is_locked===undefined?undefined:Boolean(req.body.is_locked);
  if(title.length<5||title.length>120||body.length<10||body.length>5000)return res.status(400).json({error:'Başlıq və mətn uzunluğu yanlışdır.'});if(status!==undefined&&!FORUM_STATUSES.has(status))return res.status(400).json({error:'Mövzu statusu yanlışdır.'});
  const result=await pool.query('UPDATE forum_topics SET title=$3,body=$4,status=COALESCE($5,status),is_locked=COALESCE($6,is_locked),updated_at=NOW(),moderated_by=$7,moderated_at=NOW() WHERE id=$1 AND server_id=$2 RETURNING id,server_id,author_name,category,title,body,status,is_locked,created_at,updated_at',[id,req.serverId,title,body,status??null,locked??null,req.player.sub]);
- await auditAdmin(req.player.sub,null,'forum_update',{topicId:id,status:status??null,is_locked:locked??null},req.serverId);res.json({topic:result.rows[0]});
+ await auditAdmin(req.player.sub,null,'forum_update',{topicId:id,status:status??null,is_locked:locked??null},req.serverId);
+ const owner=await pool.query('SELECT author_id FROM forum_topics WHERE id=$1 AND server_id=$2',[id,req.serverId]);
+ if(owner.rows[0]&&String(owner.rows[0].author_id)!==String(req.player.sub)&&status)await pool.query('INSERT INTO forum_notifications(server_id,player_id,actor_id,topic_id,kind,message) VALUES($1,$2,$3,$4,$5,$6)',[req.serverId,owner.rows[0].author_id,req.player.sub,id,'topic_status','Mövzunun statusu yeniləndi: '+status]);
+ res.json({topic:result.rows[0]});
  }catch(error){console.error('forum moderation update failed',error.message);res.status(500).json({error:'Konu güncellenemedi.'});}
 });
 app.delete('/api/forum/topics/:id',requireAuth,rateLimit({windowMs:60000,max:15}),async(req,res)=>{
@@ -707,8 +711,51 @@ app.get('/api/forum/topics/:id/replies',async(req,res)=>{
 });
 app.post('/api/forum/topics/:id/replies',requireAuth,rateLimit({windowMs:60000,max:20}),async(req,res)=>{
  const id=Number(req.params.id),body=String(req.body?.body||'').trim();if(!Number.isSafeInteger(id)||id<1||body.length<1||body.length>3000)return res.status(400).json({error:'Cavab 1-3000 simvol olmalıdır.'});
- try{const topic=await pool.query("SELECT id FROM forum_topics WHERE id=$1 AND server_id=$2 AND is_locked=FALSE AND status<>'rejected'",[id,req.serverId]);if(!topic.rowCount)return res.status(404).json({error:'Mövzu tapılmadı və ya bağlanıb.'});const result=await pool.query('INSERT INTO forum_replies(topic_id,author_id,author_name,body) VALUES($1,$2,$3,$4) RETURNING id,author_name,body,created_at',[id,req.player.sub,req.player.username,body]);await pool.query('UPDATE forum_topics SET updated_at=NOW() WHERE id=$1',[id]);res.status(201).json({reply:result.rows[0]});}
+ try{const topic=await pool.query("SELECT id FROM forum_topics WHERE id=$1 AND server_id=$2 AND is_locked=FALSE AND status<>'rejected'",[id,req.serverId]);if(!topic.rowCount)return res.status(404).json({error:'Mövzu tapılmadı və ya bağlanıb.'});const result=await pool.query('INSERT INTO forum_replies(topic_id,author_id,author_name,body) VALUES($1,$2,$3,$4) RETURNING id,author_name,body,created_at',[id,req.player.sub,req.player.username,body]);await pool.query('UPDATE forum_topics SET updated_at=NOW() WHERE id=$1',[id]);
+ const owner=await pool.query('SELECT author_id,title FROM forum_topics WHERE id=$1 AND server_id=$2',[id,req.serverId]);
+ if(owner.rows[0]&&String(owner.rows[0].author_id)!==String(req.player.sub))await pool.query('INSERT INTO forum_notifications(server_id,player_id,actor_id,topic_id,kind,message) VALUES($1,$2,$3,$4,$5,$6)',[req.serverId,owner.rows[0].author_id,req.player.sub,id,'new_reply','“'+owner.rows[0].title.slice(0,150)+'” mövzusuna yeni cavab gəldi.']);
+ res.status(201).json({reply:result.rows[0]});}
  catch(error){console.error('forum reply failed',error.message);res.status(500).json({error:'Cavab göndərilmədi.'});}
+});
+
+
+app.get('/api/forum/search',async(req,res)=>{
+ const q=String(req.query.q||'').trim().slice(0,100),category=String(req.query.category||'').trim();
+ if(q.length<2)return res.status(400).json({error:'Axtarış üçün ən azı 2 simvol yazın.'});
+ try{const values=[req.serverId,'%'+q+'%'];let filter='server_id=$1 AND (title ILIKE $2 OR body ILIKE $2 OR author_name ILIKE $2)';if(category&&FORUM_CATEGORIES.has(category)){values.push(category);filter+=' AND category=$3';}const result=await pool.query(`SELECT id,server_id,author_name,category,title,body,status,is_locked,created_at,updated_at FROM forum_topics WHERE ${filter} ORDER BY created_at DESC LIMIT 100`,values);res.json({topics:result.rows});}
+ catch(error){console.error('forum search failed',error.message);res.status(500).json({error:'Axtarış alınmadı.'});}
+});
+app.get('/api/forum/notifications',requireAuth,async(req,res)=>{
+ try{const result=await pool.query('SELECT id,topic_id,kind,message,is_read,created_at FROM forum_notifications WHERE server_id=$1 AND player_id=$2 ORDER BY created_at DESC LIMIT 50',[req.serverId,req.player.sub]);const unread=await pool.query('SELECT COUNT(*)::int AS count FROM forum_notifications WHERE server_id=$1 AND player_id=$2 AND is_read=FALSE',[req.serverId,req.player.sub]);res.json({notifications:result.rows,unread:unread.rows[0].count});}
+ catch(error){console.error('forum notifications failed',error.message);res.status(500).json({error:'Bildirişlər yüklənmədi.'});}
+});
+app.patch('/api/forum/notifications/read',requireAuth,async(req,res)=>{
+ try{await pool.query('UPDATE forum_notifications SET is_read=TRUE WHERE server_id=$1 AND player_id=$2',[req.serverId,req.player.sub]);res.json({ok:true});}
+ catch(error){console.error('notification read failed',error.message);res.status(500).json({error:'Bildirişlər yenilənmədi.'});}
+});
+app.get('/api/forum/topics/:id/reactions',async(req,res)=>{
+ const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:'Mövzu ID yanlışdır.'});
+ try{const topic=await pool.query('SELECT id FROM forum_topics WHERE id=$1 AND server_id=$2',[id,req.serverId]);if(!topic.rowCount)return res.status(404).json({error:'Mövzu tapılmadı.'});const counts=await pool.query('SELECT reaction,COUNT(*)::int AS count FROM forum_reactions WHERE server_id=$1 AND topic_id=$2 GROUP BY reaction',[req.serverId,id]);const result={helpful:0,like:0};for(const row of counts.rows)result[row.reaction]=row.count;res.json(result);}
+ catch(error){console.error('forum reaction counts failed',error.message);res.status(500).json({error:'Reaksiyalar yüklənmədi.'});}
+});
+app.post('/api/forum/topics/:id/reactions',requireAuth,rateLimit({windowMs:60000,max:40}),async(req,res)=>{
+ const id=Number(req.params.id),reaction=String(req.body?.reaction||'helpful');
+ if(!Number.isSafeInteger(id)||id<1||!FORUM_REACTIONS.has(reaction))return res.status(400).json({error:'Reaksiya yanlışdır.'});
+ try{const topic=await pool.query('SELECT id,author_id FROM forum_topics WHERE id=$1 AND server_id=$2',[id,req.serverId]);if(!topic.rowCount)return res.status(404).json({error:'Mövzu tapılmadı.'});
+ const exists=await pool.query('SELECT id FROM forum_reactions WHERE server_id=$1 AND topic_id=$2 AND player_id=$3 AND reaction=$4',[req.serverId,id,req.player.sub,reaction]);
+ if(exists.rowCount)await pool.query('DELETE FROM forum_reactions WHERE id=$1',[exists.rows[0].id]);else{await pool.query('INSERT INTO forum_reactions(server_id,topic_id,player_id,reaction) VALUES($1,$2,$3,$4)',[req.serverId,id,req.player.sub,reaction]);if(String(topic.rows[0].author_id)!==String(req.player.sub))await pool.query('INSERT INTO forum_notifications(server_id,player_id,actor_id,topic_id,kind,message) VALUES($1,$2,$3,$4,$5,$6)',[req.serverId,topic.rows[0].author_id,req.player.sub,id,'reaction','Mövzuna yeni reaksiya verildi.']);}
+ const counts=await pool.query('SELECT reaction,COUNT(*)::int AS count FROM forum_reactions WHERE server_id=$1 AND topic_id=$2 GROUP BY reaction',[req.serverId,id]);const mine=await pool.query('SELECT reaction FROM forum_reactions WHERE server_id=$1 AND topic_id=$2 AND player_id=$3',[req.serverId,id,req.player.sub]);res.json({counts:counts.rows,mine:mine.rows.map(x=>x.reaction)});
+ }catch(error){console.error('forum reaction failed',error.message);res.status(500).json({error:'Reaksiya saxlanmadı.'});}
+});
+app.get('/api/forum/announcements',async(req,res)=>{
+ try{const result=await pool.query('SELECT id,author_name,title,body,is_pinned,created_at FROM forum_announcements WHERE server_id=$1 ORDER BY is_pinned DESC,created_at DESC LIMIT 30',[req.serverId]);res.json({announcements:result.rows});}
+ catch(error){console.error('announcements failed',error.message);res.status(500).json({error:'Elanlar yüklənmədi.'});}
+});
+app.post('/api/forum/announcements',requireAuth,rateLimit({windowMs:60000,max:10}),async(req,res)=>{
+ const title=String(req.body?.title||'').trim(),body=String(req.body?.body||'').trim(),pinned=Boolean(req.body?.is_pinned);
+ if(title.length<5||title.length>120||body.length<10||body.length>3000)return res.status(400).json({error:'Elan başlığı və mətni yanlışdır.'});
+ try{const actor=await forumActor(req);if(!actor.isAdmin)return res.status(403).json({error:'Elan yayımlamaq üçün admin səlahiyyəti lazımdır.'});const result=await pool.query('INSERT INTO forum_announcements(server_id,author_id,author_name,title,body,is_pinned) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,author_name,title,body,is_pinned,created_at',[req.serverId,req.player.sub,req.player.username,title,body,pinned]);res.status(201).json({announcement:result.rows[0]});}
+ catch(error){console.error('announcement create failed',error.message);res.status(500).json({error:'Elan yayımlanmadı.'});}
 });
 
 server.listen(PORT, '0.0.0.0', () => console.log(`AZ Life RP server listening on ${PORT}`));
