@@ -255,6 +255,18 @@ export class Game {
     this.mission = { type: 'taxi', stage: 'pickup', from: a, to: b, ped, timer: 0 };
     this.setTarget(a.x, a.z);
   }
+  /** Marşrut taksisi: 5 dayanacaqlı dövrə, hər dayanacaq üçün server ödəniş edir. */
+  startRoute() {
+    if (!this.S.license) { UI.toast('Marşrut üçün sürücülük vəsiqəsi lazımdır.', 'err'); return; }
+    if (!this.companyCar) {
+      const c = new Car('modern', this.scene); c.company = true; c.addRoofSign('MARŞRUT');
+      const sp = this.world.spawn.taxi; c.place(sp.x, sp.z, sp.h); this.cars.push(c); this.companyCar = c;
+    }
+    this.cancelMission(true); this.cancelFactionMission(true);
+    const stops = [[39, 39], [39, -39], [-39, -39], [-39, 39], [39, 39]].map(([x, z]) => ({ x, z }));
+    this.mission = { type: 'route', stops, idx: 0, last: this.world.pois.find((q) => q.id === 'taxi'), busy: false };
+    this.S.job = 'route'; this.setTarget(stops[0].x, stops[0].z); UI.toast('🚐 Şirkət maşınına min və dayanacaqları gəz.', 'ok');
+  }
   startCourier() {
     this.cancelMission(true); this.cancelFactionMission(true);
     const poi = this.world.pois.find((p) => p.id === 'courier'); const doors = this.world.aptDoors.filter((d) => dist2(d, poi) > 50);
@@ -265,7 +277,20 @@ export class Game {
   updateMission(dt) {
     const m = this.mission, p = this.player; if (!m) return;
     const pos = p.car ? p.car.pos : p.char.root.position;
-    if (m.type === 'taxi') {
+    if (m.type === 'route') {
+      const stop = m.stops[m.idx], d = dist2(pos, stop);
+      UI.setJobBanner(p.car === this.companyCar ? `🚐 Dayanacaq ${m.idx + 1}/5 · ${Math.round(d)} m` : '🚐 Şirkət maşınına min');
+      if (p.car === this.companyCar && d < 9 && Math.abs(p.car.speed) < 2.5 && !m.busy) {
+        m.busy = true;
+        this.serverPayout('route', m.last, stop, '🚐 Dayanacaq tamamlandı').then((ok) => {
+          if (this.mission !== m) return;
+          if (!ok) { setTimeout(() => { m.busy = false; }, 5000); return; }
+          m.last = stop; m.idx++; m.busy = false;
+          if (m.idx >= m.stops.length) { this.cancelMission(true); UI.toast('🏁 Marşrut tamamlandı!', 'ok'); }
+          else this.setTarget(m.stops[m.idx].x, m.stops[m.idx].z);
+        });
+      }
+    } else if (m.type === 'taxi') {
       m.ped.update(dt);
       const cc = this.companyCar, ref = m.stage === 'pickup' ? m.from : m.to; const d = dist2(cc.pos, ref);
       if (p.car === cc) {
@@ -331,7 +356,7 @@ export class Game {
   enterCar(c) {
     const S = this.S;
     if (!S.license) { UI.toast('Sürücülük vəsiqən yoxdur! Vətəndaş Xidmətindən al.', 'err'); return; }
-    if (c.company && S.job !== 'taxi') { UI.toast('Bu şirkət taksisidir. Taksi Parkından növbəyə başla.', 'err'); return; }
+    if (c.company && !['taxi', 'route'].includes(S.job)) { UI.toast('Bu şirkət taksisidir. Taksi Parkından növbəyə başla.', 'err'); return; }
     const p = this.player; p.car = c; c.driven = true; p.char.root.visible = false; p.speed = 0;
     this.headlights.forEach((l, i) => { c.obj.add(l); l.position.set(i ? 0.6 : -0.6, 0.7, 2.2); l.target.position.set(i ? 0.6 : -0.6, 0, 14); c.obj.add(l.target); });
     this.updateControlsVisibility(); this.cam.pitch = 0.28; this.fuelWarned = false;

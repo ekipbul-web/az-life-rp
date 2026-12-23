@@ -4,6 +4,7 @@ import { Car, CAR_SPECS } from './vehicles.js';
 import { makeLabel, loadPoliceModels, models } from './assets.js';
 import { WS_URL, getToken, getServer } from './api.js';
 import * as UI from './ui.js';
+import { addBubble } from './npcs.js';
 
 const ROOM = 'baku-1';
 // Maşın modelinin həndəsəsi/materialı bütün nüsxələr arasında paylaşılır, ona görə yalnız səhnədən çıxarılır.
@@ -80,9 +81,16 @@ export class Multiplayer {
       case 'identity': this.applyIdentity(msg); break;
       case 'fuel_update': this.applyFuel(msg.fuel); break;
       case 'fuel_empty': { const c = g.cars.find((x) => x.owned); if (c) c.fuel = 0; break; }
-      case 'reset': if (g.player.char) { g.player.char.root.position.x = msg.x; g.player.char.root.position.z = msg.z; } break;
+      case 'reset': if (g.player.char) { g.player.char.root.position.x = msg.x; g.player.char.root.position.z = msg.z; } if (g.player.car) { g.player.car.pos.x = msg.x; g.player.car.pos.z = msg.z; g.player.car.speed = 0; } break;
       case 'voice_signal': this.handleVoiceSignal(msg.from, msg.signal); break;
-      case 'chat': UI.chatAdd(`🌐 ${msg.name}: ${msg.text}`, '#8be9fd'); break;
+      case 'chat': UI.chatAdd(`🌐 ${msg.name}: ${msg.text}`, '#8be9fd'); this.bubble(msg.id, msg.text, '#ffffff'); break;
+      case 'rp': {
+        const { kind, name, text, ok } = msg;
+        const line = kind === 'me' ? `* ${name} ${text}` : kind === 'do' ? `** ${text} (${name})` : kind === 'try' ? `* ${name} ${text} [${ok ? 'Uğurlu' : 'Uğursuz'}]` : `(( ${name}: ${text} ))`;
+        const color = { me: '#d7a8ff', do: '#8fb4ff', try: ok ? '#7dff9a' : '#ff8a8a', b: '#aaaaaa' }[kind];
+        UI.chatAdd(line, color); if (kind !== 'b') this.bubble(msg.id, line, color);
+        break;
+      }
       case 'private_message': UI.chatAdd(`✉ ${msg.from} → ${msg.to}: ${msg.text}`, '#ffb3f0'); break;
       case 'system': UI.chatAdd(String(msg.text), '#ffd54f'); break;
       case 'error': UI.toast(msg.message || 'Multiplayer xətası.', 'err'); break;
@@ -100,6 +108,13 @@ export class Multiplayer {
   applyFuel(pct) {
     const c = this.game.cars.find((x) => x.owned);
     if (c && Number.isFinite(pct) && pct < 99) c.fuel = Math.min(c.fuel, c.spec.tank * pct / 100);
+  }
+
+  /** Oyunçunun (özünün və ya başqasının) başı üstündə nitq balonu. */
+  bubble(id, text, color) {
+    const r = this.remote.get(id), me = this.game.player;
+    const parent = id === this.id ? (me.car ? me.car.obj : me.char?.root) : r && (r.vehicle ? r.vehicle.obj : r.character.root);
+    if (parent) addBubble(parent, text, color, 2.1, 6);
   }
 
   addRemote(p) {

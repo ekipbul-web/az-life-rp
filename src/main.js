@@ -172,7 +172,9 @@ async function boot() {
   game.sendChat = (message) => {
     // `/komanda`lar yalnız serverə gedir (öz çatında "admin əmri" kimi görünməsin); me/do/try/b lokal RP əmrləridir.
     if (/^\/(?!(me|do|try|b)\b)/i.test(message.trim())) { multiplayer.sendChat(message.trim()); return; }
-    originalSendChat(message); multiplayer.sendChat(message);
+    // Qoşulu olduqda RP əmrini server geri göndərir (ikiqat görünməsin); oflayn olduqda lokal işləyir.
+    if (multiplayer.connected && /^\/(me|do|try|b)\s/i.test(message.trim())) { multiplayer.sendChat(message.trim()); return; }
+    originalSendChat(message); multiplayer.sendChat(message.trim());
   };
   $('loadBar').style.width = '100%';
 
@@ -209,7 +211,11 @@ async function boot() {
 
   $('btnVoice').onclick = () => multiplayer.toggleVoice();
   $('chatSend').onclick = () => { const i = $('chatInput'); if (i.value.trim()) game.sendChat(i.value); i.value = ''; game.closeChat(); };
-  $('chatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('chatSend').click(); });
+  $('chatInput').addEventListener('keydown', (e) => {
+    // stopPropagation: əks halda eyni Enter pəncərəyə çatıb çatı dərhal yenidən açırdı.
+    if (e.key === 'Enter') { e.stopPropagation(); $('chatSend').click(); }
+    else if (e.key === 'Escape') { e.stopPropagation(); game.closeChat(); }
+  });
   $('chatClose').onclick = () => game.closeChat();
   document.querySelectorAll('#chatBox [data-q]').forEach((b) => { b.onclick = () => { const i = $('chatInput'); i.value = b.dataset.q; i.focus(); }; });
   document.addEventListener('visibilitychange', () => { if (document.hidden && game.mode === 'play') game.save(); });

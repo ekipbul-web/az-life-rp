@@ -12,8 +12,11 @@ const MARKET = [
   { icon: '🥤', name: 'Kola', key: 'cola', price: 2, fx: { thirst: 25, energy: 6 } },
   { icon: '🍫', name: 'Şokolad', key: 'chocolate', price: 2, fx: { hunger: 10, energy: 10 } },
   { icon: '🔋', name: 'Enerji içkisi', key: 'energy_drink', price: 3, fx: { energy: 35, thirst: 10 } },
+  { icon: '🍎', name: 'Quba alması', key: 'apple', price: 1, fx: { hunger: 12, thirst: 8 } },
+  { icon: '🥛', name: 'Ayran', key: 'ayran', price: 2, fx: { thirst: 40 } },
 ];
 const CAYXANA = [
+  { icon: '🫓', name: 'Qutab', key: 'qutab', price: 4, fx: { hunger: 40 } },
   { icon: '🍵', name: 'Armudu çay', key: 'tea', price: 2, fx: { thirst: 25, energy: 12 } },
   { icon: '🍬', name: 'Şəkərbura', key: 'shekerbura', price: 3, fx: { hunger: 20, energy: 8 } },
   { icon: '🥟', name: 'Düşbərə', key: 'dushbara', price: 8, fx: { hunger: 60 } },
@@ -78,6 +81,18 @@ function bankMenu(g) {
         };
         r.appendChild(button);
       });
+      const input = h('input', 'field'); input.type = 'number'; input.min = 1; input.placeholder = 'Məbləğ'; input.style.width = '30vmin';
+      const send = h('button', 'btn small primary', 'Təsdiq et');
+      send.onclick = async () => {
+        const amount = Number(input.value);
+        if (!Number.isInteger(amount) || amount < 1) return UI.toast('Tam məbləğ yaz.', 'err');
+        if (busy) return;
+        busy = true; send.disabled = true;
+        try { applyProfile(g, (await post('/api/profile/bank', { action, amount })).profile); upd(); g.save(); sfx.money(); input.value = ''; status.textContent = 'Əməliyyat tamamlandı.'; }
+        catch (error) { status.textContent = error.message; }
+        finally { busy = false; send.disabled = false; }
+      };
+      r.append(input, send);
       b.appendChild(r);
     };
     row('Nağddan banka yatır:', 'deposit'); row('Bankdan nağd çıxar:', 'withdraw');
@@ -219,7 +234,7 @@ function gas(g) {
     const render = () => {
       const pct = car.fuel / car.spec.tank * 100, cost = Math.ceil((100 - pct) * 3);
       b.innerHTML = `<div class="muted">Bak: ${car.fuel.toFixed(1)} / ${car.spec.tank} L (${Math.round(pct)}%) · Nağd ₼ ${fmt(g.S.cash)}</div>`;
-      if (car.company) {
+      if (car.company || car.spec.policeOnly) {
         b.appendChild(itemRow('⛽', 'Tam doldur', 'Şirkət hesabına', 0, 'Doldur', () => { car.fuel = car.spec.tank; render(); }));
       } else b.appendChild(itemRow('⛽', 'Tam doldur', `Serverdə ödənilir · çatışmayan ${Math.round(100 - pct)}%`, cost, 'Doldur', (button) => {
         if (pct >= 99) return UI.toast('Bak artıq doludur.');
@@ -237,6 +252,7 @@ function taxi(g) {
   UI.openModal('🚕 Taksi Parkı', (b) => {
     if (g.S.job === 'taxi') b.appendChild(itemRow('🛑', 'Növbəni bitir', `Qazanc: ₼ ${fmt(g.S.stats.earned)} (ümumi)`, null, 'Bitir', () => { g.cancelMission(true); UI.toast('Növbə bitdi.'); UI.closeModal(); }));
     else b.appendChild(itemRow('🚕', 'Taksi növbəsinə başla', 'Pulsuz şirkət avtomobili · sürücülük vəsiqəsi lazımdır', null, 'Başla', () => { UI.closeModal(); g.startTaxi(); }));
+    b.appendChild(itemRow('🚐', 'Marşrut taksisi', '5 dayanacaq · hər dayanacaq üçün ödəniş', null, 'Başla', () => { UI.closeModal(); g.startRoute(); }));
     b.appendChild(h('div', 'muted', 'Sərnişini götür, hədəfə apar, məsafəyə görə qazan. Gəlir serverdə təsdiqlənir.'));
   });
 }
@@ -318,7 +334,7 @@ export function openPhone(g) {
     const render = (i) => {
       [...bar.children].forEach((c, k) => c.classList.toggle('on', k === i)); body.innerHTML = '';
       if (i === 0) {
-        const job = S.job === 'taxi' ? 'Taksi (növbədə)' : S.job === 'courier' ? 'Kuryer (növbədə)' : (S.serverJob && S.serverJob !== 'İşsiz' ? S.serverJob : 'İşsiz');
+        const job = S.job === 'taxi' ? 'Taksi (növbədə)' : S.job === 'courier' ? 'Kuryer (növbədə)' : S.job === 'route' ? 'Marşrut (növbədə)' : (S.serverJob && S.serverJob !== 'İşsiz' ? S.serverJob : 'İşsiz');
         const c = h('div', 'idcard'); c.innerHTML = `<div class="ph">${S.look?.gender === 'female' ? '👩' : '🧑'}</div><table><tr><td>Ad Soyad</td><td><b>${esc(S.name)} ${esc(S.surname)}</b></td></tr><tr><td>Yaş</td><td>${esc(S.age)}</td></tr><tr><td>FİN</td><td>${esc(S.fin)}</td></tr><tr><td>Vəsiqə</td><td>${S.license ? 'Var ✔' : 'Yoxdur'}</td></tr><tr><td>İş</td><td>${esc(job)}${S.look?.uniform ? ' 🟢' : ''}</td></tr></table>`;
         body.appendChild(c);
         const k = h('div', 'kv'); k.style.marginTop = '1.4vmin'; k.innerHTML = `<span>Gediş sayı</span><b>${S.stats.rides}</b><span>Çatdırılan bağlama</span><b>${S.stats.parcels}</b><span>Ümumi qazanc</span><b>₼ ${fmt(S.stats.earned)}</b>`; body.appendChild(k);
