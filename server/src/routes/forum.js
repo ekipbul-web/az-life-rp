@@ -1,5 +1,5 @@
 import { pool, HttpError } from '../db.js';
-import { requireAuth, wrap } from '../auth.js';
+import { requireAuth, wrap, rateLimit, verifyToken } from '../auth.js';
 
 const ADMIN_ROLES = new Set(['Project Management','Curator of the Project','Deputy Curator of the Project','Technical Administrator','Chief Administrator','Deputy Chief Administrator','Senior Administrator','Server Administrator','Junior Administrator','Admin Assistent']);
 const LEADER_ROLES = new Set(['LSPD Leader of the Organization','EMS Leader of the Organization','News Leader of the Organization','LSPD Deputy Leader of the Organization','EMS Deputy Leader of the Organization','News Deputy Leader of the Organization']);
@@ -23,7 +23,19 @@ async function topicRows(serverId,where='',params=[]) {
   return r.rows;
 }
 
+// Açıq marşrutlarda tokeni varsa oxuyur (məs. "iştirak edirəm" vəziyyəti üçün).
+function viewerId(req){
+  try{const p=verifyToken(String(req.headers.authorization||'').replace(/^Bearer /,''));return p.serverId===req.serverId?p.sub:null;}catch{return null;}
+}
+const writeLimit=rateLimit({windowMs:60_000,max:12,message:'Çox tez-tez yazırsan. Bir dəqiqə gözlə.',key:(req)=>`${req.serverId}|${req.player.sub}`});
+async function requireTopic(req,topicId){
+  const r=await pool.query('SELECT * FROM forum_topics WHERE id=$1 AND server_id=$2',[topicId,req.serverId]);
+  if(!r.rowCount) throw new HttpError(404,'Mövzu tapılmadı.');
+  return r.rows[0];
+}
+
 export function registerForumRoutes(app,{live}) {
+  app.get('/api/forum/topics/:id',wrap(async(req,res)=>res.json({topic:await requireTopic(req,id(req.params.id))})));
   app.get('/api/forum/topics',wrap(async(req,res)=>{
     const category=str(req.query.category,32);
     const rows=await topicRows(req.serverId,category&&category!=='all'?'t.category=$2':'',category&&category!=='all'?[category]:[]);
@@ -35,7 +47,7 @@ export function registerForumRoutes(app,{live}) {
     const rows=await topicRows(req.serverId,'(t.title ILIKE $2 OR t.body ILIKE $2) AND ($3::text IS NULL OR t.category=$3)',[`%${q}%`,str(req.query.category,32)||null]);
     res.json({topics:rows});
   }));
-  app.post('/api/forum/topics',requireAuth,wrap(async(req,res)=>{
+  app.post('/api/forum/topics',requireAuth,writeLimit,wrap(async(req,res)=>{
     await sanctionCheck(req.player.sub);
     const category=str(req.body?.category,32),title=str(req.body?.title,120),body=str(req.body?.body,5000);
     if(!CATEGORIES.has(category)||title.length<5||body.length<10) throw new HttpError(400,'Kateqoriya, başlıq və açıqlama düzgün doldurulmalıdır.');
@@ -48,11 +60,11 @@ export function registerForumRoutes(app,{live}) {
     res.status(201).json({topic:r.rows[0]});
   }));
   app.get('/api/forum/topics/:id/replies',wrap(async(req,res)=>{
-    const topicId=id(req.params.id);
+    const topicId=id(req.params.id); await requireTopic(req,topicId);
     const r=await pool.query('SELECT r.* FROM forum_replies r WHERE r.topic_id=$1 ORDER BY r.created_at',[topicId]);
     res.json({replies:r.rows});
   }));
-  app.post('/api/forum/topics/:id/replies',requireAuth,wrap(async(req,res)=>{
+  app.post('/api/forum/topics/:id/replies',requireAuth,writeLimit,wrap(async(req,res)=>{
     await sanctionCheck(req.player.sub);
     const topicId=id(req.params.id),body=str(req.body?.body,3000);
     if(body.length<1) throw new HttpError(400,'Cavab boş ola bilməz.');
@@ -70,8 +82,9 @@ export function registerForumRoutes(app,{live}) {
     const t=q.rows[0]; if(!canModerate(req,t)) throw new HttpError(403,'Bu mövzunu idarə etməyə icazən yoxdur.');
     const status=str(req.body?.status,32)||t.status;
     const title=str(req.body?.title,120)||t.title,body=str(req.body?.body,5000)||t.body;
+    if(!['open','pending_review','on_consideration','approved','rejected','important','interesting'].includes(status)) throw new HttpError(400,'Status düzgün deyil.');
     const locked=typeof req.body?.is_locked==='boolean'?req.body.is_locked:t.is_locked;
-    const note=str(req.body?.decision_note,1000);
+    const note=req.body?.decision_note===undefined?t.decision_note:str(req.body.decision_note,1000);
     const r=await pool.query('UPDATE forum_topics SET status=$2,title=$3,body=$4,is_locked=$5,decision_note=$6,updated_at=NOW() WHERE id=$1 AND server_id=$7 RETURNING *',[topicId,status,title,body,locked,note,req.serverId]);
     await audit(req,'topic_moderated',String(topicId),{status,is_locked:locked});
     res.json({topic:r.rows[0]});
@@ -101,7 +114,7 @@ export function registerForumRoutes(app,{live}) {
     const r=await pool.query(`SELECT e.*,p.username AS author_name,COUNT(r.player_id)::int AS attendees,
       BOOL_OR(r.player_id=$1) AS attending FROM forum_events e LEFT JOIN players p ON p.id=e.created_by
       LEFT JOIN forum_event_rsvps r ON r.event_id=e.id WHERE e.server_id=$2 AND e.starts_at>NOW()-INTERVAL '1 day'
-      GROUP BY e.id,p.username ORDER BY e.starts_at LIMIT 30`,[req.player?.sub||null,req.serverId]);
+      GROUP BY e.id,p.username ORDER BY e.starts_at LIMIT 30`,[viewerId(req),req.serverId]);
     res.json({events:r.rows.map(x=>({...x,attending:Boolean(x.attending)}))});
   }));
   app.post('/api/forum/events',requireAuth,wrap(async(req,res)=>{
@@ -111,7 +124,9 @@ export function registerForumRoutes(app,{live}) {
     const r=await pool.query('INSERT INTO forum_events(server_id,created_by,title,description,starts_at,location) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',[req.serverId,req.player.sub,title,description,starts.toISOString(),location]); await audit(req,'event_created',String(r.rows[0].id)); res.status(201).json({event:r.rows[0]});
   }));
   app.post('/api/forum/events/:id/rsvp',requireAuth,wrap(async(req,res)=>{
-    const eventId=id(req.params.id),exists=await pool.query('SELECT 1 FROM forum_event_rsvps WHERE event_id=$1 AND player_id=$2',[eventId,req.player.sub]);
+    const eventId=id(req.params.id);
+    if(!(await pool.query('SELECT 1 FROM forum_events WHERE id=$1 AND server_id=$2',[eventId,req.serverId])).rowCount) throw new HttpError(404,'Tədbir tapılmadı.');
+    const exists=await pool.query('SELECT 1 FROM forum_event_rsvps WHERE event_id=$1 AND player_id=$2',[eventId,req.player.sub]);
     if(exists.rowCount) await pool.query('DELETE FROM forum_event_rsvps WHERE event_id=$1 AND player_id=$2',[eventId,req.player.sub]);
     else await pool.query('INSERT INTO forum_event_rsvps(event_id,player_id) VALUES($1,$2)',[eventId,req.player.sub]);
     res.json({attending:!exists.rowCount});
@@ -139,6 +154,7 @@ export function registerForumRoutes(app,{live}) {
     if(reason.length<10) throw new HttpError(400,'Şikayət səbəbi ən azı 10 simvol olmalıdır.');
     if(evidence&&!/^https:\/\//i.test(evidence)) throw new HttpError(400,'Sübut linki HTTPS olmalıdır.');
     const reported= str(req.body?.username,24) ? await pool.query('SELECT id FROM players WHERE lower(username)=lower($1)',[str(req.body?.username,24)]) : null;
+    if(req.body?.topic_id) await requireTopic(req,id(req.body.topic_id));
     const r=await pool.query('INSERT INTO forum_reports(server_id,reporter_id,reported_player_id,topic_id,reason,evidence_url) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',[req.serverId,req.player.sub,reported?.rows[0]?.id||null,req.body?.topic_id?id(req.body.topic_id):null,reason,evidence||null]);
     await audit(req,'report_created',String(r.rows[0].id));res.status(201).json({report:r.rows[0]});
   }));

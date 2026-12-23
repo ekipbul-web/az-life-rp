@@ -233,9 +233,9 @@ export function registerProfileRoutes(app, { live }) {
     const me = live.get(req.serverId, req.player.sub);
     if (!live.isPresent(me, req.body.to, 16)) throw new HttpError(400, 'Gəlir almaq üçün təyinat nöqtəsində olmalısan.');
     await ensureProfile(req.player.sub);
-    if (kind === 'taxi') {
+    if (kind !== 'courier') {
       const lic = await pool.query('SELECT has_license FROM player_profiles WHERE player_id=$1', [req.player.sub]);
-      if (!lic.rows[0].has_license) throw new HttpError(403, 'Taksi üçün sürücülük vəsiqəsi lazımdır.');
+      if (!lic.rows[0].has_license) throw new HttpError(403, 'Bu iş üçün sürücülük vəsiqəsi lazımdır.');
     }
     const r = await pool.query(`UPDATE player_profiles SET cash=cash+$2,
         job_earned_today=CASE WHEN job_earned_day=CURRENT_DATE THEN job_earned_today+$2 ELSE $2 END,
