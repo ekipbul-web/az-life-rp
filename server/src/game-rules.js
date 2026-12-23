@@ -63,7 +63,10 @@ export const MISSION_ROUTES = {
     { title: 'Polis bölməsinə hesabat ver', x: POIS.police.x, z: POIS.police.z },
     { title: 'Dənizkənarı Bulvarda patrul et', x: 0, z: -128 },
     { title: 'Azadlıq prospektində yol nəzarəti', x: -39, z: 39 },
-    { title: 'Polis bölməsinə qayıt', x: POIS.police.x, z: POIS.police.z }
+    { title: 'Polis bölməsinə qayıt', x: POIS.police.x, z: POIS.police.z },
+    { title: 'Nizami küçəsində yol hərəkətinə nəzarət et', x: -39, z: -39 },
+    { title: 'Avtosalon ətrafını yoxla', x: 39, z: -117 },
+    { title: 'Polis bölməsinə hesabat ver', x: 62, z: 50 }
   ],
   Həkim: [
     { title: 'Təcili yardım çağırışını qəbul et', x: POIS.hospital.x, z: POIS.hospital.z },
@@ -71,7 +74,10 @@ export const MISSION_ROUTES = {
     { title: 'Xəstəni xəstəxanaya çatdır', x: POIS.hospital.x, z: POIS.hospital.z },
     { title: 'Çağırışı qəbul et', x: POIS.hospital.x, z: POIS.hospital.z },
     { title: 'Bulvarda huşunu itirən şəxsə yardım et', x: 40, z: -128 },
-    { title: 'Xəstəni xəstəxanaya çatdır', x: POIS.hospital.x, z: POIS.hospital.z }
+    { title: 'Xəstəni xəstəxanaya çatdır', x: POIS.hospital.x, z: POIS.hospital.z },
+    { title: 'Avtosalon yaxınlığında çağırışa get', x: 39, z: -117 },
+    { title: 'Marketin qarşısında ilk yardım göstər', x: -94, z: -28 },
+    { title: 'Xəstəxanaya qayıt', x: -16, z: 28 }
   ],
   Xəbər: [
     { title: 'Kanaldan tapşırıq al', x: POIS.news.x, z: POIS.news.z },
@@ -79,7 +85,10 @@ export const MISSION_ROUTES = {
     { title: 'Studiyaya materialı çatdır', x: POIS.news.x, z: POIS.news.z },
     { title: 'Tapşırıq al', x: POIS.news.x, z: POIS.news.z },
     { title: 'Bulvarda canlı yayım hazırla', x: -40, z: -128 },
-    { title: 'Studiyaya qayıt', x: POIS.news.x, z: POIS.news.z }
+    { title: 'Studiyaya qayıt', x: POIS.news.x, z: POIS.news.z },
+    { title: 'Bankın qarşısından reportaj hazırla', x: 16, z: -28 },
+    { title: 'Polis bölməsindən müsahibə al', x: 62, z: 50 },
+    { title: 'Studiyaya qayıt', x: 94, z: 50 }
   ]
 };
 export const MISSION_RADIUS = 10;
@@ -100,6 +109,7 @@ export function missionForStep(job, step) {
 // ---------- iş gəlirləri (taksi / kuryer) ----------
 export const JOB_RULES = {
   taxi: { minDistance: 100, maxDistance: 320, cooldown: 20, fare: (d) => Math.round(7 + d * 0.11), dailyCap: 4000 },
+  route: { minDistance: 50, maxDistance: 120, cooldown: 4, fare: (d) => Math.round(10 + d * 0.15), dailyCap: 3000 },
   courier: { minDistance: 8, maxDistance: 300, cooldown: 8, fare: (d) => Math.round(12 + d * 0.17), dailyCap: 3000 }
 };
 export function jobFare(kind, from, to) {
@@ -128,6 +138,7 @@ export const RP_PURCHASES = {
   chocolate: { price: 2, effects: { hunger: 10, energy: 10 } }, energy_drink: { price: 3, effects: { energy: 35, thirst: 10 } },
   tea: { price: 2, effects: { thirst: 25, energy: 12 } }, shekerbura: { price: 3, effects: { hunger: 20, energy: 8 } },
   dushbara: { price: 8, effects: { hunger: 60 } }, plov: { price: 9, effects: { hunger: 75 } }, kebab: { price: 11, effects: { hunger: 80, energy: 5 } },
+  apple: { price: 1, effects: { hunger: 12, thirst: 8 } }, ayran: { price: 2, effects: { thirst: 40 } }, qutab: { price: 4, effects: { hunger: 40 } },
   treatment: { price: 25, effects: { health: 100 } }, license: { price: 60, effects: {} }
 };
 export const RESPAWN_FEE = 40;

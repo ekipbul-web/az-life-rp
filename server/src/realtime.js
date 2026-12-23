@@ -235,6 +235,14 @@ export function attachRealtime(httpServer, { jwtSecret, allowedOrigins = [], han
     p.lastChat = now;
     const text = sanitizeChatText(msg.text, 160);
     if (!text) return;
+    // RP əmrləri (/me /do /try /b) otaqdakı hər kəsə yayılır; /try nəticəsini server seçir.
+    const rp = text.match(/^\/(me|do|try|b)\s+(.+)/i);
+    if (rp) {
+      if (p.mutedUntil > now) return send(ws, { type: 'error', message: 'Çatda müvəqqəti susdurulmusan.' });
+      if (CHAT_FILTER.test(rp[2])) return send(ws, { type: 'error', message: 'Mesaj qaydalarına uyğun deyil.' });
+      broadcastRoom(p, { type: 'rp', id: p.id, name: p.name, kind: rp[1].toLowerCase(), text: rp[2], ok: Math.random() < 0.5 }, { includeSelf: true });
+      return;
+    }
     if (text.startsWith('/')) {
       try {
         const reply = await handleCommand?.({ player: p, text, live });
