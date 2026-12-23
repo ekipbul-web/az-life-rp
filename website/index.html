@@ -41,12 +41,17 @@ section{padding:86px 0}.section-head{margin-bottom:30px}.kicker{letter-spacing:.
 .forum-band{border-radius:12px;padding:38px;border-color:#344a65;background:radial-gradient(ellipse at 100% 0,#1c4165 0,transparent 45%),linear-gradient(120deg,#121d2b,#0a1018)}.forum-band h2{font-size:30px;letter-spacing:-.04em}.forum-link{border-radius:7px;background:#e9f1fa;transition:transform .2s}.forum-link:hover{transform:translateY(-2px)}
 footer{border-color:#ffffff12;padding:32px 0}.foot strong{letter-spacing:.1em}
 @media(max-width:760px){.hero{padding:65px 0 60px}.hero-grid{gap:28px}.visual{height:280px}.visual .bridge{top:75px}.section-head{margin-bottom:22px}section{padding:62px 0}}
+.steps{padding-left:22px;max-width:680px}.steps li{margin:0 0 14px;color:var(--muted)}.steps b{color:var(--text)}
+details{border-bottom:1px solid var(--line);padding:14px 0;max-width:680px}summary{cursor:pointer;font-weight:700}details p{color:var(--muted)}
+.server{margin:0}section{scroll-margin-top:90px}:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+@media(max-width:760px){.nav{flex-wrap:wrap;height:auto;padding:12px 0;gap:8px}.links{display:flex;order:3;width:100%;overflow-x:auto;white-space:nowrap;gap:18px}.brand-logo{width:42px;height:42px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
 </style>
 </head>
 <body>
 <header><div class="wrap nav">
 <a class="brand" href="#top"><img class="brand-logo" src="/aze-life-rp-logo.svg" alt="AZE Life RP logo"><div>AZE LIFE RP<small>ROLEPLAY COMMUNITY</small></div></a>
-<nav class="links"><a href="#sunucular">Sunucular</a><a href="#ozellikler">Özellikler</a><a href="#yenilikler">Son yenilikler</a><a href="#forum">Forum</a></nav>
+<nav class="links"><a href="#sunucular">Sunucular</a><a href="#ozellikler">Özellikler</a><a href="#yenilikler">Son yenilikler</a><a href="#basla">Nasıl başlanır</a><a href="#forum">Forum</a></nav>
 <a class="nav-cta" href="#forum">Topluluğa katıl ↗</a>
 </div></header>
 <main id="top">
@@ -77,7 +82,28 @@ footer{border-color:#ffffff12;padding:32px 0}.foot strong{letter-spacing:.1em}
 <article class="update"><div class="num">05</div><div><h3>Çok oyunculu araç senkronizasyonu</h3><p>Araç hareketlerinin oyuncular arasında eşleştirilmesi geliştirildi.</p></div></article>
 <article class="update"><div class="num">06</div><div><h3>Yönetim ve organizasyon sistemi</h3><p>Yetki seviyeleri, organizasyon liderleri ve moderasyon komutları.</p></div></article>
 </div></div></section>
+<section id="status"><div class="wrap"><div class="section-head"><h2>Sunucu durumu</h2><p>Her dakika yenilenir.</p></div><div class="servers"><p class="server" id="st-az1">AZ#1: kontrol ediliyor…</p><p class="server" id="st-tr1">TR#1: kontrol ediliyor…</p></div></div></section>
+<section id="basla"><div class="wrap"><div class="section-head"><h2>Nasıl başlanır?</h2></div><ol class="steps">
+<li><b>Hesap aç.</b> Forumda sunucunu seçip kayıt ol; aynı hesapla oyuna girersin.</li>
+<li><b>Karakterini yarat.</b> Ad, soyad, görünüm ve kıyafetini seç.</li>
+<li><b>Ehliyet al.</b> Vatandaş Hizmetleri’nde 60 ₼. Sonra taksi ve minibüs hattında çalışabilirsin.</li>
+<li><b>Bir ekibe katıl.</b> Polis, EMS veya News’a telefondan başvur.</li></ol>
+<h3>Sık sorulanlar</h3>
+<details><summary>AZ#1 ve TR#1 hesabı aynı mı?</summary><p>Hayır. Her sunucunun hesabı, parası ve ilerlemesi ayrıdır.</p></details>
+<details><summary>Android sürümü ne zaman?</summary><p>İndirme bağlantısı henüz yayında değil. Duyurular forumda paylaşılır.</p></details></div></section>
 <section id="forum"><div class="wrap"><div class="forum-band"><div><div class="kicker">Resmî topluluk alanı</div><h2>Forumda söz senin.</h2><p>Yönetim ve liderlik başvuruları, oyuncu veya yönetici şikâyetleri, teknik destek konuları ve sunucuya özel tartışmalar için forum merkezimizi ziyaret et.</p></div><a class="forum-link" href="https://aze-life-rp-forum.onrender.com" target="_blank" rel="noopener">Foruma katıl ↗</a></div></div></section>
 </main>
 <footer><div class="wrap foot"><strong>AZE LIFE RP</strong><span>© 2026 AZE Life RP. Tüm hakları saklıdır.</span><span>AZ#1 · TR#1</span></div></footer>
+<script>
+async function status(id){
+  const el=document.getElementById('st-'+id),name=id.toUpperCase().replace('1','#1');
+  try{
+    const r=await fetch('https://az-life-rp-api.onrender.com/health',{headers:{'X-Game-Server':id},signal:AbortSignal.timeout(20000)});
+    const d=await r.json();
+    el.textContent=name+(d.ok?': 🟢 açık, '+d.online+' oyuncu çevrim içi':': 🔴 şu an kapalı');
+  }catch{el.textContent=name+': durum alınamadı';}
+}
+const refresh=()=>['az1','tr1'].forEach(status);
+refresh();setInterval(()=>{if(!document.hidden)refresh()},60000);
+</script>
 </body></html>
