@@ -1,3 +1,11 @@
+## 2026-12-23
+- Yeni iş: marşrut taksisi; hər fraksiyaya 3 yeni missiya; 3 yeni yemək; bankda istənilən məbləğ.
+- Düzəldildi: patrul maşınına yanacaq doldurmaq oyunçudan pul tuturdu.
+- Forum: mövzular yuxarıda, mobil kateqoriya zolağı. Sayt: mobil menyu, başlanğıc bələdçisi, SSS.
+- Düzəldildi: multiplayer-də /me /do /try /b; çatda Enter pəncərəni yenidən açırdı; dondurulmuş oyunçunun maşını.
+- Forum: köhnə mövzular açılmırdı; redaktə statusu dəyişirdi; "iştirak edirəm" görünmürdü; server dəyişəndə köhnə məlumat qalırdı; axtarış yarışı; spam limiti.
+- Yeni: oyunçuların başı üstündə nitq balonu; saytda canlı server statusu; Escape ilə pəncərə bağlama.
+
 # Changelog
 
 ## 3.0.0 — Driving & Vehicle Control Update
