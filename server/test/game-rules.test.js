@@ -18,3 +18,13 @@ test('map bounds reject positions outside the playable area', () => {
   assert.equal(isInsideMap(62, 50), true);
   assert.equal(isInsideMap(1000, 50), false);
 });
+
+import { jobFare, MISSION_ROUTES, MAP_BOUNDS } from '../src/game-rules.js';
+test('route job pays between stops and missions stay inside the map', () => {
+  assert.equal(jobFare('route', { x: 39, z: 39 }, { x: 39, z: -39 }).fare, 22);
+  assert.equal(jobFare('route', { x: 39, z: 39 }, { x: 39, z: 39 }), null);
+  for (const r of Object.values(MISSION_ROUTES)) {
+    assert.equal(r.length, 9);
+    for (const m of r) assert.ok(isInsideMap(m.x, m.z) && MAP_BOUNDS);
+  }
+});
