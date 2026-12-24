@@ -272,7 +272,7 @@ export function buildWorld(scene, env) {
       } else if (kind === 'gas') {
         const canopy = new THREE.Mesh(new THREE.BoxGeometry(24, 0.6, 12), new THREE.MeshStandardMaterial({ color: 0xe53935, roughness: 0.5 }));
         canopy.position.set(lx, SIDEWALK_H + 5.6, lz); canopy.castShadow = true; scene.add(canopy);
-        const cp = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.2), new THREE.MeshBasicMaterial({ map: T.makeSign('YANACAQ', '', '#b71c1c', '#ffffff') }));
+        const cp = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.2), new THREE.MeshBasicMaterial({ map: T.makeSign(t('YANACAQ'), '', '#b71c1c', '#ffffff') }));
         cp.position.set(lx, SIDEWALK_H + 5.6, lz + 6.05); scene.add(cp);
         const cp2 = cp.clone(); cp2.position.z = lz - 6.05; cp2.rotation.y = Math.PI; scene.add(cp2);
         for (const [ox, oz] of [[-11, -5], [11, -5], [-11, 5], [11, 5]]) {
@@ -318,6 +318,22 @@ export function buildWorld(scene, env) {
     for (let a = 0; a < 6; a++) { const ang = a / 6 * Math.PI * 2 + 0.3; benchSpots.push([cx + Math.cos(ang) * 18, cz + Math.sin(ang) * 18, ang + Math.PI / 2]); }
     flagPole(cx - 22, cz + 24, 11);
     poi('tower', 'landmark', cx, cz + 17.5, 'Qız Qalası', 0xffd54f, '🏰', 3.5);
+    const box = (w, h, d, color, x, y, z, ry = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color })); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = true; scene.add(m); return m; };
+    [-75, -50, -25, 25, 50, 75].forEach((x, i) => {
+      box(8, 4, 6, [0xd7a86e, 0x9fb7c9, 0xc9b1d9, 0xb8cfa0, 0xd99a8b, 0xe0d28a][i], x, 2, 122); box(9, 0.6, 7, 0x8b3a2f, x, 4.3, 122); box(1.4, 2.4, 0.2, 0x4a2f1b, x, 1.2, 118.9);
+      addCol(x - 4, x + 4, 119, 125);
+      poi(`house:${i + 1}`, 'home', x, 117, `Ev #${i + 1}`, 0xba68c8, '🏠', 2.5);
+    });
+    for (let i = 0; i < 5; i++) {
+      box(1.6, 1.1, 1.4, 0x77706a, -133 + i * 1.6, 0.5, 103, i); // daşlar
+      box(0.5, 3, 0.5, 0x6b4423, 126 + i * 2, 1.5, 104); box(1.8, 1.8, 1.8, 0x2f7d32, 126 + i * 2, 3.6, 104, i); // ağaclar
+      box(0.6, 0.6, 5, 0xc9a227, -4 + i * 2, 0.3, 129); // əkin
+    }
+    box(3, 0.2, 6, 0x8b6b45, -70, 0.1, -139); // körpü taxtası
+    poi('desk:loan', 'service', 20, -28, 'Kredit və maaş', 0x26c6da, '💼', 2.5);
+    poi('desk:bail', 'service', 67, 50, 'Girov', 0x9e9e9e, '⚖', 2.5);
+    for (const [id, x, z, label, color, icon] of [['fishing', -70, -136, 'Balıq ovu', 0x29b6f6, '🎣'], ['mining', -130, 100, 'Mədən', 0x8d6e63, '⛏'], ['lumber', 130, 100, 'Odun sahəsi', 0x66bb6a, '🪓'], ['farming', 0, 125, 'Ferma', 0xc0ca33, '🌾']]) poi(id, 'job', x, z, label, color, icon);
+    for (const [job, icon, stops] of [['truck', '🚚', [[39, -117], [-39, 39], [39, 0]]], ['bus', '🚌', [[-39, -39], [0, -49], [-40, -128], [40, -128]]], ['garbage', '🗑', [[0, -128], [39, -117], [39, 0], [0, -49]]]]) stops.forEach(([x, z], i) => poi(`work:${job}:${i}`, 'job', x + i % 2, z + (job === 'bus' ? 2 : job === 'truck' ? -2 : 0), `${icon} Dayanacaq ${i + 1}`, 0xffffff, icon, 2.5));
     world.landmarkTower = { x: cx, z: cz };
   }
 

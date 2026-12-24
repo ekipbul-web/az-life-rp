@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { models } from './assets.js';
 import * as T from './assets.js';
+import { t } from './locale.js';
 
 export const CAR_SPECS = {
   modern: { id: 'modern', key: 'carModern', name: 'Modern Sedan', desc: 'Rahat, sürətli, müasir.', s: 2.4, minY: -0.3077, price: 3500, maxSpeed: 42, accel: 10.5, brake: 24, wheelBase: 2.8, tank: 55, roofY: 1.48, roofZ: -0.5 },
@@ -41,7 +42,7 @@ export class Car {
   }
   place(x, z, h = 0) { this.pos.set(x, 0, z); this.h = h; this.obj.rotation.y = h; this.speed = 0; this.slip = 0; }
   addRoofSign(text) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.26, 0.34), new THREE.MeshBasicMaterial({ map: T.makeSign(text, '', '#f5c400', '#1a1a1a') }));
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.26, 0.34), new THREE.MeshBasicMaterial({ map: T.makeSign(t(text), '', '#f5c400', '#1a1a1a') }));
     m.position.set(0, this.spec.roofY + 0.15, this.spec.roofZ); this.obj.add(m);
     this.roofSign = m;
   }

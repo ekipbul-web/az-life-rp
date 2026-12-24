@@ -81,6 +81,9 @@ input, textarea { font:inherit; color:#fff; background:rgba(255,255,255,.08); bo
 #modalPanel { width:min(92vw,640px); max-height:92vh; overflow-y:auto; touch-action:pan-y; }
 .mhead { display:flex; justify-content:space-between; align-items:center; gap:1vmin; margin-bottom:1.2vmin; }
 .mhead h2 { margin:0; } .mhead .x { min-height:36px; }
+.tr4 { position:absolute; right:max(1.4vmin, env(safe-area-inset-right)); top:calc(1.4vmin + 3 * (clamp(40px,9vmin,60px) + 1vmin)); width:clamp(40px,9vmin,60px); height:clamp(40px,9vmin,60px); }
+.tr5 { position:absolute; right:calc(max(1.4vmin, env(safe-area-inset-right)) + clamp(40px,9vmin,60px) + 1vmin); top:calc(1.4vmin + clamp(40px,9vmin,60px) + 1vmin); width:clamp(40px,9vmin,60px); height:clamp(40px,9vmin,60px); }
+.tr6 { position:absolute; right:calc(max(1.4vmin, env(safe-area-inset-right)) + clamp(40px,9vmin,60px) + 1vmin); top:calc(1.4vmin + 2 * (clamp(40px,9vmin,60px) + 1vmin)); width:clamp(40px,9vmin,60px); height:clamp(40px,9vmin,60px); }
 .item { display:flex; align-items:center; gap:1.4vmin; padding:1.1vmin; border-radius:12px; background:rgba(255,255,255,.06); margin:.8vmin 0; }
 .item .ic { font-size:1.9em; width:1.6em; text-align:center; } .item .tx { flex:1; } .item .tx b { display:block; } .item .tx span { opacity:.65; font-size:.85em; }
 .item .pr { font-weight:800; color:#9ef7a5; white-space:nowrap; }

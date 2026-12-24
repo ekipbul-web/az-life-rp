@@ -9,6 +9,8 @@ import { spawnPeds, spawnTraffic, addBubble, updateBubbles, PED_LINES } from './
 import { input, consume } from './input.js';
 import * as UI from './ui.js';
 import { initAudio, engine, horn, setVolume, sfx } from './audio.js';
+import { playerMenu } from './physical.js';
+import { goDown } from './ems.js';
 import { handlePOI, openPhone, applyProfile } from './rp.js';
 
 const SAVE_KEY = 'azerplife_save_v1', SET_KEY = 'azerplife_settings_v1';
@@ -46,7 +48,7 @@ export class Game {
     this.cam = { yaw: 0.6, pitch: 0.35, pos: new THREE.Vector3(0, 20, 60), look: new THREE.Vector3() };
     this.player = { char: null, heading: 0, speed: 0, car: null };
     this.cars = []; this.companyCar = null; this.mission = null; this.target = null; this.targetMarker = null;
-    this.nearPOI = null; this.nearCar = null; this.nearPed = null;
+    this.adm = {}; this.nearPOI = null; this.nearCar = null; this.nearPed = null;
     this.hudTimer = 0; this.saveTimer = 0; this.fuelWarned = false;
     this.weatherTimer = 0; this.weatherIndex = 0; this.env.setWeather('clear');
     this.peds = spawnPeds(this.scene, this.world, this.settings.quality === 'low' ? 12 : 20);
@@ -324,6 +326,8 @@ export class Game {
   // ---------- needs ----------
   updateNeeds(dt) {
     const S = this.S, running = !this.player.car && this.player.speed > 3.5;
+    if (this.downed) { S.health = 0; return; }
+    if (this.adm.god) { Object.assign(S, { health: 100, hunger: 100, thirst: 100, energy: 100 }); return; }
     S.hunger = clamp(S.hunger - dt * 0.05, 0, 100);
     S.thirst = clamp(S.thirst - dt * 0.07, 0, 100);
     S.energy = clamp(S.energy - dt * (running ? 0.16 : 0.035), 0, 100);
@@ -333,18 +337,7 @@ export class Game {
     const low = S.hunger < 15 ? 'Çox acsan! 🍞' : S.thirst < 15 ? 'Çox susamısan! 💧' : S.energy < 12 ? 'Yorğunsan, evə get yat. ⚡' : null;
     if (low && this.t - (this.lastLowWarn || 0) > 25) { this.lastLowWarn = this.t; UI.toast(low, 'err'); }
   }
-  faint() {
-    if (this.fainting) return; this.fainting = true;
-    this.cancelMission(true); this.cancelFactionMission(true);
-    this.fadeThen(() => {
-      const S = this.S, p = this.player;
-      if (p.car) this.exitCar(true);
-      const poi = this.world.pois.find((q) => q.id === 'hospital');
-      p.char.root.position.set(poi.x, 0.15, poi.z + 2); p.heading = 0;
-      const fee = Math.min(S.cash, 40); S.cash -= fee; post('/api/profile/respawn').then((o) => applyProfile(this, o.profile)).catch(() => {}); S.health = 55; S.hunger = Math.max(S.hunger, 40); S.thirst = Math.max(S.thirst, 40); S.energy = Math.max(S.energy, 40);
-      UI.toast(`Huşunu itirdin. Xəstəxanada ayıldın (müalicə ₼ ${fee}).`, 'err'); this.fainting = false;
-    }, '🏥 Huşunu itirdin…');
-  }
+  faint() { goDown(this); }
 
   // ---------- cars ----------
   carFree(c) { return !c.driven; }
@@ -355,7 +348,7 @@ export class Game {
   }
   enterCar(c) {
     const S = this.S;
-    if (!S.license) { UI.toast('Sürücülük vəsiqən yoxdur! Vətəndaş Xidmətindən al.', 'err'); return; }
+    if (!S.license && !c.admin) { UI.toast('Sürücülük vəsiqən yoxdur! Vətəndaş Xidmətindən al.', 'err'); return; }
     if (c.company && !['taxi', 'route'].includes(S.job)) { UI.toast('Bu şirkət taksisidir. Taksi Parkından növbəyə başla.', 'err'); return; }
     const p = this.player; p.car = c; c.driven = true; p.char.root.visible = false; p.speed = 0;
     this.headlights.forEach((l, i) => { c.obj.add(l); l.position.set(i ? 0.6 : -0.6, 0.7, 2.2); l.target.position.set(i ? 0.6 : -0.6, 0, 14); c.obj.add(l.target); });
@@ -431,7 +424,7 @@ export class Game {
 
     if (this.mode === 'play') this.hour = (this.hour + dt / 60) % 24; // 1 real second = 1 game minute
     this.weatherTimer += dt;
-    if (this.weatherTimer >= 240) {
+    if (this.weatherTimer >= 240 && !this.weatherLocked) {
       this.weatherTimer = 0;
       this.weatherIndex = (this.weatherIndex + 1) % 3;
       const weather = ['clear', 'cloudy', 'rain'][this.weatherIndex];
@@ -469,14 +462,14 @@ export class Game {
       if (!consume(k)) continue;
       if (blocked) { if (k === 'back') { if (this.chatOpen) this.closeChat(); else UI.closeModal(); } continue; }
       if (k === 'interact') this.doInteract();
-      else if (k === 'enter') { if (p.car) this.exitCar(); else { const c = this.findNearCar(); if (c) this.enterCar(c); else UI.toast('Yaxında maşın yoxdur.'); } }
+      else if (k === 'enter' && !this.adm.cuffed) { if (p.car) this.exitCar(); else { const c = this.findNearCar(); if (c) this.enterCar(c); else UI.toast('Yaxında maşın yoxdur.'); } }
       else if (k === 'emote' && !p.car) { p.char.wave(); window.__multiplayer?.sendEmote(); }
       else if (k === 'chat') this.openChat();
       else if (k === 'phone') openPhone(this);
       else if (k === 'horn' && p.car) { this._hornUntil = this.t + 0.28; }
       else if (k === 'back') openPhone(this);
     }
-    const inp = blocked ? { mx: 0, my: 0, gas: false, brake: false, run: false, handbrake: false, horn: false } :
+    const inp = blocked || this.downed ? { mx: 0, my: 0, gas: false, brake: false, run: false, handbrake: false, horn: false } :
       { mx: input.moveX, my: input.moveY, gas: !!input.held.gas, brake: !!input.held.brake, run: !!(input.held.run || input.runToggle), handbrake: !!input.held.handbrake, horn: !!input.held.horn };
     // camera look
     const sens = 0.0055 * this.settings.sens;
@@ -508,13 +501,13 @@ export class Game {
     const dx = fx * inp.my + rx * inp.mx, dz = fz * inp.my + rz * inp.mx;
     const mag = Math.min(1, Math.hypot(inp.mx, inp.my));
     const exhausted = this.S.energy <= 0;
-    const target = mag * (inp.run && !exhausted ? 5.0 : 2.2) * (exhausted ? 0.6 : 1);
+    const target = (this.adm.cuffed ? 0 : mag) * (inp.run && !exhausted ? 5.0 : 2.2) * (exhausted ? 0.6 : 1) * (this.adm.speed || 1);
     p.speed += (target - p.speed) * Math.min(1, dt * 10);
     const pos = c.root.position;
-    if (mag > 0.05) {
+    if (mag > 0.05 && !this.adm.cuffed) {
       const want = Math.atan2(dx, dz); p.heading += wrap(want - p.heading) * Math.min(1, dt * 12);
       pos.x += Math.sin(p.heading) * p.speed * dt; pos.z += Math.cos(p.heading) * p.speed * dt;
-      const r = w.resolveCircle(pos.x, pos.z, 0.38); pos.x = r.x; pos.z = r.z;
+      if (!this.adm.noclip) { const r = w.resolveCircle(pos.x, pos.z, 0.38); pos.x = r.x; pos.z = r.z; }
     } else p.speed = 0;
     const gh = w.groundHeight(pos.x, pos.z); pos.y += (gh - pos.y) * Math.min(1, dt * 14);
     c.root.rotation.y = p.heading;
@@ -526,9 +519,12 @@ export class Game {
     const p = this.player, car = p.car, w = this.world;
     const thr = clamp((inp.gas ? 1 : 0) - (inp.brake ? 1 : 0) + inp.my, -1, 1);
     const hit = car.update(dt, thr, inp.mx, w, inp.handbrake);
+    car.hp ??= 100;
+    if (hit > 6 && !this.adm.god) { car.hp = Math.max(0, car.hp - hit * 0.6); if (car.hp < 30) UI.toast('🔧 Mühərrik zədələnib. Mexanik çağır.', 'err'); }
+    if (car.hp < 30) car.speed = clamp(car.speed, -6, 12);
     p.char.root.position.copy(car.pos); p.heading = car.h; p.speed = Math.abs(car.speed);
     engine(true, Math.abs(car.speed), thr);
-    if (hit > 6) { sfx.err(); this.S.health = clamp(this.S.health - hit * 0.25, 0, 100); }
+    if (hit > 6 && !this.adm.god) { sfx.err(); this.S.health = clamp(this.S.health - hit * 0.25, 0, 100); }
     if (car.fuel < car.spec.tank * 0.1 && !this.fuelWarned) { this.fuelWarned = true; UI.toast('⛽ Yanacaq azdır!', 'err'); }
     if (car.fuel <= 0 && Math.abs(car.speed) < 1 && !this.noFuelWarned) { this.noFuelWarned = true; UI.toast('Yanacaq bitdi! Yanacaq doldurma məntəqəsinə it.', 'err'); }
     if (car.fuel > 1) this.noFuelWarned = false;
@@ -546,8 +542,11 @@ export class Game {
     this.nearCar = p.car ? null : this.findNearCar();
     this.nearPed = null;
     if (!p.car) { let pd = 2.6; for (const ped of this.peds) { if (!ped.root.visible) continue; const d = dist2(ped.root.position, pos); if (d < pd) { pd = d; this.nearPed = ped; } } }
+    this.nearPlayer = null;
+    if (!p.car) { let md = 2.6; for (const r of window.__multiplayer?.remote.values() || []) { if (r.vehicle) continue; const d = dist2(r.character.root.position, pos); if (d < md) { md = d; this.nearPlayer = r; } } }
     const btn = UI.$('btnInteract'), lbl = UI.$('interactLbl'), ic = UI.$('interactIcon');
     if (best) { lbl.textContent = best.label; ic.textContent = best.icon; btn.classList.remove('idle'); }
+    else if (this.nearPlayer) { lbl.textContent = this.nearPlayer.name; ic.textContent = '👤'; btn.classList.remove('idle'); }
     else if (this.nearPed) { lbl.textContent = 'Danış'; ic.textContent = '💬'; btn.classList.remove('idle'); }
     else { lbl.textContent = 'Əlaqə'; ic.textContent = '✋'; btn.classList.add('idle'); }
     UI.$('btnInteractCar').style.display = (p.car && best && best.id === 'gas') ? '' : 'none';
@@ -557,12 +556,14 @@ export class Game {
   doInteract() {
     const p = this.player;
     if (this.nearPOI) { handlePOI(this, this.nearPOI); return; }
+    if (this.nearPlayer && !p.car) return playerMenu(this, this.nearPlayer);
     if (this.nearPed && !p.car) { const ped = this.nearPed; ped.face(p.char.root.position); addBubble(ped.root, PED_LINES[Math.floor(Math.random() * PED_LINES.length)], '#ffffff', 2.1, 4); p.char.wave(); }
   }
 
   updateCamera(dt) {
     const p = this.player, cam = this.cam, car = p.car;
-    const pos = car ? car.pos : p.char.root.position;
+    const watched = this.adm.spec && window.__multiplayer?.remote.get(this.adm.spec);
+    const pos = watched ? watched.character.root.position : car ? car.pos : p.char.root.position;
     if (car && performance.now() - input.lastLook > 1800 && Math.abs(car.speed) > 2) cam.yaw += wrap(car.h + Math.PI - cam.yaw) * Math.min(1, dt * 2.2) * (car.speed > 0 ? 1 : 0);
     const dist = car ? 9.2 : (p.speed > 3.5 ? 5.6 : 4.9), height = car ? 1.8 : 1.72;
     const cp = Math.cos(cam.pitch);

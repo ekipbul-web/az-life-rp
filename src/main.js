@@ -1,3 +1,4 @@
+import { initMenu } from './menu.js';
 import './style.css';
 import * as THREE from 'three';
 import { loadModels } from './assets.js';
@@ -10,6 +11,7 @@ import { api, post, getServer, setServer, getToken, setToken, setUnauthorizedHan
 import { applyProfile } from './rp.js';
 import { setLocale, observeLocale } from './locale.js';
 import { CAR_SPECS } from './vehicles.js';
+import { adminPanel, bagPanel, policePanel } from './admin-client.js';
 
 const $ = UI.$;
 const canvas = $('gl');
@@ -142,6 +144,7 @@ async function boot() {
   catch (e) { $('loadTxt').textContent = 'Xəta: ' + (e && e.message || e); console.error(e); return; }
   window.__game = game;
   multiplayer = new Multiplayer(game);
+    if (!window.__rpMenu) { window.__rpMenu = true; initMenu((text) => multiplayer.sendChat(text)); }
   window.__multiplayer = multiplayer;
 
   setUnauthorizedHandler(() => {
@@ -209,6 +212,9 @@ async function boot() {
   $('inAge').oninput = (e) => { $('ageVal').textContent = e.target.value; };
   $('inJacket').onchange = (e) => { game.draft.look.jacket = e.target.checked; game.player.char.setLook(game.draft.look); };
 
+  $('btnAdmTool').onclick = () => adminPanel(game, multiplayer);
+  $('btnBag').onclick = () => bagPanel(multiplayer);
+  $('btnPolice').onclick = () => policePanel(multiplayer);
   $('btnVoice').onclick = () => multiplayer.toggleVoice();
   $('chatSend').onclick = () => { const i = $('chatInput'); if (i.value.trim()) game.sendChat(i.value); i.value = ''; game.closeChat(); };
   $('chatInput').addEventListener('keydown', (e) => {

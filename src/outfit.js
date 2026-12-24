@@ -31,7 +31,7 @@ export function buildOutfit(ch, look, hairRGB) {
 
   const shirt = std(shirtColor);
   const pants = std(pantsColor, { roughness: 0.9 });
-  const shoes = std(uni === 'news' && female ? 0x0d0d10 : 0x15151a, { roughness: 0.55 });
+  const shoes = std(uni ? 0x0d0d10 : look.shoes, { roughness: 0.55 });
   const seg = (a, b, rA, rB, mat, o = {}) => ch._seg(a, b, rA, rB, mat, o);
 
   // ---------- baza geyim ----------
@@ -54,6 +54,21 @@ export function buildOutfit(ch, look, hairRGB) {
 
   // ---------- saç ----------
   buildHair(ch, look, hairRGB);
+
+  // ---------- aksesuarlar ----------
+  const black = std(0x101216, { roughness: 0.5 });
+  if (look.glasses !== 'none') {
+    const lens = std(look.glasses === 'sun' ? 0x05070a : 0xbfe6ff, { roughness: 0.15, metalness: 0.4, transparent: true, opacity: look.glasses === 'sun' ? 0.95 : 0.35 });
+    for (const x of [-0.033, 0.033]) ch._box('Head', [0.045, 0.028, 0.006], lens, [x, 0.103, 0.108]);
+    ch._box('Head', [0.022, 0.005, 0.006], black, [0, 0.11, 0.11]);
+  }
+  if (look.beard && !female) ch._box('Head', [0.085, 0.045, 0.025], std(new THREE.Color().setRGB(...hairRGB)), [0, 0.025, 0.085]);
+  if (look.hat !== 'none' && !uni) {
+    const felt = std(look.pants, { roughness: 0.9 });
+    ch._mesh('Head', new THREE.SphereGeometry(0.11, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), felt, [0, 0.163, -0.008], null, [1, look.hat === 'beanie' ? 1 : 0.7, 1.1]);
+    if (look.hat === 'cap') ch._box('Head', [0.13, 0.008, 0.08], felt, [0, 0.168, 0.135]);
+    if (look.hat === 'fedora') ch._mesh('Head', new THREE.CylinderGeometry(0.165, 0.165, 0.008, 24), felt, [0, 0.165, -0.008]);
+  }
 
   // ---------- üniforma detalları ----------
   if (!uni) return;
@@ -79,6 +94,11 @@ export function buildOutfit(ch, look, hairRGB) {
     ch._box('Spine2', [0.10, 0.05, 0.018], patch, [0.105, 0.04, 0.105]);          // ad lövhəsi
     ch._box('Spine2', [0.03, 0.06, 0.03], dark, [-0.13, 0.17, 0.05]);             // çiyin rasiyası
     for (const side of ['Left', 'Right']) seg(`${side}Shoulder`, 'Neck', 0.014, 0.009, silver, { ext0: 0.02, ext1: -0.035 });
+    // taktiki jilet, qabura və əlcəklər
+    ch._box('Spine2', [0.31, 0.16, 0.23], std(0x0c1018, { roughness: 0.95 }), [0, -0.05, -0.005]);
+    for (const x of [-0.08, 0, 0.08]) ch._box('Spine2', [0.055, 0.065, 0.025], dark, [x, -0.1, 0.12]);
+    ch._box('RightUpLeg', [0.05, 0.15, 0.09], dark, [-0.1, -0.16, 0]);
+    for (const h of ['LeftHand', 'RightHand']) ch._sphere(h, 0.042, dark);
     // furajka
     ch._mesh('Head', new THREE.CylinderGeometry(0.104, 0.112, 0.075, 22), dark, [0, 0.205, 0.0]);
     ch._mesh('Head', new THREE.CylinderGeometry(0.118, 0.106, 0.03, 22), dark, [0, 0.24, 0.006]);
@@ -102,6 +122,9 @@ export function buildOutfit(ch, look, hairRGB) {
     for (const side of ['Left', 'Right']) {                                       // çiyin paqonları
       seg(`${side}Shoulder`, 'Neck', 0.016, 0.01, navy, { ext0: 0.02, ext1: -0.035 });
     }
+    ch._box('Spine2', [0.24, 0.27, 0.11], red, [0, -0.04, -0.23]);                // tibbi bel çantası
+    ch._box('Spine2', [0.1, 0.03, 0.01], white, [0, -0.07, -0.29]);
+    for (const h of ['LeftHand', 'RightHand']) ch._sphere(h, 0.04, std(0x3b82f6));
     // stetoskop
     const tube = std(0x1b1f27, { roughness: 0.5 });
     ch._mesh('Neck', new THREE.TorusGeometry(0.072, 0.008, 8, 22), tube, [0, -0.025, 0.0], [Math.PI / 2, 0, 0]);

@@ -1,3 +1,4 @@
+import { applyPose, POSES } from './poses.js';
 import * as THREE from 'three';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
 import { models } from './assets.js';
@@ -5,8 +6,8 @@ import { buildOutfit, FEMALE_SCALE } from './outfit.js';
 
 export const SKINS = [[0.72, 0.46, 0.34], [0.5, 0.29, 0.19], [0.38, 0.2, 0.12], [0.32314, 0.15593, 0.09084]];
 export const HAIRS = [[0.012, 0.0097, 0.008], [0.05, 0.025, 0.012], [0.16, 0.07, 0.025], [0.32, 0.32, 0.32]];
-export const SHIRTS = ['#e8e8e8', '#1e3a8a', '#b91c1c', '#15803d', '#111827', '#f59e0b', '#7c3aed', '#0e7490'];
-export const PANTS = ['#1f2937', '#374151', '#1e3a8a', '#6b4f2a', '#111111', '#4b5d3a'];
+export const SHIRTS = ['#e8e8e8', '#1e3a8a', '#b91c1c', '#15803d', '#111827', '#f59e0b', '#7c3aed', '#0e7490', '#db2777', '#78716c', '#0f766e', '#facc15'];
+export const PANTS = ['#1f2937', '#374151', '#1e3a8a', '#6b4f2a', '#111111', '#4b5d3a', '#9ca3af', '#7f1d1d', '#c2b280'];
 export const HAIR_STYLES = [['long', 'Uzun'], ['bob', 'Kare'], ['ponytail', 'Quyruq'], ['bun', 'Topuz']];
 const HEX = /^#[0-9a-f]{6}$/i;
 const UNIFORM_KEYS = ['police', 'ems', 'news'];
@@ -20,7 +21,8 @@ export function normalizeLook(look) {
     gender, skin: idx(l.skin, SKINS.length), hair: idx(l.hair, HAIRS.length),
     hairStyle: gender === 'female' ? (HAIR_STYLES.some(([k]) => k === l.hairStyle) ? l.hairStyle : 'long') : 'short',
     shirt: HEX.test(l.shirt) ? l.shirt : SHIRTS[1], pants: HEX.test(l.pants) ? l.pants : PANTS[0],
-    jacket: !!l.jacket, uniform: UNIFORM_KEYS.includes(l.uniform) ? l.uniform : null
+    jacket: !!l.jacket, hat: ['cap', 'beanie', 'fedora'].includes(l.hat) ? l.hat : 'none', glasses: ['sun', 'clear'].includes(l.glasses) ? l.glasses : 'none',
+    beard: !!l.beard, shoes: HEX.test(l.shoes) ? l.shoes : '#15151a', uniform: UNIFORM_KEYS.includes(l.uniform) ? l.uniform : null
   };
 }
 
@@ -128,15 +130,21 @@ export class Character {
     this.current = name;
   }
   locomote(speed) {
+    if (speed >= 0.2) this.pose = null;
     if (this.waving > 0 && speed < 0.2) return;
     if (this.waving > 0) this.waving = 0;
     if (speed < 0.2) this.play('Idle');
     else if (speed < 3) this.play('Walk', 0.15, Math.max(0.6, speed / 1.5));
     else this.play('Run', 0.15, Math.max(0.7, speed / 4.2));
   }
-  wave() { this.play('Wave', 0.15); this.actions.Wave.reset().play(); this.waving = 2.6; }
+  setPose(name) { this.pose = POSES.includes(name) ? name : null; this.waving = 0; this.play('Idle'); }
+  wave() { this.pose = null; this.play('Wave', 0.15); this.actions.Wave.reset().play(); this.waving = 2.6; }
   update(dt) {
+    // Əvvəlki kadrın pozasını geri qaytar ki, fırlanmalar toplanmasın.
+    for (const [bone, q, p] of (this.posed || []).reverse()) { bone.quaternion.copy(q); bone.position.copy(p); }
+    this.posed = null;
     this.mixer.update(dt);
+    if (this.pose) this.posed = applyPose(this, (this.poseTime = (this.poseTime || 0) + dt));
     if (this.waving > 0) { this.waving -= dt; if (this.waving <= 0) this.play('Idle'); }
   }
   dispose() {

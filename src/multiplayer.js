@@ -1,3 +1,4 @@
+import { mountFeatureMenu } from './feature-menu.js';
 import * as THREE from 'three';
 import { Character, randomLook, normalizeLook } from './character.js';
 import { Car, CAR_SPECS } from './vehicles.js';
@@ -5,6 +6,7 @@ import { makeLabel, loadPoliceModels, models } from './assets.js';
 import { WS_URL, getToken, getServer } from './api.js';
 import * as UI from './ui.js';
 import { addBubble } from './npcs.js';
+import { handleAdmin } from './admin-client.js';
 
 const ROOM = 'baku-1';
 // Maşın modelinin həndəsəsi/materialı bütün nüsxələr arasında paylaşılır, ona görə yalnız səhnədən çıxarılır.
@@ -18,7 +20,7 @@ export class Multiplayer {
     this.voiceEnabled = false; this.voiceStream = null; this.voicePeers = new Map(); this.voiceCheck = 0;
   }
 
-  start() { this.wantConnect = true; if (!this.socket || this.socket.readyState === WebSocket.CLOSED) this.connect(); }
+  start() { mountFeatureMenu((t) => this.sendChat(t)); this.wantConnect = true; if (!this.socket || this.socket.readyState === WebSocket.CLOSED) this.connect(); }
   /** Çıxış / server dəyişikliyi: köhnə bağlantı saxlanılmır. */
   stop() {
     this.wantConnect = false; this.retries = 0;
@@ -62,6 +64,7 @@ export class Multiplayer {
         this.id = msg.id; this.connected = true;
         for (const p of msg.players || []) this.addRemote(p);
         this.applyIdentity(msg.identity);
+        g.adm = {}; UI.show('btnAdmTool', !!msg.admin); this.applyWorld(msg.world);
         if (Number.isFinite(msg.fuel)) this.applyFuel(msg.fuel);
         UI.toast('🌐 Multiplayer serverə qoşuldun.', 'ok');
         break;
@@ -77,7 +80,9 @@ export class Multiplayer {
         const r = this.remote.get(msg.id); if (r) r.character.setLook(msg.look);
         break;
       }
-      case 'emote': { const r = this.remote.get(msg.id); if (r && msg.emote === 'wave' && !r.vehicle) r.character.wave(); break; }
+      case 'emote': { const r = this.remote.get(msg.id); if (r && !r.vehicle) { if (msg.emote === 'wave') r.character.wave(); else r.character.setPose(msg.emote); } break; }
+      case 'admin': handleAdmin(g, msg).catch((e) => UI.toast(e.message, 'err')); break;
+      case 'world': this.applyWorld(msg); break;
       case 'identity': this.applyIdentity(msg); break;
       case 'fuel_update': this.applyFuel(msg.fuel); break;
       case 'fuel_empty': { const c = g.cars.find((x) => x.owned); if (c) c.fuel = 0; break; }
@@ -86,9 +91,9 @@ export class Multiplayer {
       case 'chat': UI.chatAdd(`🌐 ${msg.name}: ${msg.text}`, '#8be9fd'); this.bubble(msg.id, msg.text, '#ffffff'); break;
       case 'rp': {
         const { kind, name, text, ok } = msg;
-        const line = kind === 'me' ? `* ${name} ${text}` : kind === 'do' ? `** ${text} (${name})` : kind === 'try' ? `* ${name} ${text} [${ok ? 'Uğurlu' : 'Uğursuz'}]` : `(( ${name}: ${text} ))`;
-        const color = { me: '#d7a8ff', do: '#8fb4ff', try: ok ? '#7dff9a' : '#ff8a8a', b: '#aaaaaa' }[kind];
-        UI.chatAdd(line, color); if (kind !== 'b') this.bubble(msg.id, line, color);
+        const line = kind === 's' ? `${name} qışqırır: ${text}!` : kind === 'low' ? `${name} pıçıldayır: ${text}` : kind === 'ooc' ? `(( OOC ${name}: ${text} ))` : kind === 'roll' ? `🎲 ${name}: ${text}/100` : kind === 'me' ? `* ${name} ${text}` : kind === 'do' ? `** ${text} (${name})` : kind === 'try' ? `* ${name} ${text} [${ok ? 'Uğurlu' : 'Uğursuz'}]` : `(( ${name}: ${text} ))`;
+        const color = { me: '#d7a8ff', do: '#8fb4ff', try: ok ? '#7dff9a' : '#ff8a8a', b: '#aaaaaa', s: '#ffd166', low: '#b0bec5', ooc: '#90a4ae', roll: '#ffe082' }[kind];
+        UI.chatAdd(line, color); if (kind !== 'b' && kind !== 'ooc') this.bubble(msg.id, line, color);
         break;
       }
       case 'private_message': UI.chatAdd(`✉ ${msg.from} → ${msg.to}: ${msg.text}`, '#ffb3f0'); break;
@@ -98,9 +103,17 @@ export class Multiplayer {
     }
   }
 
+  applyWorld(w) {
+    if (!w) return; const g = this.game;
+    if (w.weather) { g.weatherLocked = true; g.env.setWeather(w.weather); }
+    if (Number.isFinite(w.hour)) g.hour = w.hour;
+  }
+
   /** Server fraksiya/növbə vəziyyətini bildirir; uniforma yalnız oradan gəlir. */
   applyIdentity(identity) {
     if (!identity || !this.game.S) return;
+    this.game.isPolice = identity.faction === 'police' && !!identity.onDuty;
+    UI.show('btnPolice', identity.faction === 'police' && !!identity.onDuty);
     const uniform = identity.uniform || null;
     if ((this.game.S.look.uniform || null) !== uniform) this.game.applyDuty(uniform);
   }
@@ -127,8 +140,9 @@ export class Multiplayer {
     const name = String(p.name || '').slice(0, 28);
     const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeLabel(name), transparent: true, depthWrite: false }));
     tag.scale.set(2.6, 0.49, 1); tag.position.set(0, 2.25, 0); tag.renderOrder = 15; c.root.add(tag);
-    const remote = { character: c, tag, target: c.root.position.clone(), heading: Number(p.h) || 0, vehicle: null, vehicleTarget: new THREE.Vector3(x, 0, z), vehicleHeading: Number(p.h) || 0, vehicleSpeed: 0, name };
+    const remote = { name, user: p.user, character: c, tag, target: c.root.position.clone(), heading: Number(p.h) || 0, vehicle: null, vehicleTarget: new THREE.Vector3(x, 0, z), vehicleHeading: Number(p.h) || 0, vehicleSpeed: 0, name };
     this.remote.set(p.id, remote);
+    if (p.emote) c.setPose(p.emote);
     this.setRemoteVehicle(remote, p.car);
   }
 
@@ -248,5 +262,6 @@ export class Multiplayer {
   closeVoicePeer(id) { const s = this.voicePeers.get(id); if (!s) return; try { s.pc.ontrack = null; s.pc.close(); } catch {} if (s.audio) { s.audio.pause(); s.audio.srcObject = null; s.audio.remove(); } this.voicePeers.delete(id); }
   closeVoicePeers() { for (const id of [...this.voicePeers.keys()]) this.closeVoicePeer(id); }
 
-  sendChat(text) { if (!this.send({ type: 'chat', text })) UI.toast('Multiplayer serverə qoşulu deyilsən.', 'err'); }
+  setPose(name) { this.game.player.char.setPose(name); this.send({ type: 'emote', emote: name }); }
+  sendChat(text) { const anim = String(text).match(/^\/anim\s+(\w+)/i); if (anim) return this.game.downed || this.game.player.car ? undefined : this.setPose(anim[1].toLowerCase()); if (!this.send({ type: 'chat', text })) UI.toast('Multiplayer serverə qoşulu deyilsən.', 'err'); }
 }

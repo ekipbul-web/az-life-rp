@@ -1,3 +1,4 @@
+import { houseMenu, deskMenu, labor } from './physical.js';
 import * as UI from './ui.js';
 import { h, itemRow, fmt, txt } from './ui.js';
 import { api, post, esc } from './api.js';
@@ -34,6 +35,13 @@ export function applyProfile(g, p) {
   const S = g.S;
   S.cash = Number(p.cash); S.bank = Number(p.bank); S.license = !!p.license; S.home = p.home || null;
   S.serverJob = p.job; S.ownedVehicles = p.ownedVehicles || []; S.selectedVehicle = p.selectedVehicle || 'modern';
+}
+async function work(g, poi) {
+  try {
+    const r = await post('/api/work', { job: poi.id });
+    applyProfile(g, r.profile); g.S.energy = Math.max(0, g.S.energy - 3); g.save(); sfx.buy();
+    UI.toast(`${poi.label || 'İş'}: +${r.pay} ₼ · səviyyə ${r.level}${r.next ? ` · növbəti: dayanacaq ${r.next}` : ''}`, 'ok');
+  } catch (error) { UI.toast(error.message, 'err'); }
 }
 async function guarded(button, fn) {
   if (button) button.disabled = true;
@@ -273,7 +281,7 @@ function home(g) {
     b.appendChild(itemRow('🛏', 'Yat', 'Səhər 07:00-a qədər, enerji dolur', null, 'Yat', () => {
       if (g.S.energy > 70 && g.hour > 6 && g.hour < 21) return UI.toast('Hələ yuxun gəlmir.');
       UI.closeModal(); g.cancelMission(true);
-      g.fadeThen(() => { const S = g.S; g.hour = 7; S.energy = 100; S.hunger = Math.max(25, S.hunger - 15); S.thirst = Math.max(25, S.thirst - 15); g.save(); UI.toast('☀️ Sabahın xeyir! Oyun yadda saxlanıldı.', 'ok'); }, '😴 Yatırsan…');
+      g.fadeThen(async () => { const S = g.S; try { const { vitals } = await api('/api/profile/sleep', { method: 'POST' }); for (const k of ['health', 'hunger', 'thirst', 'energy']) S[k] = vitals[k]; } catch (error) { UI.toast(error.message, 'err'); return; } g.hour = 7; g.save(); UI.toast('☀️ Sabahın xeyir! Oyun yadda saxlanıldı.', 'ok'); }, '😴 Yatırsan…');
     }));
     b.appendChild(itemRow('👕', 'Qarderob', 'Geyimini və saçını dəyiş', null, 'Aç', () => openWardrobe(g)));
     b.appendChild(itemRow('💾', 'Yadda saxla', '', null, 'Saxla', () => { g.save(); UI.toast('💾 Yadda saxlanıldı.', 'ok'); }));
@@ -302,6 +310,28 @@ export function openWardrobe(g) {
       }
       b.appendChild(row);
     }
+    const pick = (title, key, options) => {
+      b.appendChild(h('div', 'lbl', title));
+      const row = h('div', 'tabs');
+      for (const [value, label] of options) {
+        const bt = h('button', 'btn small' + (L[key] === value ? ' on' : ''), label);
+        bt.onclick = () => { L[key] = value; apply(); [...row.children].forEach((x) => x.classList.toggle('on', x === bt)); };
+        row.appendChild(bt);
+      }
+      b.appendChild(row);
+    };
+    pick('Papaq', 'hat', [['none', 'Yoxdur'], ['cap', 'Kepka'], ['beanie', 'Bere'], ['fedora', 'Fötr']]);
+    pick('Eynək', 'glasses', [['none', 'Yoxdur'], ['sun', 'Qara eynək'], ['clear', 'Şəffaf eynək']]);
+    if (L.gender !== 'female') pick('Saqqal', 'beard', [[false, 'Yoxdur'], [true, 'Saqqal']]);
+    pick('Ayaqqabı', 'shoes', [['#15151a', '⚫'], ['#f4f4f5', '⚪'], ['#7c2d12', '🟤'], ['#b91c1c', '🔴']]);
+    b.appendChild(h('div', 'lbl', 'Hazır dəstlər'));
+    const sets = h('div', 'tabs');
+    for (const [label, set] of [['İşgüzar', { shirt: '#111827', pants: '#111111', jacket: true, hat: 'none', glasses: 'clear', shoes: '#15151a' }], ['Küçə', { shirt: '#b91c1c', pants: '#1e3a8a', jacket: false, hat: 'cap', glasses: 'none', shoes: '#f4f4f5' }], ['İdman', { shirt: '#0e7490', pants: '#374151', jacket: false, hat: 'beanie', glasses: 'none', shoes: '#f4f4f5' }], ['Gecə', { shirt: '#7c3aed', pants: '#111111', jacket: true, hat: 'fedora', glasses: 'sun', shoes: '#7c2d12' }]]) {
+      const bt = h('button', 'btn small', label);
+      bt.onclick = () => { Object.assign(L, set); apply(); openWardrobe(g); };
+      sets.appendChild(bt);
+    }
+    b.appendChild(sets);
     const r = h('label', 'row', `<input type="checkbox" ${L.jacket ? 'checked' : ''}/> Uzunqol gödəkçə`);
     r.querySelector('input').onchange = (e) => { L.jacket = e.target.checked; apply(); };
     b.appendChild(r);
@@ -309,9 +339,14 @@ export function openWardrobe(g) {
 }
 
 export function handlePOI(g, poi) {
+  const [kind, arg] = poi.id.split(':');
+  if (kind === 'house') return houseMenu(Number(arg));
+  if (kind === 'desk') return deskMenu(arg);
+  if (kind === 'work') return labor(g, 'hands', () => work(g, { id: arg }));
   switch (poi.id) {
     case 'market': return foodShop(g, '🛒 Bakı Market', MARKET);
     case 'cayxana': return foodShop(g, '🍵 Çayxana', CAYXANA);
+    case 'fishing': case 'mining': case 'lumber': case 'farming': return labor(g, ['fishing', 'farming'].includes(poi.id) ? 'sit' : 'hands', () => work(g, poi));
     case 'bank': return bankMenu(g);
     case 'dealer': return dealer(g);
     case 'civic': return civic(g);
@@ -402,7 +437,7 @@ export function openPhone(g) {
               data.factions.forEach((f) => {
                 const card = h('div', 'item'); card.appendChild(txt('div', 'ic', f.icon));
                 const info = h('div', 'tx'); info.appendChild(txt('b', '', f.name)); info.appendChild(txt('span', '', f.description)); card.appendChild(info);
-                const button = h('button', 'btn small', f.key === 'taxi' || f.key === 'courier' ? 'Qoşul' : 'Müraciət'); button.disabled = application?.status === 'pending';
+                const button = h('button', 'btn small', ['taxi', 'courier', 'mechanic'].includes(f.key) ? 'Qoşul' : 'Müraciət'); button.disabled = application?.status === 'pending';
                 button.onclick = () => guarded(button, async () => { const out = await post('/api/factions/apply', { faction: f.key }); UI.toast(out.message, 'ok'); load(); });
                 card.appendChild(button); body.appendChild(card);
               });

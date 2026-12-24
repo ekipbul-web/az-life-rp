@@ -68,7 +68,7 @@ function setBar(id, v) {
   if (cache[k] !== w) { cache[k] = w; const el = $(id); el.style.width = w + '%'; el.style.background = w < 20 ? '#ff453a' : w < 45 ? '#ffb300' : '#4cd964'; }
 }
 export function updateHUD(S, hour, street) {
-  setText('hudName', `${S.name} ${S.surname}`);
+  setText('hudName', `${S.name} ${S.surname} ${'★'.repeat(S.wanted || 0)}`);
   setText('hudCash', `₼ ${fmt(S.cash)}`); setText('hudBank', `🏦 ${fmt(S.bank)}`);
   setBar('bHealth', S.health); setBar('bHunger', S.hunger); setBar('bThirst', S.thirst); setBar('bEnergy', S.energy);
   const hh = Math.floor(hour), mm = Math.floor((hour - hh) * 60);
