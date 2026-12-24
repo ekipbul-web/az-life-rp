@@ -28,6 +28,10 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Install server dependencies
+        run: |
+          if [ -f server/package.json ]; then npm install --prefix server --no-audit --no-fund; fi
+
       - name: Server unit tests (when present)
         run: |
           if compgen -G "server/test/*.test.js" > /dev/null; then
