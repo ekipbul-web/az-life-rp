@@ -46,7 +46,7 @@ export const UNIFORM_FACTIONS = Object.keys(FACTION_BASE);
 export const FACTIONS = {
   police: { name: 'LSPD · Bakı Polisi', job: 'Polis', icon: '🚔', description: 'Şəhər patrulu və ictimai təhlükəsizlik.' },
   ems: { name: 'EMS / Təcili yardım', job: 'Həkim', icon: '🚑', description: 'Tibbi yardım və xəstəxana çağırışları.' },
-  mechanic: { name: 'Mexaniklər', job: 'Mexanik', icon: '🔧', description: 'Avtomobil texniki xidməti (tezliklə).', closed: true },
+  mechanic: { name: 'Mexaniklər', job: 'Mexanik', icon: '🔧', description: 'Avtomobil texniki xidməti (/offer repair).' },
   taxi: { name: 'Taksi xidməti', job: 'Taksi', icon: '🚕', description: 'Sərnişin daşıma və şəhər xidməti.' },
   courier: { name: 'Kuryer xidməti', job: 'Kuryer', icon: '📦', description: 'Şəhər daxili çatdırılma.' },
   news: { name: 'News · Media', job: 'Xəbər', icon: '📰', description: 'Xəbərlər, reportajlar və media.' }
@@ -159,6 +159,10 @@ export function sanitizeLook(raw, { uniform = null } = {}) {
     shirt: HEX.test(look.shirt) ? look.shirt : '#1e3a8a',
     pants: HEX.test(look.pants) ? look.pants : '#1f2937',
     jacket: Boolean(look.jacket),
+    hat: ['cap', 'beanie', 'fedora'].includes(look.hat) ? look.hat : 'none',
+    glasses: ['sun', 'clear'].includes(look.glasses) ? look.glasses : 'none',
+    beard: Boolean(look.beard),
+    shoes: HEX.test(look.shoes) ? look.shoes : '#15151a',
     // Üniforma YALNIZ serverdən gəlir: istifadəçi özü polis/EMS geyimi iddia edə bilməz.
     uniform: UNIFORM_FACTIONS.includes(uniform) ? uniform : null
   };
@@ -169,7 +173,7 @@ export function sanitizePersonName(value) {
 export function sanitizeChatText(value, max = 120) {
   return String(value ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 }
-export const CHAT_FILTER = /\b(fuck|shit|bitch|asshole|bastard|orospu|sik|gotveren|qəhbə)\b/iu;
+export const CHAT_FILTER = /(?<![\p{L}\p{N}])(fuck|shit|bitch|asshole|bastard|orospu|sik|gotveren|qəhbə)(?![\p{L}\p{N}])/iu;
 
 // ---------- rütbələr ----------
 export const ADMIN_RANKS = [
@@ -200,3 +204,70 @@ export function hasPermission(role, permission) {
   const list = ADMIN_PERMISSIONS[role] || [];
   return list.includes('*') || list.includes(permission) || list.includes(permission.split('.').slice(0, 2).join('.') + '.*');
 }
+
+// ---------- can / aclıq: server həqiqət mənbəyidir ----------
+const VITALS = ['health', 'hunger', 'thirst', 'energy'];
+const pct = (v) => clamp(num(v, 100), 0, 100);
+/** Keçən vaxta görə azalma (ən çox 5 dəqiqə: oflayn oyunçu ac qalmır). */
+export function decayVitals(state = {}, now = Date.now()) {
+  const dt = clamp((now - num(state.vitalsAt, now)) / 1000, 0, 300);
+  const v = { hunger: pct(pct(state.hunger) - dt * 0.05), thirst: pct(pct(state.thirst) - dt * 0.07), energy: pct(pct(state.energy) - dt * 0.035) };
+  const starving = !v.hunger || !v.thirst || !v.energy;
+  const fed = v.hunger > 50 && v.thirst > 50 && v.energy > 30;
+  v.health = pct(pct(state.health) + dt * (starving ? -0.6 : fed ? 0.12 : 0));
+  if (state.downedAt) v.health = 0;
+  return { ...v, vitalsAt: now };
+}
+/** Client dəyəri yalnız AZALDA bilər. */
+export function reconcileVitals(stored, reported = {}, now = Date.now()) {
+  const v = decayVitals(stored, now);
+  for (const k of VITALS) v[k] = Math.min(v[k], clamp(num(reported[k], v[k]), 0, 100));
+  return v;
+}
+export function addEffects(stored, effects = {}, now = Date.now()) {
+  const v = decayVitals(stored, now);
+  for (const k of VITALS) v[k] = pct(v[k] + num(effects?.[k], 0));
+  if (stored?.downedAt && v.health > 0) v.downedAt = 0;
+  return v;
+}
+
+/** Xəstəxanaya qayıtmaq üçün qalan saniyə (EMS növbədədirsə 3 dəqiqə). */
+export function respawnWaitLeft(downedAt, hasEms, now = Date.now()) {
+  return Math.max(0, Math.ceil((hasEms ? 180 : 20) - (now - downedAt) / 1000));
+}
+
+// ---------- peşələr (src/world.js ilə eyni koordinatlar) ----------
+export const WORK = {
+  fishing: { name: 'Balıqçılıq', x: -70, z: -136, pay: 14, cooldown: 12 },
+  mining: { name: 'Mədənçilik', x: -130, z: 100, pay: 18, cooldown: 15 },
+  lumber: { name: 'Odunçuluq', x: 130, z: 100, pay: 16, cooldown: 14 },
+  farming: { name: 'Əkinçilik', x: 0, z: 125, pay: 12, cooldown: 10 },
+  truck: { name: 'Tır sürücüsü', pay: 40, cooldown: 8, drive: true, stops: [[39, -117], [-39, 39], [39, 0]] },
+  bus: { name: 'Avtobus sürücüsü', pay: 25, cooldown: 6, drive: true, stops: [[-39, -39], [0, -49], [-40, -128], [40, -128]] },
+  garbage: { name: 'Zibil yığımı', pay: 15, cooldown: 5, stops: [[0, -128], [39, -117], [39, 0], [0, -49]] }
+};
+export const WORK_DAILY_CAP = 3000;
+export const workLevel = (xp) => Math.min(10, 1 + Math.floor(Math.sqrt(num(xp, 0) / 50)));
+/** Bir iş dövrü: gözləmə və gündəlik limit serverdə yoxlanır. */
+export function doWork(skills = {}, job, now = Date.now()) {
+  const spec = Object.hasOwn(WORK, job) ? WORK[job] : null;
+  if (!spec) return { error: 'Belə peşə yoxdur.' };
+  const left = Math.ceil((spec.cooldown * 1000 - (now - num(skills.lastAt, 0))) / 1000);
+  if (left > 0) return { error: `${left} saniyə gözlə.` };
+  const day = new Date(now).toISOString().slice(0, 10);
+  const earned = skills.day === day ? num(skills.earned, 0) : 0;
+  if (earned >= WORK_DAILY_CAP) return { error: 'Gündəlik qazanc limitinə çatdın.' };
+  const xp = num(skills[job], 0) + 10;
+  const level = workLevel(xp);
+  const pay = Math.min(WORK_DAILY_CAP - earned, Math.round(spec.pay * (1 + 0.1 * (level - 1))));
+  const route = spec.stops ? { ...skills.route, [job]: (num(skills.route?.[job], 0) + 1) % spec.stops.length } : skills.route;
+  return { pay, level, next: spec.stops ? route[job] + 1 : null, skills: { ...skills, ...(route && { route }), [job]: xp, lastAt: now, day, earned: earned + pay } };
+}
+export function workSpot(skills, job) {
+  const spec = WORK[job];
+  if (!spec.stops) return spec;
+  const [x, z] = spec.stops[num(skills?.route?.[job], 0) % spec.stops.length];
+  return { x, z };
+}
+export const HOUSES = { 1: 8000, 2: 12000, 3: 18000, 4: 25000, 5: 40000, 6: 75000 };
+export const houseDoor = (id) => ({ x: [-75, -50, -25, 25, 50, 75][id - 1], z: 117 });

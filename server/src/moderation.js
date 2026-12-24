@@ -1,4 +1,7 @@
 import { pool, HttpError } from './db.js';
+import { POLICE_COMMANDS, CUFFED_BLOCKED, isCuffed, runPoliceCommand } from './police.js';
+import { ITEM_COMMANDS, runItemCommand } from './items.js';
+import { ADMIN_TOOLS, runAdminTool, payPlayer } from './admin-tools.js';
 import { clamp, num, hasPermission, isAdminRole, canModerateRole, sanitizeChatText } from './game-rules.js';
 
 const PERMISSION = {
@@ -84,7 +87,7 @@ export async function runModeration(live, { actorId, serverId, action, targetNam
 }
 
 const HELP_ADMIN = 'Admin: /mute ad dəqiqə · /kick ad · /freeze ad · /unfreeze ad · /ban ad gün səbəb · /unban ad · /announce mesaj';
-const HELP_PLAYER = 'Əmrlər: /w ad mesaj · /report ad səbəb · /me · /do · /try · /b';
+const HELP_PLAYER = 'Əmrlər: /w ad mesaj · /report ad səbəb · /me · /do · /try · /b · /s (qışqır) · /low (pıçıltı) · /ooc · /roll · /pay ad məbləğ · /bag · /buy · /use · /give ad əşya say · /offer repair|heal ad qiymət\nPolis: /cuff /uncuff /drag /frisk /wanted /clear /fine /arrest /mdc /record';
 
 /** Oyun çatındakı `/komanda` mesajlarının işlənməsi. */
 export async function handleChatCommand({ player, text, live }) {
@@ -93,8 +96,15 @@ export async function handleChatCommand({ player, text, live }) {
 
   if (command === 'help') {
     const role = await getActorRole(player.accountId);
-    return isAdminRole(role) ? `${HELP_PLAYER}\n${HELP_ADMIN}` : HELP_PLAYER;
+    return isAdminRole(role) ? `${HELP_PLAYER}\n${HELP_ADMIN}\nAlətlər: /${Object.keys(ADMIN_TOOLS).join(' /')}` : HELP_PLAYER;
   }
+  if (command === 'pay') return payPlayer({ player, args: parts, live });
+  if (Object.hasOwn(ADMIN_TOOLS, command)) {
+    return runAdminTool({ player, role: await getActorRole(player.accountId), cmd: command, args: parts, live, audit: auditAdmin });
+  }
+  if (CUFFED_BLOCKED.includes(command) && isCuffed(player)) throw new HttpError(403, 'Qandallı halda mümkün deyil.');
+  if (POLICE_COMMANDS.includes(command)) return runPoliceCommand({ player, cmd: command, args: parts, live });
+  if (ITEM_COMMANDS.includes(command)) return runItemCommand({ player, cmd: command, args: parts, live });
   if (command === 'w') {
     const name = parts.shift();
     const body = sanitizeChatText(parts.join(' '), 400);

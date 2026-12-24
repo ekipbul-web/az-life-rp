@@ -5,10 +5,12 @@ import cors from 'cors';
 import { createServer } from 'node:http';
 import { pool, pools, initSchema } from './db.js';
 import { JWT_SECRET, errorHandler, serverSelector } from './auth.js';
+import { sendDiscord } from './discord.js';
 import { attachRealtime } from './realtime.js';
 import { handleChatCommand } from './moderation.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerProfileRoutes } from './routes/profile.js';
+import { registerWorkRoutes } from './routes/work.js';
 import { registerFactionRoutes } from './routes/factions.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerForumRoutes } from './routes/forum.js';
@@ -34,6 +36,8 @@ app.use(express.json({ limit: '32kb' }));
 
 const server = createServer(app);
 const live = attachRealtime(server, { jwtSecret: JWT_SECRET, allowedOrigins: ALLOWED_ORIGINS, handleCommand: (ctx) => handleChatCommand(ctx) });
+const announceInGame = live.announce;
+live.announce = (serverId, text) => { announceInGame(serverId, text); sendDiscord(serverId, text); };
 
 app.get('/health', serverSelector, async (req, res) => {
   try { await pool.query('SELECT 1'); res.json({ ok: true, service: 'az-life-rp', server: req.serverId, online: live.count(req.serverId) }); }
@@ -43,6 +47,7 @@ app.get('/health', serverSelector, async (req, res) => {
 app.use('/api', serverSelector);
 registerAuthRoutes(app);
 registerProfileRoutes(app, { live });
+registerWorkRoutes(app, { live });
 registerFactionRoutes(app, { live });
 registerAdminRoutes(app, { live });
 registerForumRoutes(app, { live });

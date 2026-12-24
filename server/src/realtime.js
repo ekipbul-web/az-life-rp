@@ -5,7 +5,16 @@ import { pool, runInServer, SERVER_IDS, pools } from './db.js';
 import {
   isMovementPlausible, isInsideMap, isNearPosition, sanitizeLook, sanitizePersonName, sanitizeChatText, CHAT_FILTER,
   TELEPORT_PENALTY_MS, FUEL_PERCENT_PER_METER, FACTION_BASE, POIS, clamp, num
+  , isAdminRole
 } from './game-rules.js';
+import { runSocialCommand } from './social.js';
+import { runLifeCommand } from './life.js';
+import { changeVitals } from './vitals.js';
+import { runFeature } from './features.js';
+import { withTx } from './db.js';
+import { CHAT_FILTER as FX_FILTER, POIS as FX_POIS } from './game-rules.js';
+import { isCuffed } from './police.js';
+import { JAIL, VEHICLE_IDS } from './admin-tools.js';
 
 const MAX_CLIENTS_PER_SERVER = Number(process.env.MAX_PLAYERS || 80);
 const MAX_CONNECTIONS_PER_IP = Number(process.env.MAX_CONNECTIONS_PER_IP || 6);
@@ -27,13 +36,16 @@ export function attachRealtime(httpServer, { jwtSecret, allowedOrigins = [], han
   const accounts = new Map();      // `${serverId}:${accountId}` -> ws
   const ipCounts = new Map();
 
+  const worlds = new Map();        // serverId -> { weather, hour, at }
+  const worldView = (id) => { const w = worlds.get(id); if (!w) return null; return { weather: w.weather, hour: w.hour === undefined ? undefined : (w.hour + (Date.now() - w.at) / 60000) % 24 }; };
+  const within = (a, b, r) => Math.hypot(a.x - b.x, a.z - b.z) <= r;
   const keyOf = (serverId, accountId) => `${serverId}:${accountId}`;
   const send = (ws, data) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data)); };
-  const publicView = (p) => ({ id: p.id, name: p.name, x: p.x, z: p.z, h: p.h, car: p.car, look: p.look });
+  const publicView = (p) => ({ id: p.id, name: p.name, x: p.x, z: p.z, h: p.h, car: p.car, user: p.username, look: p.look, emote: p.emote });
   const roomMembers = (p) => [...sessions.entries()].filter(([, q]) => q.room === p.room && q.joined);
-  function broadcastRoom(p, data, { includeSelf = false } = {}) {
+  function broadcastRoom(p, data, { includeSelf = false, range = Infinity } = {}) {
     const raw = JSON.stringify(data);
-    for (const [ws, q] of roomMembers(p)) if ((includeSelf || q !== p) && ws.readyState === WebSocket.OPEN) ws.send(raw);
+    for (const [ws, q] of roomMembers(p)) if ((includeSelf || q !== p) && (range === Infinity || within(p, q, range)) && ws.readyState === WebSocket.OPEN) ws.send(raw);
   }
   function broadcastServer(serverId, data) {
     const raw = JSON.stringify(data);
@@ -74,9 +86,9 @@ export function attachRealtime(httpServer, { jwtSecret, allowedOrigins = [], han
 
   async function loadIdentity(p) {
     const q = await runInServer(p.serverId, () => pool.query(
-      `SELECT pl.username,pl.role,pl.muted_until,pl.banned_until,
+      `SELECT pl.username,pl.role,pl.muted_until,pl.banned_until,pl.jailed_until,pl.wanted,
               COALESCE(pp.fuel,100) AS fuel,
-              fm.faction_key,fm.on_duty
+              fm.faction_key,fm.on_duty,pp.game_state->>'downedAt' AS downed
          FROM players pl
          LEFT JOIN player_profiles pp ON pp.player_id=pl.id
          LEFT JOIN faction_members fm ON fm.player_id=pl.id
@@ -87,9 +99,12 @@ export function attachRealtime(httpServer, { jwtSecret, allowedOrigins = [], han
   }
   function applyIdentity(p, row) {
     p.username = row.username;
+    p.downed = Number(row.downed) > 0;
     p.role = row.role;
     p.mutedUntil = row.muted_until ? new Date(row.muted_until).getTime() : 0;
     p.bannedUntil = row.banned_until ? new Date(row.banned_until).getTime() : 0;
+    p.wanted = row.wanted || 0;
+    p.jailedUntil = row.jailed_until ? new Date(row.jailed_until).getTime() : 0;
     p.faction = row.faction_key || null;
     p.onDuty = Boolean(row.on_duty);
     p.uniform = p.onDuty && FACTION_BASE[p.faction] ? p.faction : null;
@@ -163,13 +178,19 @@ export function attachRealtime(httpServer, { jwtSecret, allowedOrigins = [], han
       send(ws, {
         type: 'welcome', id: p.id, fuel: Math.round(p.fuel),
         identity: { faction: p.faction, onDuty: p.onDuty, uniform: p.uniform },
-        players: roomMembers(p).filter(([, q]) => q !== p).map(([, q]) => publicView(q))
+        admin: isAdminRole(p.role), world: worldView(p.serverId),
+        players: roomMembers(p).filter(([, q]) => q !== p && !q.inv).map(([, q]) => publicView(q))
       });
       broadcastRoom(p, { type: 'join', player: publicView(p) });
+      send(ws, { type: 'admin', action: 'wanted', level: p.wanted });
+      if (isCuffed(p)) send(ws, { type: 'admin', action: 'cuffed', on: true });
+      if (p.jailedUntil > Date.now()) live.teleport(p, JAIL.x, JAIL.z);
       return;
     }
     if (!p.joined) return;
 
+    // Görünməz admin heç bir görünüş/səs hadisəsi yaymır; spam-a qarşı ümumi limit.
+    if (['look', 'emote'].includes(msg.type)) { if (p.inv || Date.now() - (p.lastFx || 0) < 300) return; p.lastFx = Date.now(); }
     switch (msg.type) {
       case 'state': return onState(ws, p, msg);
       case 'chat': return onChat(ws, p, msg);
@@ -179,7 +200,8 @@ export function attachRealtime(httpServer, { jwtSecret, allowedOrigins = [], han
         return;
       }
       case 'emote': {
-        if (p.car || !['wave'].includes(msg.emote)) return;
+        if (p.car || !['wave', 'stop', 'sit', 'lie', 'hands', 'dance', 'smoke'].includes(msg.emote)) return;
+        p.emote = ['wave', 'stop'].includes(msg.emote) ? null : msg.emote;
         broadcastRoom(p, { type: 'emote', id: p.id, emote: msg.emote });
         return;
       }
@@ -202,11 +224,16 @@ export function attachRealtime(httpServer, { jwtSecret, allowedOrigins = [], han
     if (!isInsideMap(x, z) || !Number.isFinite(h) || Math.abs(h) > 100) return;
     if (p.frozen) { send(ws, { type: 'reset', x: p.x, z: p.z }); return; }
 
-    const driving = msg.vehicle && typeof msg.vehicle === 'object' && ['modern', 'wedge', 'police_lambo', 'police_shelby', 'police_gtr'].includes(String(msg.vehicle.id));
+    const driving = msg.vehicle && typeof msg.vehicle === 'object' && VEHICLE_IDS.includes(String(msg.vehicle.id));
+    if (p.jailedUntil > now && !within({ x, z }, JAIL, JAIL.r)) { send(ws, { type: 'reset', x: JAIL.x, z: JAIL.z }); p.x = JAIL.x; p.z = JAIL.z; return; }
+    const cuffed = isCuffed(p) || p.downed;
+    if (cuffed && !within({ x, z }, p, 0.8)) { send(ws, { type: 'reset', x: p.x, z: p.z }); return; }
+    if (cuffed && msg.vehicle) msg.vehicle = null;
+    const moved = Math.hypot(x - p.x, z - p.z);
     const dt = p.lastState ? Math.max(0.05, (now - p.lastState) / 1000) : 0;
     if (dt) {
       const maxSpeed = driving ? DRIVE_MAX_SPEED : WALK_MAX_SPEED;
-      if (isMovementPlausible(p, { x, z }, dt, maxSpeed)) {
+      if (p.noclip || p.boost > 1 || isMovementPlausible(p, { x, z }, dt, maxSpeed)) {
         if (driving && msg.vehicle.owned) {
           const meters = Math.hypot(x - p.x, z - p.z);
           const before = p.fuel;
@@ -218,9 +245,17 @@ export function attachRealtime(httpServer, { jwtSecret, allowedOrigins = [], han
         p.lastJump = now;
       }
     }
+    if (driving) p.lastDrove = now;
+    if (moved > 0.3) p.emote = null;
     p.lastState = now; p.x = x; p.z = z; p.h = h;
     p.car = driving ? { id: String(msg.vehicle.id), x, z, h, speed: clamp(num(msg.vehicle.speed), -12, 45), owned: Boolean(msg.vehicle.owned) } : null;
-    broadcastRoom(p, { type: 'state', player: { id: p.id, x, z, h, car: p.car } });
+    // Polis qandallı şəxsi arxasınca aparır (yalnız adi hərəkətdə, teleportda yox).
+    if (p.drag && p.onDuty && moved < 8) {
+      const t = live.get(p.serverId, p.drag);
+      if (t && isCuffed(t) && !within(p, t, 2.5)) live.teleport(t, x - Math.sin(h) * 1.5, z - Math.cos(h) * 1.5);
+      else if (!t || !isCuffed(t)) p.drag = null;
+    } else p.drag = null;
+    if (!p.inv) broadcastRoom(p, { type: 'state', player: { id: p.id, x, z, h, car: p.car } });
 
     if (p.fuelDirty && now - p.fuelSentAt > 5000) {
       p.fuelSentAt = now;
@@ -235,13 +270,48 @@ export function attachRealtime(httpServer, { jwtSecret, allowedOrigins = [], han
     p.lastChat = now;
     const text = sanitizeChatText(msg.text, 160);
     if (!text) return;
-    // RP əmrləri (/me /do /try /b) otaqdakı hər kəsə yayılır; /try nəticəsini server seçir.
-    const rp = text.match(/^\/(me|do|try|b)\s+(.+)/i);
-    if (rp) {
+    // Məsafəli RP çatı: danışıq 25 m, /s 60 m, /low 6 m, /ooc bütün server.
+    const rp = text.match(/^\/(me|do|try|b|s|low|ooc|roll)(?:\s+(.+))?$/i);
+    if (rp || !text.startsWith('/')) {
+      const kind = rp ? rp[1].toLowerCase() : 'say';
+      const body = rp ? (rp[2] || '') : text;
+      if (!body && kind !== 'roll') return;
       if (p.mutedUntil > now) return send(ws, { type: 'error', message: 'Çatda müvəqqəti susdurulmusan.' });
-      if (CHAT_FILTER.test(rp[2])) return send(ws, { type: 'error', message: 'Mesaj qaydalarına uyğun deyil.' });
-      broadcastRoom(p, { type: 'rp', id: p.id, name: p.name, kind: rp[1].toLowerCase(), text: rp[2], ok: Math.random() < 0.5 }, { includeSelf: true });
+      if (CHAT_FILTER.test(body)) return send(ws, { type: 'error', message: 'Mesaj qaydalarına uyğun deyil.' });
+      const range = { ooc: Infinity, s: 60, low: 6 }[kind] ?? 25;
+      const out = kind === 'say' ? { type: 'chat', id: p.id, name: p.name, text: body }
+        : { type: 'rp', id: p.id, name: p.name, kind, text: kind === 'roll' ? String(1 + Math.floor(Math.random() * 100)) : body, ok: Math.random() < 0.5 };
+      broadcastRoom(p, out, { includeSelf: kind !== 'say', range });
+      pool.query('INSERT INTO chat_messages(player_id,username,message) VALUES($1,$2,$3)', [p.accountId, p.username, text]).catch(() => {});
       return;
+    }
+    const aid = text.match(/^\/aid\s+(\S+)$/i);
+    if (aid) {
+      const t = live.findByUsername(p.serverId, aid[1]);
+      const error = p.faction !== 'ems' || !p.onDuty ? 'Yalnız növbədə olan EMS.' : p.downed || !t || t === p || !t.downed ? 'Huşsuz oyunçu tapılmadı.' : !within(p, t, 4) ? 'Yaxınlaş (4 m).' : null;
+      if (error) return send(ws, { type: 'error', message: error });
+      await changeVitals(t.accountId, { health: 40 });
+      t.downed = false;
+      live.notify(t, { type: 'admin', action: 'revived' });
+      return send(ws, { type: 'system', text: `${t.username} ayıldıldı.` });
+    }
+    try {
+      const extra = await runFeature({ player: p, text, live }, { pool, withTx, vitals: changeVitals, pois: FX_POIS, filter: FX_FILTER });
+      if (extra !== null) return send(ws, { type: 'system', text: extra });
+      const life = await runLifeCommand({ player: p, text, live }) ?? await runSocialCommand({ player: p, text, live });
+      if (life !== null) return send(ws, { type: 'system', text: life });
+    } catch (error) {
+      return send(ws, { type: 'error', message: error.message });
+    }
+    if (p.downed && /^\/use\b/i.test(text)) return send(ws, { type: 'error', message: 'Huşsuzsan.' });
+    const show = text.match(/^\/show\s+(id|license)$/i);
+    if (show) {
+      const q = await pool.query('SELECT has_license,game_state FROM player_profiles WHERE player_id=$1', [p.accountId]);
+      const row = q.rows[0] || {}, s = row.game_state || {};
+      const card = show[1].toLowerCase() === 'id'
+        ? `🪪 Şəxsiyyət: ${[s.name, s.surname].filter(Boolean).join(' ') || p.name}, ${s.age || '?'} yaş, FİN ${s.fin || '—'}`
+        : `🚗 ${p.name}, sürücülük vəsiqəsi: ${row.has_license ? 'var' : 'yoxdur'}`;
+      return broadcastRoom(p, { type: 'system', text: card }, { includeSelf: true, range: 6 });
     }
     if (text.startsWith('/')) {
       try {
@@ -252,10 +322,6 @@ export function attachRealtime(httpServer, { jwtSecret, allowedOrigins = [], han
       }
       return;
     }
-    if (p.mutedUntil > now) return send(ws, { type: 'error', message: 'Çatda müvəqqəti susdurulmusan.' });
-    if (CHAT_FILTER.test(text)) return send(ws, { type: 'error', message: 'Mesaj qaydalarına uyğun deyil.' });
-    broadcastRoom(p, { type: 'chat', id: p.id, name: p.name, text });
-    pool.query('INSERT INTO chat_messages(player_id,username,message) VALUES($1,$2,$3)', [p.accountId, p.username, text]).catch(() => {});
   }
 
   const heartbeat = setInterval(() => {
@@ -295,6 +361,13 @@ export function attachRealtime(httpServer, { jwtSecret, allowedOrigins = [], han
     },
     setFrozen(p, value) { if (p) p.frozen = Boolean(value); if (p && value) send(this.socketOf(p), { type: 'reset', x: p.x, z: p.z }); },
     socketOf(p) { return accounts.get(keyOf(p.serverId, p.accountId)); },
+    list(serverId) { return [...sessions.values()].filter((q) => q.serverId === serverId && q.joined); },
+    teleport(p, x, z) { p.x = x; p.z = z; p.lastState = 0; this.notify(p, { type: 'reset', x, z }); },
+    setInvisible(p, on) { p.inv = on; broadcastRoom(p, on ? { type: 'leave', id: p.id } : { type: 'join', player: publicView(p) }); },
+    setWorld(serverId, patch) {
+      worlds.set(serverId, { ...worldView(serverId), ...patch, at: Date.now() });
+      broadcastServer(serverId, { type: 'world', ...worldView(serverId) });
+    },
     setMuted(p, until) { if (p) p.mutedUntil = until; },
     setFuel(serverId, accountId, fuel) {
       const p = this.get(serverId, accountId);
