@@ -4,6 +4,8 @@ import {
   clamp, num, sanitizeLook, sanitizePersonName, RP_PURCHASES, VEHICLES, RESPAWN_FEE, refillCost, jobFare, JOB_RULES,
   MISSION_RADIUS, MISSION_COOLDOWN_SECONDS, missionPayout, missionForStep, FACTION_JOBS, FACTION_BASE, UNIFORM_FACTIONS
 } from '../game-rules.js';
+import { reconcileVitals, decayVitals, respawnWaitLeft } from '../game-rules.js';
+import { changeVitals } from '../vitals.js';
 
 const PROFILE_COLS = 'cash,bank,job,task_progress,home,vehicle,selected_vehicle,owned_vehicles,mission_completed_count,fuel,has_license,hair,outfit';
 const JOB_TO_FACTION = Object.fromEntries(Object.entries(FACTION_JOBS).map(([f, j]) => [j, f]));
@@ -98,8 +100,6 @@ export function registerProfileRoutes(app, { live }) {
       name: sanitizePersonName(state.name), surname: sanitizePersonName(state.surname),
       age: clamp(Math.trunc(num(state.age, 25)), 18, 65),
       look: sanitizeLook(state.look, { uniform: identity.uniform }),
-      health: clamp(num(state.health, 100), 0, 100), hunger: clamp(num(state.hunger, 100), 0, 100),
-      thirst: clamp(num(state.thirst, 100), 0, 100), energy: clamp(num(state.energy, 100), 0, 100),
       hour: clamp(num(state.hour, 9), 0, 24),
       stats: { rides: clamp(Math.trunc(num(stats.rides)), 0, 100000), parcels: clamp(Math.trunc(num(stats.parcels)), 0, 100000), earned: clamp(num(stats.earned), 0, 100_000_000) },
       fin: String(state.fin || '').replace(/[^A-Z0-9]/gi, '').slice(0, 12),
@@ -110,7 +110,16 @@ export function registerProfileRoutes(app, { live }) {
     await ensureProfile(req.player.sub);
     // Client yalnız yanacağı AZALDA bilər (artırmaq yalnız serverdə ödənişli doldurma ilə mümkündür).
     const fuelReport = state.fuelPct === undefined ? null : Math.round(clamp(num(state.fuelPct, 100), 0, 100));
-    const r = await pool.query(`UPDATE player_profiles SET game_state=$2::jsonb,fuel=LEAST(fuel,COALESCE($3::int,fuel)),updated_at=NOW() WHERE player_id=$1 RETURNING ${PROFILE_COLS}`, [req.player.sub, JSON.stringify(safe), fuelReport]);
+    // Kilid altında: paralel alış/müalicə itməsin.
+    const r = await withTx(async (db) => {
+      const old = await db.query('SELECT game_state FROM player_profiles WHERE player_id=$1 FOR UPDATE', [req.player.sub]);
+      Object.assign(safe, reconcileVitals(old.rows[0]?.game_state || {}, state));
+      const sleptAt = old.rows[0]?.game_state?.sleptAt;
+      if (sleptAt) safe.sleptAt = sleptAt;
+      const downedAt = old.rows[0]?.game_state?.downedAt;
+      if (downedAt) safe.downedAt = downedAt;
+      return db.query(`UPDATE player_profiles SET game_state=$2::jsonb,fuel=LEAST(fuel,COALESCE($3::int,fuel)),updated_at=NOW() WHERE player_id=$1 RETURNING ${PROFILE_COLS}`, [req.player.sub, JSON.stringify(safe), fuelReport]);
+    });
     res.json({ ok: true, savedAt: new Date().toISOString(), profile: profilePayload(r.rows[0]) });
   }));
 
@@ -126,6 +135,8 @@ export function registerProfileRoutes(app, { live }) {
     const item = Object.hasOwn(RP_PURCHASES, key) ? RP_PURCHASES[key] : null;
     if (!item) throw new HttpError(400, 'Məhsul seçimi düzgün deyil.');
     await ensureProfile(req.player.sub);
+    const st = await pool.query('SELECT game_state FROM player_profiles WHERE player_id=$1', [req.player.sub]);
+    if (st.rows[0]?.game_state?.downedAt) throw new HttpError(409, 'Huşsuz vəziyyətdə alış etmək olmaz.');
     const r = await pool.query(`UPDATE player_profiles SET cash=cash-$2,has_license=has_license OR $3,updated_at=NOW()
       WHERE player_id=$1 AND cash>=$2 AND ($4::boolean IS FALSE OR NOT has_license) RETURNING ${PROFILE_COLS}`, [req.player.sub, item.price, key === 'license', key === 'license']);
     if (!r.rowCount) {
@@ -133,13 +144,55 @@ export function registerProfileRoutes(app, { live }) {
       if (key === 'license' && cur.has_license) throw new HttpError(409, 'Sürücülük vəsiqən artıq var.');
       throw new HttpError(409, 'Nağd balansın bu alış üçün kifayət etmir.');
     }
+    await changeVitals(req.player.sub, item.effects);
     res.json({ purchased: true, item: key, price: item.price, effects: item.effects, profile: profilePayload(r.rows[0]) });
+  }));
+
+  const emsOnDuty = (req) => live.list(req.serverId).some((q) => q.faction === 'ems' && q.onDuty && q.accountId !== String(req.player.sub));
+
+  app.post('/api/profile/down', requireAuth, wrap(async (req, res) => {
+    await ensureProfile(req.player.sub);
+    let downedAt = 0;
+    await changeVitals(req.player.sub, (s) => {
+      downedAt = s.downedAt || Date.now();
+      return { health: 0, downedAt };
+    });
+    const me = live.get(req.serverId, req.player.sub);
+    if (me && !me.downed) {
+      me.downed = true;
+      for (const q of live.list(req.serverId)) if (q.faction === 'ems' && q.onDuty && q !== me) {
+        live.notify(q, { type: 'system', text: `🚑 Çağırış: ${me.username} huşsuzdur (x ${Math.round(me.x)}, z ${Math.round(me.z)}). Yanına gedib /aid ${me.username} yaz.` });
+      }
+    }
+    res.json({ wait: respawnWaitLeft(downedAt, emsOnDuty(req)) });
   }));
 
   app.post('/api/profile/respawn', requireAuth, wrap(async (req, res) => {
     await ensureProfile(req.player.sub);
-    const r = await pool.query(`UPDATE player_profiles SET cash=cash-LEAST(cash,$2),updated_at=NOW() WHERE player_id=$1 RETURNING ${PROFILE_COLS}`, [req.player.sub, RESPAWN_FEE]);
+    const hasEms = emsOnDuty(req);
+    const r = await withTx(async (db) => {
+      const q = await db.query('SELECT game_state FROM player_profiles WHERE player_id=$1 FOR UPDATE', [req.player.sub]);
+      const s = q.rows[0].game_state || {};
+      if (!s.downedAt) throw new HttpError(409, 'Huşsuz deyilsən.');
+      const left = respawnWaitLeft(s.downedAt, hasEms);
+      if (left) throw new HttpError(425, `EMS-i gözlə: ${left} saniyə qalıb.`);
+      const v = decayVitals(s);
+      const next = { ...s, ...v, health: 55, hunger: Math.max(v.hunger, 40), thirst: Math.max(v.thirst, 40), energy: Math.max(v.energy, 40), downedAt: 0 };
+      return db.query(`UPDATE player_profiles SET cash=cash-LEAST(cash,$2),game_state=$3::jsonb,updated_at=NOW() WHERE player_id=$1 RETURNING ${PROFILE_COLS}`, [req.player.sub, RESPAWN_FEE, JSON.stringify(next)]);
+    });
+    const me = live.get(req.serverId, req.player.sub);
+    if (me) me.downed = false;
     res.json({ fee: RESPAWN_FEE, profile: profilePayload(r.rows[0]) });
+  }));
+
+  app.post('/api/profile/sleep', requireAuth, wrap(async (req, res) => {
+    const done = await changeVitals(req.player.sub, (s) => {
+      if (Date.now() - num(s.sleptAt, 0) < 600_000) return null;
+      const v = decayVitals(s);
+      return { ...v, energy: 100, hunger: Math.max(25, v.hunger - 15), thirst: Math.max(25, v.thirst - 15), sleptAt: Date.now() };
+    });
+    if (!done) throw new HttpError(429, 'Yenicə yatmısan. Bir az sonra yenidən yoxla.');
+    res.json({ vitals: done });
   }));
 
   app.get('/api/profile/progress', requireAuth, wrap(async (req, res) => {

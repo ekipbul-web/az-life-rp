@@ -27,7 +27,7 @@ export function registerFactionRoutes(app, { live }) {
       await db.query('SELECT 1 FROM player_profiles WHERE player_id=$1 FOR UPDATE', [req.player.sub]);
       if ((await db.query('SELECT 1 FROM faction_members WHERE player_id=$1', [req.player.sub])).rowCount) throw new HttpError(409, 'Artıq bir fraksiyanın üzvüsən.');
       if ((await db.query("SELECT 1 FROM faction_applications WHERE player_id=$1 AND status='pending'", [req.player.sub])).rowCount) throw new HttpError(409, 'Artıq baxılmamış müraciətin var.');
-      if (key === 'taxi' || key === 'courier') {
+      if (['taxi', 'courier', 'mechanic'].includes(key)) {
         await db.query('INSERT INTO faction_members(player_id,faction_key,rank_key) VALUES($1,$2,$3)', [req.player.sub, key, 'worker']);
         await db.query('UPDATE player_profiles SET job=$2,task_progress=0,mission_step=0,updated_at=NOW() WHERE player_id=$1', [req.player.sub, faction.job]);
         return { joined: true, message: 'Xidmətə qəbul olundun.' };
