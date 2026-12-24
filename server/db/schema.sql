@@ -13,6 +13,8 @@ ALTER TABLE players ADD COLUMN IF NOT EXISTS banned_until TIMESTAMPTZ;
 ALTER TABLE players ADD COLUMN IF NOT EXISTS muted_until TIMESTAMPTZ;
 ALTER TABLE players ADD COLUMN IF NOT EXISTS admin_note TEXT;
 ALTER TABLE players ADD COLUMN IF NOT EXISTS ban_reason VARCHAR(180);
+ALTER TABLE players ADD COLUMN IF NOT EXISTS warn_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE players ADD COLUMN IF NOT EXISTS jailed_until TIMESTAMPTZ;
 UPDATE players SET role='Senior Administrator' WHERE role='admin';
 
 CREATE TABLE IF NOT EXISTS chat_messages (
@@ -174,6 +176,24 @@ CREATE TRIGGER player_economy_audit AFTER UPDATE OF cash,bank ON player_profiles
 FOR EACH ROW EXECUTE FUNCTION log_player_economy_change();
 
 
+CREATE TABLE IF NOT EXISTS player_inventory (
+  player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  item VARCHAR(24) NOT NULL,
+  qty INTEGER NOT NULL CHECK (qty >= 0),
+  PRIMARY KEY (player_id, item)
+);
+
+ALTER TABLE players ADD COLUMN IF NOT EXISTS wanted SMALLINT NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS police_records (
+  id BIGSERIAL PRIMARY KEY,
+  player_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  officer_id BIGINT REFERENCES players(id) ON DELETE SET NULL,
+  kind VARCHAR(16) NOT NULL,
+  reason VARCHAR(180) NOT NULL,
+  amount INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Community Forum: hər AZ#1/TR#1 DB-də ayrıca saxlanılır.
 CREATE TABLE IF NOT EXISTS forum_topics (
   id BIGSERIAL PRIMARY KEY,
@@ -306,3 +326,17 @@ ALTER TABLE forum_notifications ADD COLUMN IF NOT EXISTS kind VARCHAR(32) DEFAUL
 ALTER TABLE forum_reports ADD COLUMN IF NOT EXISTS server_id VARCHAR(8);
 ALTER TABLE forum_reports ADD COLUMN IF NOT EXISTS reported_player_id BIGINT;
 DO $$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='forum_reports' AND column_name='reported_username') THEN EXECUTE 'UPDATE forum_reports r SET reported_player_id=p.id FROM players p WHERE lower(r.reported_username)=lower(p.username) AND r.reported_player_id IS NULL'; END IF; END $$;
+
+ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS skills JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS spouse_id BIGINT;
+ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS debt BIGINT NOT NULL DEFAULT 0 CHECK (debt >= 0);
+CREATE TABLE IF NOT EXISTS houses (id INT PRIMARY KEY, owner_id BIGINT NOT NULL, keys BIGINT[] NOT NULL DEFAULT '{}', stash BIGINT NOT NULL DEFAULT 0 CHECK (stash >= 0));
+ALTER TABLE player_profiles ADD COLUMN IF NOT EXISTS last_salary TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS sms (id BIGSERIAL PRIMARY KEY, from_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE, to_id BIGINT NOT NULL REFERENCES players(id) ON DELETE CASCADE, body VARCHAR(160) NOT NULL);
+CREATE INDEX IF NOT EXISTS sms_to_idx ON sms(to_id, id DESC);
+CREATE TABLE IF NOT EXISTS mayor_votes (week INT NOT NULL, voter BIGINT NOT NULL, candidate BIGINT NOT NULL, PRIMARY KEY (week, voter));
+
+CREATE TABLE IF NOT EXISTS player_extra (
+  player_id BIGINT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+  data JSONB NOT NULL DEFAULT '{}'
+);
