@@ -1,15 +1,17 @@
 // SMS, bələdiyyə seçkisi, maaş və reytinq.
 import { pool } from './db.js';
 import { CHAT_FILTER, POIS } from './game-rules.js';
+import { electionWeek } from './election-week.js';
+
+export { electionWeek };
 
 export const SALARY = 150;
-export const electionWeek = (now = Date.now()) => Math.floor(now / 604_800_000);
 const fail = (m) => { throw new Error(m); };
 const find = async (name) => (await pool.query('SELECT id,username FROM players WHERE LOWER(username)=LOWER($1)', [name || ''])).rows[0] || fail('Oyunçu tapılmadı.');
 const winner = async (week) => (await pool.query('SELECT p.id,p.username,COUNT(*)::int AS n FROM mayor_votes v JOIN players p ON p.id=v.candidate WHERE v.week=$1 GROUP BY p.id,p.username ORDER BY n DESC,p.id LIMIT 1', [week])).rows[0];
 
 export async function runSocialCommand({ player: p, text, live }) {
-  const [cmd, a, ...rest] = text.trim().split(/\s+/);
+  const [cmd, a, ...rest] = text.trim().split(/\\s+/);
   const name = cmd.slice(1).toLowerCase(), body = rest.join(' '), me = p.accountId;
   if (name === 'sms') {
     if (p.mutedUntil > Date.now()) fail('Susdurulmusan.');
