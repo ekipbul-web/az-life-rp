@@ -382,7 +382,7 @@ export default async function fetchHandler(request) {
 
 
     // Forum moderation, profiles, reports, events, messages and community endpoints.
-    const topicPath = url.pathname.match(/^\\/api\\/forum\\/topics\\/(\\d+)$/);
+    const topicPath = url.pathname.match(/^\/api\/forum\/topics\/(\d+)$/);
     const topicId = topicPath ? validId(topicPath[1]) : null;
 
     if (url.pathname === "/api/forum/search" && request.method === "GET") {
@@ -427,7 +427,7 @@ export default async function fetchHandler(request) {
       return respond(200,{ok:true});
     }
 
-    const assignMatch = url.pathname.match(/^\\/api\\/forum\\/topics\\/(\\d+)\\/assign$/);
+    const assignMatch = url.pathname.match(/^\/api\/forum\/topics\/(\d+)\/assign$/);
     if (assignMatch && request.method === "PATCH") {
       const player = await authenticate(request,serverId); await requireAdmin(player);
       const id = validId(assignMatch[1]), body = await readBody(request), assignee = validId(body.assigned_to);
@@ -449,7 +449,7 @@ export default async function fetchHandler(request) {
       return respond(201,{event:r.rows[0]});
     }
 
-    const rsvpMatch = url.pathname.match(/^\\/api\\/forum\\/events\\/(\\d+)\\/rsvp$/);
+    const rsvpMatch = url.pathname.match(/^\/api\/forum\/events\/(\d+)\/rsvp$/);
     if (rsvpMatch && request.method === "POST") {
       const player = await authenticate(request,serverId), id = validId(rsvpMatch[1]);
       if (!id) return respond(400,{error:"ID düzgün deyil."});
@@ -475,7 +475,7 @@ export default async function fetchHandler(request) {
       const player = await authenticate(request,serverId), body = await readBody(request);
       const reason = clean(body.reason,2000), evidence = clean(body.evidence_url,1000);
       if (reason.length < 10) return respond(400,{error:"Şikayət səbəbi ən azı 10 simvol olmalıdır."});
-      if (evidence && !/^https:\\/\\//i.test(evidence)) return respond(400,{error:"Sübut linki HTTPS olmalıdır."});
+      if (evidence && !/^https:\/\//i.test(evidence)) return respond(400,{error:"Sübut linki HTTPS olmalıdır."});
       let reportedId = null;
       const reportedName = clean(body.username || body.target_username,24);
       if (reportedName) {
@@ -504,7 +504,7 @@ export default async function fetchHandler(request) {
       return respond(200,{reports:r.rows});
     }
 
-    const reportMatch = url.pathname.match(/^\\/api\\/forum\\/reports\\/(\\d+)$/);
+    const reportMatch = url.pathname.match(/^\/api\/forum\/reports\/(\d+)$/);
     if (reportMatch && request.method === "PATCH") {
       const player = await authenticate(request,serverId); await requireAdmin(player);
       const id = validId(reportMatch[1]), body = await readBody(request), status = clean(body.status,24);
@@ -541,7 +541,7 @@ export default async function fetchHandler(request) {
       return respond(200,{contributors:r.rows});
     }
 
-    const userMatch = url.pathname.match(/^\\/api\\/forum\\/users\\/([^/]+)(?:\\/(block|sanctions|badges))?$/);
+    const userMatch = url.pathname.match(/^\/api\/forum\/users\/([^/]+)(?:\/(block|sanctions|badges))?$/);
     if (userMatch) {
       const name = decodeURIComponent(userMatch[1]).slice(0,24), action = userMatch[2] || "";
       const found = await pool.query("SELECT id,username FROM players WHERE lower(username)=lower($1)",[name]);
