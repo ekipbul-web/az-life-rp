@@ -20,10 +20,53 @@ const userLimiter = rateLimit({
 });
 const registerLimiter = rateLimit({ windowMs: 60 * 60_000, max: 10, message: 'Bu şəbəkədən çox hesab yaradılıb. Sonra yenidən yoxlayın.' });
 
+const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+const TURNSTILE_HOSTNAMES = (process.env.TURNSTILE_HOSTNAMES || 'forum.azerplife.cc.cd,azerplife.cc.cd')
+  .split(',').map((v) => v.trim().toLowerCase()).filter(Boolean);
+
+// Yalnız rəsmi brauzer saytlarından gələn auth sorğuları CAPTCHA ilə yoxlanılır.
+// Native oyun müştərilərində Origin olmur və onların giriş axını dəyişmir.
+async function verifyTurnstile(req, expectedAction) {
+  const origin = String(req.get('origin') || '');
+  if (!origin) return; // Native Android müştərisi.
+  let hostname;
+  try { hostname = new URL(origin).hostname.toLowerCase(); }
+  catch { throw new HttpError(403, 'Sorğunun mənbəyi etibarlı deyil.'); }
+  if (!TURNSTILE_HOSTNAMES.includes(hostname)) {
+    throw new HttpError(403, 'Bu saytdan girişə icazə verilmir.');
+  }
+
+  const secret = process.env.TURNSTILE_SECRET_KEY;
+  const token = String(req.body?.turnstileToken || '');
+  if (!secret) throw new HttpError(503, 'CAPTCHA xidməti hələ konfiqurasiya edilməyib.');
+  if (!token || token.length > 2048) throw new HttpError(400, 'Robot yoxlamasını tamamlayın.');
+
+  let result;
+  try {
+    const response = await fetch(TURNSTILE_VERIFY_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ secret, response: token, remoteip: req.ip }),
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) throw new Error('Turnstile HTTP error');
+    result = await response.json();
+  } catch {
+    throw new HttpError(503, 'Robot yoxlaması hazırda əlçatan deyil. Yenidən cəhd edin.');
+  }
+
+  if (result?.success !== true ||
+      result?.action !== expectedAction ||
+      !TURNSTILE_HOSTNAMES.includes(String(result?.hostname || '').toLowerCase())) {
+    throw new HttpError(403, 'Robot yoxlaması uğursuz oldu. Yenidən doğrulayın.');
+  }
+}
+
 export function registerAuthRoutes(app) {
   app.use('/api/auth', ipLimiter, pairLimiter, userLimiter);
 
   app.post('/api/auth/register', registerLimiter, wrap(async (req, res) => {
+    await verifyTurnstile(req, 'register');
     const username = String(req.body?.username || '').trim();
     const password = String(req.body?.password || '');
     if (!/^[A-Za-z0-9_]{3,24}$/.test(username)) throw new HttpError(400, 'İstifadəçi adı 3-24 simvol olmalı, yalnız hərf, rəqəm və _ qəbul edilir.');
@@ -41,6 +84,7 @@ export function registerAuthRoutes(app) {
   }));
 
   app.post('/api/auth/login', wrap(async (req, res) => {
+    await verifyTurnstile(req, 'login');
     const username = String(req.body?.username || '').trim();
     const password = String(req.body?.password || '');
     if (!username || password.length > 72) throw new HttpError(401, 'İstifadəçi adı və ya şifrə yanlışdır.');
