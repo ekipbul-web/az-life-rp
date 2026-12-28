@@ -57,6 +57,37 @@ async function readBody(request) {
   if (text.length > 32768) throw Object.assign(new Error("Sorğu çox böyükdür."), { status: 413 });
   try { return JSON.parse(text); } catch { throw Object.assign(new Error("Sorğunun JSON formatı yanlışdır."), { status: 400 }); }
 }
+async function verifyTurnstile(token, request) {
+  const secret = process.env.TURNSTILE_SECRET_KEY;
+  if (!secret) throw Object.assign(new Error("TURNSTILE_SECRET_KEY is not configured"), { status: 503 });
+  if (typeof token !== "string" || !token.trim()) return false;
+
+  const form = new URLSearchParams({ secret, response: token.trim() });
+  const remoteIp = request.headers.get("cf-connecting-ip");
+  if (remoteIp) form.set("remoteip", remoteIp);
+
+  let result;
+  try {
+    const check = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: form,
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!check.ok) throw new Error("Cloudflare Siteverify returned HTTP " + check.status);
+    result = await check.json();
+  } catch (error) {
+    console.error("Turnstile verification unavailable:", error?.message || error);
+    throw Object.assign(new Error("Robot yoxlaması hazırda əlçatan deyil. Bir az sonra yenidən yoxlayın."), { status: 503 });
+  }
+
+  const allowedHostnames = (process.env.TURNSTILE_ALLOWED_HOSTNAMES || "forum.azerplife.cc.cd")
+    .split(",").map(host => host.trim().toLowerCase()).filter(Boolean);
+  return result.success === true &&
+    typeof result.hostname === "string" &&
+    allowedHostnames.includes(result.hostname.toLowerCase());
+}
+
 async function authenticate(request, serverId) {
   const header = request.headers.get("authorization") || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
@@ -105,6 +136,9 @@ export default async function fetchHandler(request) {
     if (url.pathname === "/api/auth/register" && request.method === "POST") {
       if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) return response(503, { error: "Giriş xidməti hələ konfiqurasiya edilməyib." });
       const body = await readBody(request);
+      const turnstileToken = body.turnstileToken || body["cf-turnstile-response"];
+      if (!await verifyTurnstile(turnstileToken, request))
+        return response(403, { error: "Robot yoxlaması uğursuz oldu. Yenidən yoxlayın." });
       const username = clean(body.username, 24);
       const password = String(body.password || "");
       if (!/^[A-Za-z0-9_]{3,24}$/.test(username)) return response(400, { error: "İstifadəçi adı 3-24 simvol olmalıdır." });
@@ -126,6 +160,9 @@ export default async function fetchHandler(request) {
     if (url.pathname === "/api/auth/login" && request.method === "POST") {
       if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) return response(503, { error: "Giriş xidməti hələ konfiqurasiya edilməyib." });
       const body = await readBody(request);
+      const turnstileToken = body.turnstileToken || body["cf-turnstile-response"];
+      if (!await verifyTurnstile(turnstileToken, request))
+        return response(403, { error: "Robot yoxlaması uğursuz oldu. Yenidən yoxlayın." });
       const username = clean(body.username, 24);
       const password = String(body.password || "");
       if (!username || password.length > 72) return response(401, { error: "İstifadəçi adı və ya şifrə yanlışdır." });
