@@ -186,6 +186,17 @@ const labels={'general':'Genel sohbet','admin-application':'Admin başvurusu','l
 const statusLabels={open:'Open',pending_review:'Pending Review',on_consideration:'On consideration',approved:'Approved',rejected:'Rejected',important:'Important',interesting:'Interesting'};
 const adminRoles=['Project Management','Curator of the Project','Deputy Curator of the Project','Technical Administrator','Chief Administrator','Deputy Chief Administrator','Senior Administrator','Server Administrator','Junior Administrator','Admin Assistent'];
 const leaderRoles=['LSPD Leader of the Organization','EMS Leader of the Organization','News Leader of the Organization','LSPD Deputy Leader of the Organization','EMS Deputy Leader of the Organization','News Deputy Leader of the Organization'];
+const technicalPrivateRoles=['Technical Administrator','Deputy Chief Administrator','Chief Administrator','Curator of the Project','Deputy Curator of the Project','Project Management'];
+function syncTechnicalCategory(){
+ const button=document.querySelector('[data-category="technical"]');
+ const allowed=!!token&&technicalPrivateRoles.includes(forumRole);
+ if(button)button.style.display=allowed?'':'none';
+ if(!allowed&&category==='technical'){
+  category='all';
+  document.querySelectorAll('[data-category]').forEach(x=>x.classList.toggle('active',x.dataset.category==='all'));
+  $('categoryTitle').textContent=ft('Tüm konular');
+ }
+}
 const $=id=>document.getElementById(id);
 function notify(s){$('toast').textContent=ft(s);$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),2800)}
 const TURNSTILE_SITE_KEY='0x4AAAAAAHFwDdNDEZ1sFHj6',widgets={};
@@ -201,7 +212,7 @@ function modal(id,open=true){$(id).classList.toggle('open',open);if(open&&(id===
 function headers(){return {'Content-Type':'application/json','x-game-server':server,...(token?{Authorization:'Bearer '+token}:{})}}
 async function request(path,opts={}){const r=await fetch(API_BY_SERVER[server]+path,{...opts,headers:{...headers(),...(opts.headers||{})}});let data={};try{data=await r.json()}catch{}if(!r.ok)throw new Error(data.error||'İşlem başarısız.');return data}
 function updateUser(){ $('who').textContent=token?username+' · '+server.toUpperCase()+(forumRole!=='player'?' · '+ft(forumRole):''):ft('Giriş yapılmadı');$('loginBtn').textContent=ft(token?'Çıkış yap':'Giriş yap');$('sideLogin').textContent=ft(token?'Çıkış yap':'Oyun hesabıyla giriş');}
-async function loadForumRole(){if(!token){forumRole='player';updateUser();return}try{const d=await request('/api/forum/me',{method:'GET'});forumRole=d.role||'player';updateUser()}catch(e){if(/Sessiya etibarsızdır/i.test(e.message))notify('Oturum süresi dolmuş. Yeniden giriş yap.')}}
+async function loadForumRole(){if(!token){forumRole='player';updateUser();syncTechnicalCategory();return}try{const d=await request('/api/forum/me',{method:'GET'});forumRole=d.role||'player';updateUser();syncTechnicalCategory()}catch(e){forumRole='player';updateUser();syncTechnicalCategory();if(/Sessiya etibarsızdır/i.test(e.message))notify('Oturum süresi dolmuş. Yeniden giriş yap.')}}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function date(s){try{return new Date(s).toLocaleString()}catch{return ''}}
 
@@ -268,7 +279,7 @@ $('loginForm').onsubmit=async e=>{e.preventDefault();server=$('loginServer').val
 // Server dəyişəndə səhifə yenilənir: elanlar, tədbirlər və staff paneli köhnə serverdən qalmasın.
 document.querySelectorAll('[data-server]').forEach(b=>{b.classList.toggle('active',b.dataset.server===server);b.onclick=()=>{localStorage.setItem('azeLifeForumServer',b.dataset.server);location.reload()}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.modal.open').forEach(m=>m.classList.remove('open'))});
-document.querySelectorAll('[data-category]').forEach(b=>b.onclick=()=>{category=b.dataset.category;document.querySelectorAll('[data-category]').forEach(x=>x.classList.toggle('active',x===b));$('categoryTitle').textContent=category==='all'?'Tüm konular':labels[category];loadTopics()});
+document.querySelectorAll('[data-category]').forEach(b=>b.onclick=()=>{if(b.dataset.category==='technical'&&(!token||!technicalPrivateRoles.includes(forumRole))){notify('Teknik destek konuları yalnızca yetkili teknik ve üst yönetim tarafından görüntülenebilir.');return}category=b.dataset.category;document.querySelectorAll('[data-category]').forEach(x=>x.classList.toggle('active',x===b));$('categoryTitle').textContent=category==='all'?'Tüm konular':labels[category];loadTopics()});
 $('newTopic').onclick=()=>token?modal('topicModal'):modal('loginModal');$('refresh').onclick=loadTopics;
 $('topicCategory').onchange=()=>{const c=$('topicCategory').value;$('applicationFields').style.display=['admin-application','leader-application'].includes(c)?'grid':'none';$('complaintFields').style.display=['player-complaint','admin-complaint'].includes(c)?'grid':'none'};
 $('topicForm').onsubmit=async e=>{e.preventDefault();try{await request('/api/forum/topics',{method:'POST',body:JSON.stringify({category:$('topicCategory').value,title:$('topicTitle').value,body:$('topicBody').value,target_username:$('targetUsername').value,evidence_url:$('evidenceUrl').value,application_type:$('applicationType').value})});modal('topicModal',false);$('topicForm').reset();notify('Konun foruma eklendi.');loadTopics()}catch(err){notify(err.message)}};
