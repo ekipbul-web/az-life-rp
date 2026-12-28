@@ -104,6 +104,7 @@ export default async function fetchHandler(request) {
     }
 
     if (url.pathname === "/api/auth/register" && request.method === "POST") {
+      if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) return response(503, { error: "Giriş xidməti hələ konfiqurasiya edilməyib." });
       const body = await readBody(request);
       const username = clean(body.username, 24);
       const password = String(body.password || "");
@@ -124,6 +125,7 @@ export default async function fetchHandler(request) {
     }
 
     if (url.pathname === "/api/auth/login" && request.method === "POST") {
+      if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) return response(503, { error: "Giriş xidməti hələ konfiqurasiya edilməyib." });
       const body = await readBody(request);
       const username = clean(body.username, 24);
       const password = String(body.password || "");
