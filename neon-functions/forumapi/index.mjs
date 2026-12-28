@@ -66,10 +66,9 @@ async function authenticate(request, serverId) {
   try { payload = jwt.verify(token, secret, { issuer: "az-life-rp", algorithms: ["HS256"] }); }
   catch { throw Object.assign(new Error("Sessiya etibarsızdır. Yenidən daxil olun."), { status: 401 }); }
   if (payload.serverId !== serverId) throw Object.assign(new Error("Server mismatch"), { status: 401 });
-  const result = await pool.query("SELECT id,username,role,banned_until FROM players WHERE id=$1", [payload.sub]);
+  const result = await pool.query("SELECT id,username,role FROM players WHERE id=$1", [payload.sub]);
   if (!result.rowCount) throw Object.assign(new Error("Hesab tapılmadı."), { status: 401 });
   const player = result.rows[0];
-  if (player.banned_until && new Date(player.banned_until) > new Date()) throw Object.assign(new Error("Hesabın müvəqqəti bloklanıb."), { status: 403 });
   return { ...player, id: String(player.id), serverId };
 }
 async function requireAdmin(player) {
@@ -130,13 +129,11 @@ export default async function fetchHandler(request) {
       const username = clean(body.username, 24);
       const password = String(body.password || "");
       if (!username || password.length > 72) return response(401, { error: "İstifadəçi adı və ya şifrə yanlışdır." });
-      const result = await pool.query("SELECT id,username,password_hash,banned_until,ban_reason FROM players WHERE lower(username)=lower($1) ORDER BY id LIMIT 1", [username]);
+      const result = await pool.query("SELECT id,username,password_hash FROM players WHERE lower(username)=lower($1) ORDER BY id LIMIT 1", [username]);
       const player = result.rows[0];
       const dummy = "$2a$12$C6UzMDM.H6dfI/f/IKcEe.5f4h2nGQf6Qjz6x6s8u5hJ9x4gQq8aK";
       const ok = await bcrypt.compare(password, player?.password_hash || dummy).catch(() => false);
       if (!player || !ok) return response(401, { error: "İstifadəçi adı və ya şifrə yanlışdır." });
-      if (player.banned_until && new Date(player.banned_until) > new Date())
-        return response(403, { error: player.ban_reason ? "Hesabın bloklanıb: " + player.ban_reason : "Hesabın müvəqqəti bloklanıb." });
       return response(200, { token: signToken(player, serverId), player: { id: String(player.id), username: player.username } });
     }
 
