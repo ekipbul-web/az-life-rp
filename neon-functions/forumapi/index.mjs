@@ -405,8 +405,15 @@ export default async function fetchHandler(request) {
       const q = clean(url.searchParams.get("q"), 100);
       const category = clean(url.searchParams.get("category"), 32);
       if (q.length < 2) return respond(200, { topics: [] });
+      let role = "player";
+      const authHeader = request.headers.get("authorization") || "";
+      if (authHeader.startsWith("Bearer ")) {
+        try { role = (await authenticate(request, serverId)).role || "player"; } catch { role = "player"; }
+      }
+      if (category === "technical" && !canViewTechnical(role)) return respond(403, { error: "Texniki dəstək mövzuları yalnız səlahiyyətli heyət üçün açıqdır." });
       const params = [serverId, "%" + q + "%"];
       let where = "server_id=$1 AND (title ILIKE $2 OR body ILIKE $2)";
+      if (!canViewTechnical(role)) where += " AND category <> 'technical'";
       if (category && category !== "all") { params.push(category); where += " AND category=$" + params.length; }
       const r = await pool.query("SELECT * FROM forum_topics WHERE " + where + " ORDER BY created_at DESC LIMIT 100", params);
       return respond(200, { topics: r.rows });
