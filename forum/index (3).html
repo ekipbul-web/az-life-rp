@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https: data:; connect-src 'self' https://az-life-rp-api.onrender.com https://api.azerplife.cc.cd https://tr-api.azerplife.cc.cd; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https: data:; connect-src 'self' https://api.azerplife.cc.cd https://tr-api.azerplife.cc.cd; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0a1220">
@@ -91,7 +91,8 @@ footer{border-top:1px solid var(--line);padding:32px 0;color:var(--muted)}.foot{
 async function status(id){
   const el=document.getElementById('st-'+id),name=id.toUpperCase().replace('1','#1');
   try{
-    const r=await fetch('https://az-life-rp-api.onrender.com/health',{headers:{'X-Game-Server':id},signal:AbortSignal.timeout(20000)});
+    const api=id==='tr1'?'https://tr-api.azerplife.cc.cd':'https://api.azerplife.cc.cd';
+    const r=await fetch(api+'/health',{headers:{'X-Game-Server':id},signal:AbortSignal.timeout(20000)});
     const d=await r.json();
     el.textContent=name+(d.ok?': 🟢 açık, '+d.online+' oyuncu çevrim içi':': 🔴 şu an kapalı');
   }catch{el.textContent=name+': durum alınamadı';}
