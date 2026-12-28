@@ -42,7 +42,7 @@ footer{border-color:#ffffff12;letter-spacing:.08em}
 <div class="modal" id="notificationModal"><div class="dialog"><div class="dialogtop"><h2>Bildiriş mərkəzi</h2><button class="close" data-close>×</button></div><div id="notificationList" class="formgrid"></div></div></div>
 <div class="modal" id="detailModal"><div class="dialog"><div class="dialogtop"><h2 id="detailTitle">Konu</h2><button class="close" data-close>×</button></div><div id="detailBody"></div><div id="replies"></div><form id="replyForm" class="formgrid"><div class="field"><label>Cevabın</label><textarea id="replyBody" required maxlength="3000" placeholder="Yanıtını yaz…"></textarea><p class="note">Imgur şəkil və YouTube video linklərini cavabına yapışdıra bilərsən.</p></div><button class="btn primary">Cevap gönder</button></form></div></div><div class="toast" id="toast"></div>
 <script>
-const API='https://az-life-rp-api.onrender.com';let server=localStorage.getItem('azeLifeForumServer')==='tr1'?'tr1':'az1',category='all',token='',currentTopic=null,username='',forumRole='player';
+const API_BY_SERVER={az1:'https://api.azerplife.cc.cd',tr1:'https://tr-api.azerplife.cc.cd'};let server=localStorage.getItem('azeLifeForumServer')==='tr1'?'tr1':'az1',category='all',token='',currentTopic=null,username='',forumRole='player';
 const AZ_TO_TR={
 'AZ#1 · Azərbaycan':'AZ#1 · Azerbaycan','TR#1 · Türkiye':'TR#1 · Türkiye','AZ#1 / AZƏRBAYCAN':'AZ#1 / AZERBAYCAN','TR#1 / TÜRKİYE':'TR#1 / TÜRKİYE',
 'AZ#1 · TR#1 / COMMUNITY HUB':'AZ#1 / TR#1 · İCMA MƏRKƏZİ','Topluluğun sesi burada.':'İcmanın səsi buradadır.','Başvurularını gönder, sorunlarını bildir, teknik destek al ve sunucundaki diğer oyuncularla konuş. Her sunucunun konuları birbirinden ayrı tutulur.':'Müraciətlərini göndər, problemlərini bildir, texniki dəstək al və serverindəki digər oyunçularla söhbət et. Hər serverin mövzuları ayrı saxlanılır.',
@@ -167,7 +167,7 @@ const $=id=>document.getElementById(id);
 function notify(s){$('toast').textContent=ft(s);$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),2800)}
 function modal(id,open=true){$(id).classList.toggle('open',open)}
 function headers(){return {'Content-Type':'application/json','x-game-server':server,...(token?{Authorization:'Bearer '+token}:{})}}
-async function request(path,opts={}){const r=await fetch(API+path,{...opts,headers:{...headers(),...(opts.headers||{})}});let data={};try{data=await r.json()}catch{}if(!r.ok)throw new Error(data.error||'İşlem başarısız.');return data}
+async function request(path,opts={}){const r=await fetch(API_BY_SERVER[server]+path,{...opts,headers:{...headers(),...(opts.headers||{})}});let data={};try{data=await r.json()}catch{}if(!r.ok)throw new Error(data.error||'İşlem başarısız.');return data}
 function updateUser(){ $('who').textContent=token?username+' · '+server.toUpperCase()+(forumRole!=='player'?' · '+ft(forumRole):''):ft('Giriş yapılmadı');$('loginBtn').textContent=ft(token?'Çıkış yap':'Giriş yap');$('sideLogin').textContent=ft(token?'Çıkış yap':'Oyun hesabıyla giriş');}
 async function loadForumRole(){if(!token){forumRole='player';updateUser();return}try{const d=await request('/api/forum/me',{method:'GET'});forumRole=d.role||'player';updateUser()}catch(e){if(/Sessiya etibarsızdır/i.test(e.message))notify('Oturum süresi dolmuş. Yeniden giriş yap.')}}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
