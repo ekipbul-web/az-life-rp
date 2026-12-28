@@ -32,6 +32,8 @@ const ADMIN_ROLES = new Set([
   "Senior Administrator", "Server Administrator", "Junior Administrator", "Admin Assistent"
 ]);
 const CATEGORIES = new Set(["general","admin-application","leader-application","player-complaint","admin-complaint","technical"]);
+const TECHNICAL_PRIVATE_ROLES = new Set(["Technical Administrator","Deputy Chief Administrator","Chief Administrator","Curator of the Project","Deputy Curator of the Project","Project Management"]);
+const canViewTechnical = role => TECHNICAL_PRIVATE_ROLES.has(String(role || ""));
 const STATUS = new Set(["pending_review","on_consideration","approved","rejected","important","interesting"]);
 let rateLimitTablePromise = null;
 let rateLimitCleanupCounter = 0;
@@ -246,8 +248,15 @@ export default async function fetchHandler(request) {
     if (url.pathname === "/api/forum/topics" && request.method === "GET") {
       const category = clean(url.searchParams.get("category"), 32);
       const q = clean(url.searchParams.get("q"), 100);
+      let role = "player";
+      const authHeader = request.headers.get("authorization") || "";
+      if (authHeader.startsWith("Bearer ")) {
+        try { role = (await authenticate(request, serverId)).role || "player"; } catch { role = "player"; }
+      }
+      if (category === "technical" && !canViewTechnical(role)) return respond(403, { error: "Texniki dəstək mövzuları yalnız səlahiyyətli texniki və yuxarı rəhbərlik üçündür." });
       const params = [serverId];
       let where = "server_id=$1";
+      if (!canViewTechnical(role)) where += " AND category <> 'technical'";
       if (category && category !== "all") { params.push(category); where += " AND category=$" + params.length; }
       if (q.length >= 2) { params.push("%" + q + "%"); where += " AND (title ILIKE $" + params.length + " OR body ILIKE $" + params.length + ")"; }
       const result = await pool.query("SELECT * FROM forum_topics WHERE " + where + " ORDER BY created_at DESC LIMIT 100", params);
@@ -262,10 +271,16 @@ export default async function fetchHandler(request) {
       if (!suffix) {
         const r = await pool.query("SELECT * FROM forum_topics WHERE id=$1 AND server_id=$2", [topicId, serverId]);
         if (!r.rowCount) return respond(404, { error: "Mövzu tapılmadı." });
+        let role = "player";
+        const authHeader = request.headers.get("authorization") || "";
+        if (authHeader.startsWith("Bearer ")) {
+          try { role = (await authenticate(request, serverId)).role || "player"; } catch { role = "player"; }
+        }
+        if (r.rows[0].category === "technical" && !canViewTechnical(role)) return respond(404, { error: "Mövzu tapılmadı." });
         return respond(200, { topic: r.rows[0] });
       }
-      const exists = await pool.query("SELECT 1 FROM forum_topics WHERE id=$1 AND server_id=$2", [topicId, serverId]);
-      if (!exists.rowCount) return respond(404, { error: "Mövzu tapılmadı." });
+      const exists = await pool.query("SELECT category FROM forum_topics WHERE id=$1 AND server_id=$2", [topicId, serverId]);
+      if (!exists.rowCount || (exists.rows[0].category === "technical" && !canViewTechnical((await authenticate(request, serverId)).role))) return respond(404, { error: "Mövzu tapılmadı." });
       if (suffix === "replies") {
         const r = await pool.query("SELECT * FROM forum_replies WHERE topic_id=$1 ORDER BY created_at", [topicId]);
         return respond(200, { replies: r.rows });
@@ -285,6 +300,7 @@ export default async function fetchHandler(request) {
       const body = await readBody(request);
       const category = clean(body.category, 32), title = clean(body.title, 120), content = clean(body.body, 5000);
       if (!CATEGORIES.has(category) || title.length < 5 || content.length < 10) return respond(400, { error: "Kateqoriya, başlıq və açıqlama düzgün doldurulmalıdır." });
+      if (category === "technical" && !canViewTechnical(player.role)) return respond(403, { error: "Texniki dəstək mövzusu yaratmaq üçün texniki administrator və ya daha yüksək səlahiyyət tələb olunur." });
       const evidence = clean(body.evidence_url, 1000);
       if (evidence && !/^https:\/\//i.test(evidence)) return respond(400, { error: "Sübut linki HTTPS olmalıdır." });
       const status = ["admin-application","leader-application"].includes(category) ? "pending_review" : "pending_review";
