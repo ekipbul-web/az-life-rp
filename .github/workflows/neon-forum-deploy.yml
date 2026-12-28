@@ -1,0 +1,45 @@
+name: Deploy Neon Forum API
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "neon-functions/forumapi/**"
+      - ".github/workflows/neon-forum-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      NEON_API_KEY: ${{ secrets.AZ_LIFE_RP_GITHUB }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install Neon CLI
+        run: npm install --global neon@latest
+
+      - name: Deploy AZ#1 Forum API
+        run: |
+          neon functions deploy forumapi \
+            --src neon-functions/forumapi \
+            --project-id sparkling-firefly-11886960 \
+            --branch br-bitter-resonance-bh56txdp \
+            --wait
+
+      - name: Deploy TR#1 Forum API
+        run: |
+          neon functions deploy forumapi \
+            --src neon-functions/forumapi \
+            --project-id sparkling-cherry-98606952 \
+            --branch br-snowy-mountain-bhzrf3ms \
+            --wait
