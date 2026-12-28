@@ -15,7 +15,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     env:
-      NEON_API_KEY: ${{ secrets.AZ_LIFE_RP_GITHUB }}
+      NEON_API_KEY: ${{ secrets.AZ_LIFE_RP_GITHUB || secrets.NEON_API_KEY }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
