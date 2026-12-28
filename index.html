@@ -1,20 +1,116 @@
 <!doctype html>
 <html lang="az">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0a1220">
-  <meta name="description" content="AZ Life RP — oyun yalnız Android tətbiqi (APK) vasitəsilə oynanılır.">
-  <title>AZ Life RP — Android tətbiqi</title>
-  <meta http-equiv="refresh" content="0; url=/website/index%20(4).html">
-  <link rel="canonical" href="/website/index%20(4).html">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#050914" />
+  <meta name="description" content="AZ Life RP — Bakı şəhərində öz hekayəni yaşa." />
+  <link rel="icon" type="image/svg+xml" href="./az-life-icon.svg" />
+  <title>AZ Life RP — Bakı Roleplay</title>
 </head>
-<body style="margin:0;background:#0a1220;color:#f4f7fb;font:16px system-ui,sans-serif;display:grid;min-height:100vh;place-items:center;text-align:center">
-  <main style="max-width:520px;padding:32px">
-    <h1>AZ LIFE RP</h1>
-    <p>Oyun artıq brauzerdə oynanılmır. AZ Life RP yalnız Android APK tətbiqi vasitəsilə oynanılacaq.</p>
-    <p>Rəsmi sayt açılır…</p>
-    <a href="/website/index%20(4).html" style="color:#68c8ff">Rəsmi sayta keç</a>
-  </main>
+<body>
+  <canvas id="gl"></canvas>
+
+  <div id="loading" class="screen launch-screen">
+    <div class="launch-halo"></div>
+    <div class="brand-emblem" aria-label="AZ Life RP">
+      <div class="brand-crown">♛</div>
+      <div class="brand-az"><span>A</span><b>Z</b></div>
+      <div class="brand-life">LIFE <i>RP</i></div>
+      <div class="brand-stripe"><i></i><i></i><i></i></div>
+    </div>
+    <div class="launch-copy"><strong>BAKI SƏNİ GÖZLƏYİR</strong><span>Öz hekayəni yaz. Öz şəhərini yaşa.</span></div>
+    <div class="launch-progress"><div class="bar"><div id="loadBar"></div></div><div id="loadTxt" class="muted">Şəhər hazırlanır…</div></div>
+    <div class="launch-version">AZ LIFE ROLEPLAY <b>•</b> BAKU</div>
+  </div>
+
+  <div id="menu" class="screen menu-screen hidden">
+    <div class="menu-brand">
+      <div class="brand-crown">♛</div><div class="brand-az"><span>A</span><b>Z</b></div>
+      <div class="brand-life">LIFE <i>RP</i></div><div class="brand-stripe"><i></i><i></i><i></i></div>
+    </div>
+    <div class="menu-tag">BAKI • OPEN WORLD ROLEPLAY</div>
+    <div class="menu-intro"><strong>Bu şəhərdə hekayə sənindir.</strong><span>Yaşa · İşlə · Sür · Kəşf et</span></div>
+    <div class="menuBtns">
+      <button id="btnServer" class="btn">🌐 AZ#1</button>
+      <button id="btnAccount" class="btn">👤 Hesab / Giriş</button>
+      <button id="btnAdmin" class="btn hidden">🛡️ İdarəetmə paneli</button>
+      <button id="btnContinue" class="btn primary">▶ Davam et</button>
+      <button id="btnNew" class="btn">✚ Yeni karakter</button>
+    </div>
+    <div class="menu-foot">AZ LIFE RP <i>•</i> BAKU CITY</div>
+  </div>
+
+  <div id="creator" class="hidden">
+    <div class="panel left">
+      <h2>Karakter yarat</h2>
+      <label>Ad<input id="inName" maxlength="14" placeholder="Elnur" autocomplete="off" /></label>
+      <label>Soyad<input id="inSurname" maxlength="16" placeholder="Məmmədov" autocomplete="off" /></label>
+      <label>Yaş <b id="ageVal">25</b><input id="inAge" type="range" min="18" max="65" value="25" /></label>
+      <div class="lbl">Cins</div>
+      <div class="tabs"><button id="btnGenderM" class="btn small on" type="button">👨 Kişi</button><button id="btnGenderF" class="btn small" type="button">👩 Qadın</button></div>
+      <div class="lbl">Dəri tonu</div><div id="swSkin" class="sw"></div>
+      <div class="lbl">Saç rəngi</div><div id="swHair" class="sw"></div>
+      <div id="hairStyleBox" class="hidden"><div class="lbl">Saç stili</div><div id="hairStyleRow" class="tabs"></div></div>
+      <div class="lbl">Üst geyim</div><div id="swShirt" class="sw"></div>
+      <div class="lbl">Şalvar</div><div id="swPants" class="sw"></div>
+      <label class="row"><input type="checkbox" id="inJacket" /> Uzunqol gödəkçə</label>
+      <button id="btnStart" class="btn primary wide">Oyuna başla</button>
+      <button id="btnBackMenu" class="btn small wide">← Geri</button>
+    </div>
+  </div>
+
+  <div id="hud" class="hidden">
+    <canvas id="minimap" width="240" height="240"></canvas>
+    <div id="top">
+      <div id="street">—</div>
+      <div id="clock">08:00</div>
+    </div>
+    <div id="stats">
+      <div class="who" id="hudName">—</div>
+      <div class="money"><span id="hudCash">₼ 0</span><span id="hudBank" class="muted">🏦 0</span></div>
+      <div class="need"><i>❤️</i><div><b id="bHealth"></b></div></div>
+      <div class="need"><i>🍞</i><div><b id="bHunger"></b></div></div>
+      <div class="need"><i>💧</i><div><b id="bThirst"></b></div></div>
+      <div class="need"><i>⚡</i><div><b id="bEnergy"></b></div></div>
+    </div>
+    <div id="job" class="hidden"></div>
+    <div id="chatLog"></div>
+    <div id="speedo" class="hidden"><div id="kmh">0</div><small>km/s</small><div class="fuel"><b id="bFuel"></b></div><small id="fuelTxt">⛽</small></div>
+  </div>
+
+  <div id="controls" class="hidden">
+    <div id="lookZone"></div>
+    <div id="joyZone"><div id="joyBase"><div id="joyStick"></div></div></div>
+    <button id="btnPhone" class="gbtn tr1" data-tap="phone">📱</button>
+    <button id="btnChat" class="gbtn tr2" data-tap="chat">💬</button>
+    <button id="btnVoice" class="gbtn tr3" title="Yaxınlıq səsi">🎙️</button>
+    <button id="btnAdmTool" class="gbtn tr4 hidden" title="Admin">🛡️</button>
+    <button id="btnBag" class="gbtn tr5" title="Çanta">🎒</button>
+    <button id="btnPolice" class="gbtn tr6 hidden" title="Polis">👮</button>
+    <div id="footBtns">
+      <button id="btnInteract" class="gbtn big" data-tap="interact"><span id="interactIcon">✋</span><small id="interactLbl">Əlaqə</small></button>
+      <button id="btnEnter" class="gbtn" data-tap="enter">🚗</button>
+      <button id="btnRun" class="gbtn">🏃</button>
+      <button class="gbtn" data-tap="emote">👋</button>
+    </div>
+    <div id="carBtns" class="hidden">
+      <button class="gbtn huge gas" data-hold="gas">GAZ</button>
+      <button class="gbtn huge brake" data-hold="brake">TORMOZ</button>
+      <button class="gbtn" data-hold="horn">📯</button>
+      <button class="gbtn drift" data-hold="handbrake">DRIFT</button>
+      <button id="btnExit" class="gbtn" data-tap="enter">🚪</button>
+      <button id="btnInteractCar" class="gbtn" data-tap="interact">⛽</button>
+    </div>
+  </div>
+
+  <div id="modal" class="hidden"><div class="panel center" id="modalPanel"></div></div>
+  <div id="chatBox" class="hidden">
+    <div class="quick"><button data-q="/me ">/me</button><button data-q="/do ">/do</button><button data-q="/try ">/try</button><button data-q="/b ">/b</button><button data-q="/s ">/s</button><button data-q="/ooc ">/ooc</button></div>
+    <div class="row"><input id="chatInput" maxlength="120" placeholder="Mesaj yaz… (/me, /do, /try)" autocomplete="off" /><button id="chatSend" class="btn primary">➤</button><button id="chatClose" class="btn">✕</button></div>
+  </div>
+  <div id="toast"></div>
+  <div id="fade"></div>
+  <script type="module" src="/src/main.js"></script>
 </body>
 </html>
