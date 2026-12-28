@@ -270,7 +270,7 @@ export default async function fetchHandler(request) {
         const r = await pool.query("SELECT * FROM forum_replies WHERE topic_id=$1 ORDER BY created_at", [topicId]);
         return respond(200, { replies: r.rows });
       }
-      const r = await pool.query("SELECT reaction,COUNT(*)::int AS count FROM forum_reactions WHERE server_id=$1 AND topic_id=$2 GROUP BY reaction", [serverId, topicId]);
+      const r = await pool.query("SELECT reaction,COUNT(*)::int AS count FROM forum_reactions WHERE topic_id=$1 GROUP BY reaction", [topicId]);
       const counts = { helpful: 0, like: 0 };
       for (const row of r.rows) counts[row.reaction] = row.count;
       return respond(200, counts);
@@ -378,6 +378,251 @@ export default async function fetchHandler(request) {
       const player = await authenticate(request, serverId);
       await pool.query("UPDATE forum_notifications SET is_read=TRUE WHERE server_id=$1 AND player_id=$2", [serverId, player.id]);
       return respond(200, { ok: true });
+    }
+
+
+    // Forum moderation, profiles, reports, events, messages and community endpoints.
+    const topicPath = url.pathname.match(/^\\/api\\/forum\\/topics\\/(\\d+)$/);
+    const topicId = topicPath ? validId(topicPath[1]) : null;
+
+    if (url.pathname === "/api/forum/search" && request.method === "GET") {
+      const q = clean(url.searchParams.get("q"), 100);
+      const category = clean(url.searchParams.get("category"), 32);
+      if (q.length < 2) return respond(200, { topics: [] });
+      const params = [serverId, "%" + q + "%"];
+      let where = "server_id=$1 AND (title ILIKE $2 OR body ILIKE $2)";
+      if (category && category !== "all") { params.push(category); where += " AND category=$" + params.length; }
+      const r = await pool.query("SELECT * FROM forum_topics WHERE " + where + " ORDER BY created_at DESC LIMIT 100", params);
+      return respond(200, { topics: r.rows });
+    }
+
+    if (topicPath && topicId && request.method === "PATCH") {
+      const player = await authenticate(request, serverId);
+      const q = await pool.query("SELECT * FROM forum_topics WHERE id=$1 AND server_id=$2", [topicId, serverId]);
+      if (!q.rowCount) return respond(404, { error: "Mövzu tapılmadı." });
+      const t = q.rows[0];
+      const leaders = new Set(["LSPD Leader of the Organization","EMS Leader of the Organization","News Leader of the Organization","LSPD Deputy Leader of the Organization","EMS Deputy Leader of the Organization","News Deputy Leader of the Organization"]);
+      if (!ADMIN_ROLES.has(player.role) && !(leaders.has(player.role) && t.category === "leader-application"))
+        return respond(403, { error: "Bu mövzunu idarə etməyə icazən yoxdur." });
+      const body = await readBody(request);
+      const status = clean(body.status, 32) || t.status;
+      if (!["open","pending_review","on_consideration","approved","rejected","important","interesting"].includes(status))
+        return respond(400, { error: "Status düzgün deyil." });
+      const title = clean(body.title, 120) || t.title;
+      const content = clean(body.body, 5000) || t.body;
+      const locked = typeof body.is_locked === "boolean" ? body.is_locked : t.is_locked;
+      const note = body.decision_note === undefined ? t.decision_note : clean(body.decision_note, 1000);
+      const r = await pool.query("UPDATE forum_topics SET status=$2,title=$3,body=$4,is_locked=$5,decision_note=$6,updated_at=NOW() WHERE id=$1 AND server_id=$7 RETURNING *",
+        [topicId,status,title,content,locked,note,serverId]);
+      await audit(player,"topic_moderated",String(topicId),{status,is_locked:locked});
+      return respond(200,{topic:r.rows[0]});
+    }
+
+    if (topicPath && topicId && request.method === "DELETE") {
+      const player = await authenticate(request, serverId);
+      await requireAdmin(player);
+      const r = await pool.query("DELETE FROM forum_topics WHERE id=$1 AND server_id=$2 RETURNING id",[topicId,serverId]);
+      if (!r.rowCount) return respond(404,{error:"Mövzu tapılmadı."});
+      await audit(player,"topic_deleted",String(topicId));
+      return respond(200,{ok:true});
+    }
+
+    const assignMatch = url.pathname.match(/^\\/api\\/forum\\/topics\\/(\\d+)\\/assign$/);
+    if (assignMatch && request.method === "PATCH") {
+      const player = await authenticate(request,serverId); await requireAdmin(player);
+      const id = validId(assignMatch[1]), body = await readBody(request), assignee = validId(body.assigned_to);
+      if (!id || !assignee) return respond(400,{error:"Təyinat məlumatı yanlışdır."});
+      const r = await pool.query("UPDATE forum_topics SET assigned_to=$2 WHERE id=$1 AND server_id=$3 RETURNING id",[id,assignee,serverId]);
+      if (!r.rowCount) return respond(404,{error:"Mövzu tapılmadı."});
+      await audit(player,"topic_assigned",String(id),{assigned_to:assignee});
+      return respond(200,{ok:true});
+    }
+
+    if (url.pathname === "/api/forum/events" && request.method === "POST") {
+      const player = await authenticate(request,serverId); await requireAdmin(player);
+      const body = await readBody(request), title = clean(body.title,120), description = clean(body.description,3000);
+      const location = clean(body.location,160), starts = new Date(body.starts_at);
+      if (title.length < 3 || !Number.isFinite(starts.getTime())) return respond(400,{error:"Tədbir məlumatları düzgün deyil."});
+      const r = await pool.query("INSERT INTO forum_events(server_id,created_by,title,description,starts_at,location) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
+        [serverId,player.id,title,description,starts.toISOString(),location]);
+      await audit(player,"event_created",String(r.rows[0].id));
+      return respond(201,{event:r.rows[0]});
+    }
+
+    const rsvpMatch = url.pathname.match(/^\\/api\\/forum\\/events\\/(\\d+)\\/rsvp$/);
+    if (rsvpMatch && request.method === "POST") {
+      const player = await authenticate(request,serverId), id = validId(rsvpMatch[1]);
+      if (!id) return respond(400,{error:"ID düzgün deyil."});
+      const event = await pool.query("SELECT id FROM forum_events WHERE id=$1 AND server_id=$2",[id,serverId]);
+      if (!event.rowCount) return respond(404,{error:"Tədbir tapılmadı."});
+      const exists = await pool.query("SELECT 1 FROM forum_event_rsvps WHERE event_id=$1 AND player_id=$2",[id,player.id]);
+      if (exists.rowCount) await pool.query("DELETE FROM forum_event_rsvps WHERE event_id=$1 AND player_id=$2",[id,player.id]);
+      else await pool.query("INSERT INTO forum_event_rsvps(event_id,player_id) VALUES($1,$2)",[id,player.id]);
+      return respond(200,{attending:!exists.rowCount});
+    }
+
+    if (url.pathname === "/api/forum/announcements" && request.method === "POST") {
+      const player = await authenticate(request,serverId); await requireAdmin(player);
+      const body = await readBody(request), title = clean(body.title,120), content = clean(body.body,3000);
+      if (title.length < 3 || content.length < 3) return respond(400,{error:"Elan başlığı və mətni tələb olunur."});
+      const r = await pool.query("INSERT INTO forum_announcements(server_id,author_id,author_name,title,body,is_pinned) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
+        [serverId,player.id,player.username,title,content,Boolean(body.is_pinned)]);
+      await audit(player,"announcement_created",String(r.rows[0].id));
+      return respond(201,{announcement:r.rows[0]});
+    }
+
+    if (url.pathname === "/api/forum/reports" && request.method === "POST") {
+      const player = await authenticate(request,serverId), body = await readBody(request);
+      const reason = clean(body.reason,2000), evidence = clean(body.evidence_url,1000);
+      if (reason.length < 10) return respond(400,{error:"Şikayət səbəbi ən azı 10 simvol olmalıdır."});
+      if (evidence && !/^https:\\/\\//i.test(evidence)) return respond(400,{error:"Sübut linki HTTPS olmalıdır."});
+      let reportedId = null;
+      const reportedName = clean(body.username || body.target_username,24);
+      if (reportedName) {
+        const user = await pool.query("SELECT id FROM players WHERE lower(username)=lower($1)",[reportedName]);
+        reportedId = user.rows[0]?.id || null;
+      }
+      const targetTopic = body.topic_id ? validId(body.topic_id) : null;
+      if (body.topic_id && !targetTopic) return respond(400,{error:"Mövzu ID yanlışdır."});
+      if (targetTopic) {
+        const exists = await pool.query("SELECT 1 FROM forum_topics WHERE id=$1 AND server_id=$2",[targetTopic,serverId]);
+        if (!exists.rowCount) return respond(404,{error:"Mövzu tapılmadı."});
+      }
+      const r = await pool.query("INSERT INTO forum_reports(server_id,reporter_id,reported_player_id,topic_id,reason,evidence_url) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",
+        [serverId,player.id,reportedId,targetTopic,reason,evidence||null]);
+      await audit(player,"report_created",String(r.rows[0].id));
+      return respond(201,{report:r.rows[0]});
+    }
+
+    if (url.pathname === "/api/forum/reports" && request.method === "GET") {
+      const player = await authenticate(request,serverId); await requireAdmin(player);
+      const r = await pool.query(`SELECT r.*,p.username AS reporter,u.username AS reported_username,t.title AS topic
+        FROM forum_reports r JOIN players p ON p.id=r.reporter_id
+        LEFT JOIN players u ON u.id=r.reported_player_id
+        LEFT JOIN forum_topics t ON t.id=r.topic_id
+        WHERE r.server_id=$1 ORDER BY r.created_at DESC LIMIT 100`,[serverId]);
+      return respond(200,{reports:r.rows});
+    }
+
+    const reportMatch = url.pathname.match(/^\\/api\\/forum\\/reports\\/(\\d+)$/);
+    if (reportMatch && request.method === "PATCH") {
+      const player = await authenticate(request,serverId); await requireAdmin(player);
+      const id = validId(reportMatch[1]), body = await readBody(request), status = clean(body.status,24);
+      if (!id || !["open","in_review","resolved","rejected"].includes(status)) return respond(400,{error:"Status düzgün deyil."});
+      const r = await pool.query("UPDATE forum_reports SET status=$1 WHERE id=$2 AND server_id=$3 RETURNING id",[status,id,serverId]);
+      if (!r.rowCount) return respond(404,{error:"Şikayət tapılmadı."});
+      await audit(player,"report_updated",String(id),{status});
+      return respond(200,{ok:true});
+    }
+
+    if (url.pathname === "/api/forum/staff/overview" && request.method === "GET") {
+      const player = await authenticate(request,serverId); await requireAdmin(player);
+      const [staff,queue] = await Promise.all([
+        pool.query("SELECT id,username,role FROM players WHERE role<>'player' ORDER BY username"),
+        pool.query("SELECT id,title,category,status,assigned_to,author_name FROM forum_topics WHERE server_id=$1 AND status IN ('pending_review','open') ORDER BY created_at LIMIT 50",[serverId])
+      ]);
+      return respond(200,{server:serverId,staff:staff.rows,queue:queue.rows});
+    }
+
+    if (url.pathname === "/api/forum/staff/audit" && request.method === "GET") {
+      const player = await authenticate(request,serverId); await requireAdmin(player);
+      const r = await pool.query("SELECT a.*,p.username AS actor FROM forum_audit a LEFT JOIN players p ON p.id=a.actor_id ORDER BY a.created_at DESC LIMIT 100");
+      return respond(200,{entries:r.rows});
+    }
+
+    if (url.pathname === "/api/forum/contributors" && request.method === "GET") {
+      const r = await pool.query(`SELECT p.username,
+        (SELECT COUNT(*)::int FROM forum_topics t WHERE t.author_id=p.id AND t.server_id=$1 AND t.created_at>NOW()-INTERVAL '30 days') +
+        (SELECT COUNT(*)::int FROM forum_replies x JOIN forum_topics t ON t.id=x.topic_id WHERE x.author_id=p.id AND t.server_id=$1 AND x.created_at>NOW()-INTERVAL '30 days') AS posts
+        FROM players p WHERE
+        EXISTS(SELECT 1 FROM forum_topics t WHERE t.author_id=p.id AND t.server_id=$1 AND t.created_at>NOW()-INTERVAL '30 days')
+        OR EXISTS(SELECT 1 FROM forum_replies x JOIN forum_topics t ON t.id=x.topic_id WHERE x.author_id=p.id AND t.server_id=$1 AND x.created_at>NOW()-INTERVAL '30 days')
+        ORDER BY posts DESC,p.username LIMIT 10`,[serverId]);
+      return respond(200,{contributors:r.rows});
+    }
+
+    const userMatch = url.pathname.match(/^\\/api\\/forum\\/users\\/([^/]+)(?:\\/(block|sanctions|badges))?$/);
+    if (userMatch) {
+      const name = decodeURIComponent(userMatch[1]).slice(0,24), action = userMatch[2] || "";
+      const found = await pool.query("SELECT id,username FROM players WHERE lower(username)=lower($1)",[name]);
+      if (!found.rowCount) return respond(404,{error:"Oyunçu tapılmadı."});
+      const target = found.rows[0];
+      if (!action && request.method === "GET") {
+        const r = await pool.query(`SELECT p.id,p.username,p.role,p.created_at,
+          (SELECT COUNT(*)::int FROM forum_topics t WHERE t.author_id=p.id AND t.server_id=$2) AS topics,
+          (SELECT COUNT(*)::int FROM forum_replies x JOIN forum_topics t ON t.id=x.topic_id WHERE x.author_id=p.id AND t.server_id=$2) AS replies,
+          (SELECT COUNT(*)::int FROM forum_reactions x JOIN forum_topics t ON t.id=x.topic_id WHERE x.player_id=p.id AND t.server_id=$2) AS reactions,
+          f.faction_key AS faction FROM players p LEFT JOIN faction_members f ON f.player_id=p.id
+          WHERE p.id=$1`,[target.id,serverId]);
+        const badges = await pool.query("SELECT badge_key,label FROM forum_badges WHERE player_id=$1",[target.id]);
+        return respond(200,{profile:{...r.rows[0],badges:badges.rows}});
+      }
+      if (action === "block") {
+        const player = await authenticate(request,serverId);
+        if (request.method === "GET") {
+          const r = await pool.query("SELECT 1 FROM forum_blocks WHERE blocker_id=$1 AND blocked_id=$2",[player.id,target.id]);
+          return respond(200,{blocked:!!r.rowCount});
+        }
+        if (request.method === "POST") {
+          if (String(target.id)===String(player.id)) return respond(400,{error:"Özünü bloklaya bilməzsən."});
+          await pool.query("INSERT INTO forum_blocks(blocker_id,blocked_id) VALUES($1,$2) ON CONFLICT DO NOTHING",[player.id,target.id]);
+          return respond(200,{blocked:true});
+        }
+        if (request.method === "DELETE") {
+          await pool.query("DELETE FROM forum_blocks WHERE blocker_id=$1 AND blocked_id=$2",[player.id,target.id]);
+          return respond(200,{blocked:false});
+        }
+      }
+      if (action === "sanctions") {
+        const player = await authenticate(request,serverId); await requireAdmin(player);
+        if (request.method === "POST") {
+          const body = await readBody(request), hours = body.hours === null ? null : Number(body.hours), reason = clean(body.reason,500);
+          if (reason.length < 3 || (hours !== null && (!Number.isFinite(hours) || hours < 1 || hours > 8760)))
+            return respond(400,{error:"Məhdudiyyət məlumatı yanlışdır."});
+          await pool.query(`INSERT INTO forum_sanctions(player_id,reason,expires_at,created_by) VALUES($1,$2,$3,$4)
+            ON CONFLICT(player_id) DO UPDATE SET reason=EXCLUDED.reason,expires_at=EXCLUDED.expires_at,created_by=EXCLUDED.created_by,created_at=NOW()`,
+            [target.id,reason,hours===null?null:new Date(Date.now()+hours*3600000),player.id]);
+          await audit(player,"user_sanctioned",name,{hours,reason});
+          return respond(200,{ok:true});
+        }
+        if (request.method === "DELETE") {
+          await pool.query("DELETE FROM forum_sanctions WHERE player_id=$1",[target.id]);
+          await audit(player,"user_unsanctioned",name);
+          return respond(200,{ok:true});
+        }
+      }
+      if (action === "badges" && request.method === "POST") {
+        const player = await authenticate(request,serverId); await requireAdmin(player);
+        const body = await readBody(request), key = clean(body.badge_key,40), label = clean(body.label,48);
+        if (!/^[a-z_]+$/.test(key) || !label) return respond(400,{error:"Badge məlumatı yanlışdır."});
+        await pool.query("INSERT INTO forum_badges(player_id,badge_key,label) VALUES($1,$2,$3) ON CONFLICT(player_id,badge_key) DO UPDATE SET label=EXCLUDED.label",[target.id,key,label]);
+        await audit(player,"badge_granted",name,{key,label});
+        return respond(200,{ok:true});
+      }
+    }
+
+    if (url.pathname === "/api/forum/messages" && request.method === "GET") {
+      const player = await authenticate(request,serverId), name = clean(url.searchParams.get("with"),24);
+      const target = await pool.query("SELECT id FROM players WHERE lower(username)=lower($1)",[name]);
+      if (!target.rowCount) return respond(404,{error:"İstifadəçi tapılmadı."});
+      const blocked = await pool.query("SELECT 1 FROM forum_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)",[player.id,target.rows[0].id]);
+      if (blocked.rowCount) return respond(403,{error:"Bu istifadəçi ilə mesajlaşma mümkün deyil."});
+      const r = await pool.query(`SELECT m.*,p.username AS sender_name FROM forum_messages m
+        JOIN players p ON p.id=m.sender_id
+        WHERE (m.sender_id=$1 AND m.receiver_id=$2) OR (m.sender_id=$2 AND m.receiver_id=$1)
+        ORDER BY m.created_at LIMIT 100`,[player.id,target.rows[0].id]);
+      return respond(200,{messages:r.rows});
+    }
+
+    if (url.pathname === "/api/forum/messages" && request.method === "POST") {
+      const player = await authenticate(request,serverId); await sanctionCheck(serverId,player.id);
+      const body = await readBody(request), targetName = clean(body.to,24), message = clean(body.message,500);
+      const target = await pool.query("SELECT id FROM players WHERE lower(username)=lower($1)",[targetName]);
+      if (!target.rowCount || !message) return respond(400,{error:"Mesaj və alıcı düzgün deyil."});
+      const blocked = await pool.query("SELECT 1 FROM forum_blocks WHERE blocker_id=$1 AND blocked_id=$2",[target.rows[0].id,player.id]);
+      if (blocked.rowCount) return respond(403,{error:"Bu istifadəçi mesaj qəbul etmir."});
+      await pool.query("INSERT INTO forum_messages(sender_id,receiver_id,message) VALUES($1,$2,$3)",[player.id,target.rows[0].id,message]);
+      return respond(201,{ok:true});
     }
 
     return respond(404, { error: "Not found" });
