@@ -42,46 +42,152 @@ async function refreshAdminButton() {
 }
 
 function adminMenu() {
-  UI.openModal('🛡️ AZ Life RP · Admin Control Center', async (body) => {
-    const status = UI.h('div', 'muted', 'Səlahiyyətlər serverdə yoxlanılır…'); body.appendChild(status);
+  UI.openModal('🛡️ AZ LIFE RP · CONTROL CENTER', async (body) => {
+    const status = UI.txt('div', 'muted', 'Admin hesabı və icazələr yoxlanılır…');
+    body.appendChild(status);
+    const tabs = UI.h('div', 'tabs');
+    const content = UI.h('div', 'admin-content');
+    body.append(tabs, content);
+    let me;
+    const can = (permission) => Boolean(me && (me.permissions.includes('*') || me.permissions.includes(permission) || me.permissions.includes('admin.moderation.*')));
+    const button = (label, fn, cls = 'btn small') => {
+      const b = UI.h('button', cls, label);
+      b.type = 'button'; b.onclick = fn; return b;
+    };
+    const field = (placeholder, type = 'text') => {
+      const el = UI.h('input', 'field'); el.placeholder = placeholder; el.type = type; el.autocomplete = 'off'; return el;
+    };
+    const section = (title, hint) => {
+      content.innerHTML = '';
+      content.append(UI.h('h3', '', title));
+      if (hint) content.append(UI.txt('div', 'muted', hint));
+    };
+    const run = async (task) => {
+      try { await task(); }
+      catch (e) { UI.toast(e.message || 'Əməliyyat uğursuz oldu.', 'err'); }
+    };
+    const tab = (label, permission, render) => {
+      if (permission && !can(permission)) return;
+      const b = button(label, () => run(render), 'btn small');
+      tabs.appendChild(b);
+    };
     try {
-      const me = await api('/api/admin/me');
-      if (!me.isAdmin) { status.textContent = 'Bu hesabın admin səlahiyyəti yoxdur.'; return; }
-      status.textContent = 'Rütbə: ' + me.role + ' · Bütün əmrlər serverdə icazə ilə yoxlanılır.';
-      body.appendChild(UI.h('div', 'muted', 'Çat əmrləri: /mute ad dəqiqə · /kick ad · /freeze ad · /unfreeze ad · /ban ad gün səbəb · /unban ad · /announce mesaj · /help'));
-      const tabs = UI.h('div', 'row'); const usersBtn = UI.h('button', 'btn', 'Oyunçular / Rütbələr'); const auditBtn = UI.h('button', 'btn', 'Audit jurnalı');
-      tabs.append(usersBtn, auditBtn); body.appendChild(tabs);
-      const content = UI.h('div', ''); body.appendChild(content);
-      const orgFaction = (r) => (r.startsWith('LSPD') ? 'police' : r.startsWith('EMS') ? 'ems' : 'news');
-      const loadUsers = async () => {
-        content.innerHTML = ''; const d = await api('/api/admin/users');
-        for (const u of d.users) {
-          const card = UI.h('div', 'card');
-          card.appendChild(UI.txt('b', '', u.username)); card.appendChild(UI.txt('div', 'muted', 'Admin rütbəsi: ' + u.role));
-          if (u.faction_key) card.appendChild(UI.txt('div', 'muted', 'Təşkilat: ' + u.faction_key + ' · ' + u.rank_key));
-          const role = UI.h('select', 'field');
-          for (const r of ['player', ...me.ranks, ...me.organizationRoles]) { const opt = document.createElement('option'); opt.value = r; opt.textContent = r; role.appendChild(opt); }
-          role.value = u.role;
-          const assign = UI.h('button', 'btn small', 'Rütbəni dəyiş');
-          assign.onclick = async () => {
-            try {
-              const org = me.organizationRoles.includes(role.value);
-              await post(org ? '/api/admin/org-roles/assign' : '/api/admin/roles/assign', org
-                ? { username: u.username, faction: orgFaction(role.value), rank: role.value.includes('Deputy') ? 'deputy_leader' : 'leader' }
-                : { username: u.username, role: role.value });
-              UI.toast('Rütbə yeniləndi.', 'ok'); await loadUsers();
-            } catch (e) { UI.toast(e.message, 'err'); }
-          };
-          card.append(role, assign); content.appendChild(card);
+      me = await api('/api/admin/me');
+      if (!me.isAdmin) { status.textContent = 'Bu hesabın admin səlahiyyəti yoxdur.'; tabs.remove(); content.remove(); return; }
+      status.textContent = me.role + ' · ' + (getServer() === 'az1' ? 'AZ#1' : 'TR#1') + ' · Server icazələri aktivdir.';
+      const renderDashboard = async () => {
+        section('İdarəetmə paneli', 'Serverin cari vəziyyəti və əsas göstəricilər.');
+        const d = await api('/api/admin/dashboard');
+        const grid = UI.h('div', 'admin-stats');
+        for (const [label, value] of [['Onlayn oyunçu', d.online], ['Ümumi hesab', d.totalUsers], ['Admin heyəti', d.admins], ['Açıq şikayət', d.openReports]]) {
+          const card = UI.h('div', 'card'); card.append(UI.txt('div', 'muted', label), UI.txt('strong', 'admin-stat-value', String(value))); grid.appendChild(card);
+        }
+        content.appendChild(grid);
+        content.append(UI.txt('div', 'muted', 'Aktiv server: ' + d.server.toUpperCase()));
+      };
+      const renderUsers = async () => {
+        section('Oyunçular və admin rütbələri', 'Rütbə dəyişiklikləri server tərəfindən səlahiyyətə görə yoxlanılır.');
+        const data = await api('/api/admin/users');
+        content.append(UI.txt('div', 'muted', 'Son 100 hesab göstərilir.'));
+        for (const u of data.users) {
+          const card = UI.h('div', 'card admin-user-card');
+          card.append(UI.txt('b', '', u.username), UI.txt('div', 'muted', 'Cari rütbə: ' + u.role + (u.faction_key ? ' · ' + u.faction_key + ' / ' + u.rank_key : '')));
+          if (can('admin.roles.assign') || can('admin.roles.assign.lower')) {
+            const select = UI.h('select', 'field');
+            for (const role of ['player', ...me.ranks]) {
+              const option = document.createElement('option'); option.value = role; option.textContent = role; select.appendChild(option);
+            }
+            select.value = u.role;
+            card.append(select, button('Rütbəni yenilə', () => run(async () => {
+              await post('/api/admin/roles/assign', { username: u.username, role: select.value });
+              UI.toast(u.username + ' üçün rütbə yeniləndi.', 'ok'); await renderUsers();
+            })));
+          }
+          content.appendChild(card);
         }
       };
-      usersBtn.onclick = () => loadUsers().catch((e) => UI.toast(e.message, 'err'));
-      auditBtn.onclick = async () => {
-        try { content.innerHTML = ''; const d = await api('/api/admin/audit'); for (const log of d.logs) content.appendChild(UI.txt('div', 'card', new Date(log.created_at).toLocaleString() + ' · ' + (log.actor || 'System') + ' → ' + (log.target || '—') + ' · ' + log.action)); }
-        catch (e) { UI.toast(e.message, 'err'); }
+      const renderModeration = async () => {
+        section('Moderasiya mərkəzi', 'Yalnız serverin dəstəklədiyi və roluna icazə verilən əməliyyatlar aktivdir.');
+        const action = UI.h('select', 'field');
+        const options = [
+          ['mute','Susdur'],['kick','Serverdən çıxar'],['freeze','Dondur'],['unfreeze','Dondurmanı aç'],
+          ['ban','Müvəqqəti blokla'],['unban','Bloku ləğv et'],['announce','Ümumi elan']
+        ];
+        for (const [value,label] of options) {
+          const permission = value === 'announce' ? 'admin.announce' : 'admin.moderation.' + (value === 'unfreeze' ? 'freeze' : value === 'unban' ? 'ban' : value);
+          if (!can(permission)) continue;
+          const o = document.createElement('option'); o.value=value; o.textContent=label; action.appendChild(o);
+        }
+        const username = field('Oyunçu adı');
+        const minutes = field('Dəqiqə (1–1440)', 'number'); minutes.value='10';
+        const days = field('Blok müddəti, gün (1–30)', 'number'); days.value='1';
+        const reason = field('Səbəb / elan mətni');
+        const submit = button('Əməliyyatı icra et', () => run(async () => {
+          const selected = action.value;
+          const payload = { action: selected };
+          if (selected === 'announce') payload.message = reason.value.trim();
+          else {
+            payload.username = username.value.trim();
+            if (selected === 'mute') payload.minutes = Number(minutes.value);
+            if (selected === 'ban') { payload.days = Number(days.value); payload.reason = reason.value.trim(); }
+          }
+          const result = await post('/api/admin/moderate', payload);
+          UI.toast(result.message, 'ok'); await renderModeration();
+        }), 'btn primary');
+        action.onchange = () => {
+          const needsTarget = action.value !== 'announce';
+          username.classList.toggle('hidden', !needsTarget);
+          minutes.classList.toggle('hidden', action.value !== 'mute');
+          days.classList.toggle('hidden', action.value !== 'ban');
+          reason.placeholder = action.value === 'announce' ? 'Elan mətni' : 'Səbəb (istəyə bağlı)';
+        };
+        content.append(action, username, minutes, days, reason, submit); action.onchange();
       };
-      await loadUsers();
-    } catch (e) { status.textContent = e.message; }
+      const renderFactions = async () => {
+        section('Fraksiya idarəetməsi', 'LSPD, EMS və News təşkilatlarının lider və müavin təyinatı.');
+        if (!can('admin.factions.manage')) { content.append(UI.txt('div','muted','Bu bölmə üçün icazən yoxdur.')); return; }
+        const username = field('Oyunçu adı');
+        const faction = UI.h('select','field');
+        for (const [v,l] of [['police','LSPD'],['ems','EMS'],['news','News']]) { const o=document.createElement('option');o.value=v;o.textContent=l;faction.appendChild(o); }
+        const rank = UI.h('select','field');
+        for (const [v,l] of [['leader','Lider'],['deputy_leader','Müavin lider'],['member','Üzv']]) { const o=document.createElement('option');o.value=v;o.textContent=l;rank.appendChild(o); }
+        content.append(username, faction, rank, button('Təyinatı yadda saxla', () => run(async () => {
+          await post('/api/admin/org-roles/assign',{username:username.value.trim(),faction:faction.value,rank:rank.value});
+          UI.toast('Təşkilat təyinatı yeniləndi.','ok');
+        }), 'btn primary'));
+      };
+      const renderReports = async () => {
+        section('Şikayətlər', 'Oyunçuların göndərdiyi şikayətləri nəzərdən keçir.');
+        if (!can('admin.reports.manage')) { content.append(UI.txt('div','muted','Bu bölmə üçün icazən yoxdur.')); return; }
+        const data=await api('/api/admin/reports');
+        if (!data.reports.length) { content.append(UI.txt('div','muted','Şikayət yoxdur.')); return; }
+        for (const r of data.reports) {
+          const card=UI.h('div','card');
+          card.append(UI.txt('b','#'+r.id+' · '+(r.reported||'Silinmiş hesab')),UI.txt('div','muted','Göndərən: '+(r.reporter||'Naməlum')+' · '+new Date(r.created_at).toLocaleString()),UI.txt('div','',r.reason),UI.txt('div','muted','Status: '+r.status));
+          const select=UI.h('select','field');
+          for(const [v,l] of [['open','Açıq'],['reviewed','Baxılır'],['closed','Bağlandı']]){const o=document.createElement('option');o.value=v;o.textContent=l;select.appendChild(o);}
+          select.value=r.status;
+          card.append(select,button('Statusu yenilə',()=>run(async()=>{await api('/api/admin/reports/'+r.id,{method:'PATCH',body:JSON.stringify({status:select.value})});UI.toast('Şikayət statusu yeniləndi.','ok');await renderReports();})));
+          content.appendChild(card);
+        }
+      };
+      const renderAudit = async () => {
+        section('Audit jurnalı', 'Admin əməliyyatlarının tarixçəsi.');
+        const data=await api('/api/admin/audit');
+        if (!data.logs.length) { content.append(UI.txt('div','muted','Hələ audit qeydi yoxdur.')); return; }
+        for(const log of data.logs) content.append(UI.txt('div','card',new Date(log.created_at).toLocaleString()+' · '+(log.actor||'System')+' → '+(log.target||'—')+' · '+log.action+' · '+(log.server_id||'')));
+      };
+      tab('İcmal','admin.users.view',renderDashboard);
+      tab('Oyunçular','admin.users.view',renderUsers);
+      tab('Moderasiya',null,renderModeration);
+      tab('Fraksiyalar','admin.factions.manage',renderFactions);
+      tab('Şikayətlər','admin.reports.manage',renderReports);
+      tab('Audit','admin.audit.view',renderAudit);
+      await renderDashboard();
+    } catch (e) {
+      status.textContent = e.message || 'Admin paneli yüklənmədi.';
+      UI.toast(status.textContent, 'err');
+    }
   });
 }
 
