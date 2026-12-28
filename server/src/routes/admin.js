@@ -17,6 +17,47 @@ export function registerAdminRoutes(app, { live }) {
     res.json({ role, isAdmin: isAdminRole(role), permissions: ADMIN_PERMISSIONS[role] || [], ranks: ADMIN_RANKS, organizationRoles: ORG_ROLES });
   }));
 
+  app.get('/api/admin/dashboard', requireAuth, wrap(async (req, res) => {
+    await requirePermission(req, 'admin.users.view');
+    const [users, reports, admins] = await Promise.all([
+      pool.query('SELECT COUNT(*)::int AS total FROM players'),
+      pool.query("SELECT COUNT(*)::int AS open FROM player_reports WHERE status='open'"),
+      pool.query("SELECT COUNT(*)::int AS total FROM players WHERE role <> 'player'")
+    ]);
+    res.json({
+      server: req.serverId,
+      online: live.count(req.serverId),
+      totalUsers: users.rows[0].total,
+      openReports: reports.rows[0].open,
+      admins: admins.rows[0].total
+    });
+  }));
+
+  app.get('/api/admin/reports', requireAuth, wrap(async (req, res) => {
+    await requirePermission(req, 'admin.reports.manage');
+    const q = await pool.query(`SELECT r.id,r.reason,r.status,r.created_at,
+      reporter.username AS reporter,reported.username AS reported
+      FROM player_reports r
+      LEFT JOIN players reporter ON reporter.id=r.reporter_id
+      LEFT JOIN players reported ON reported.id=r.reported_id
+      ORDER BY CASE r.status WHEN 'open' THEN 0 WHEN 'reviewed' THEN 1 ELSE 2 END, r.created_at DESC
+      LIMIT 100`);
+    res.json({ reports: q.rows });
+  }));
+
+  app.patch('/api/admin/reports/:id', requireAuth, wrap(async (req, res) => {
+    await requirePermission(req, 'admin.reports.manage');
+    const id = Number(req.params.id);
+    const status = String(req.body?.status || '');
+    if (!Number.isSafeInteger(id) || id < 1 || !['open', 'reviewed', 'closed'].includes(status)) {
+      throw new HttpError(400, 'Şikayət ID-si və status düzgün deyil.');
+    }
+    const q = await pool.query('UPDATE player_reports SET status=$2 WHERE id=$1 RETURNING id,status,reported_id', [id, status]);
+    if (!q.rowCount) throw new HttpError(404, 'Şikayət tapılmadı.');
+    await auditAdmin(req.player.sub, q.rows[0].reported_id, 'report_status', { reportId: id, status }, req.serverId);
+    res.json({ report: q.rows[0] });
+  }));
+
   app.get('/api/admin/users', requireAuth, wrap(async (req, res) => {
     await requirePermission(req, 'admin.users.view');
     const q = await pool.query(`SELECT p.id,p.username,p.role,p.created_at,p.banned_until,p.muted_until,fm.faction_key,fm.rank_key
