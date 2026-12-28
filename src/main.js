@@ -49,7 +49,7 @@ function adminMenu() {
     const content = UI.h('div', 'admin-content');
     body.append(tabs, content);
     let me;
-    const can = (permission) => Boolean(me && (me.permissions.includes('*') || me.permissions.includes(permission) || me.permissions.includes('admin.moderation.*')));
+    const can = (permission) => Boolean(me && (me.permissions.includes('*') || me.permissions.includes(permission) || (permission.startsWith('admin.moderation.') && me.permissions.includes('admin.moderation.*'))));
     const button = (label, fn, cls = 'btn small') => {
       const b = UI.h('button', cls, label);
       b.type = 'button'; b.onclick = fn; return b;
