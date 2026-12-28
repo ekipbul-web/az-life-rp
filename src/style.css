@@ -148,3 +148,20 @@ input, textarea { font:inherit; color:#fff; background:rgba(255,255,255,.08); bo
 .menuBtns .btn.primary{background:linear-gradient(110deg,#087bea,#075c9e 55%,#087d52);border:1px solid rgba(142,215,255,.48);box-shadow:0 8px 24px rgba(0,105,220,.28);font-size:1.04em}
 @media (orientation:landscape){.menu-screen{padding-top:2vh;gap:.8vmin}.menu-brand{width:190px;padding:.35em}.menu-brand .brand-az{font-size:54px}.menu-brand .brand-life{font-size:22px}.menu-brand .brand-crown{font-size:25px}.menu-intro{margin:0}.menuBtns{width:min(52vw,420px);display:grid;grid-template-columns:1fr 1fr;gap:8px}.menuBtns #btnContinue{grid-column:span 2}.menu-foot{bottom:1vh}}
 @media (max-height:650px) and (orientation:portrait){.menu-brand{width:180px}.menu-brand .brand-az{font-size:54px}.menu-brand .brand-life{font-size:22px}.menu-brand .brand-crown{font-size:25px}.menu-screen{gap:.7vmin;padding-top:2vh}.menu-intro{margin:0}.menuBtns{gap:6px;margin:0}.menuBtns .btn{min-height:40px}}
+
+
+/* Admin Control Center */
+#modalPanel:has(.admin-content) { width:min(96vw,900px); max-height:94vh; }
+.admin-content { display:grid; gap:10px; }
+.admin-content h3 { margin:8px 0 2px; font-size:1.1em; }
+.admin-content .card { display:grid; gap:8px; padding:12px; border:1px solid rgba(255,255,255,.12); border-radius:12px; background:rgba(255,255,255,.055); min-width:0; }
+.admin-content .field { width:100%; min-height:40px; padding:9px 11px; border-radius:9px; color:#fff; background:#182238; border:1px solid rgba(255,255,255,.16); }
+.admin-content select.field option { color:#fff; background:#182238; }
+.admin-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px; }
+.admin-stat-value { font-size:1.8em; line-height:1.2; color:#8ee4ff; font-variant-numeric:tabular-nums; }
+.admin-user-card { grid-template-columns:minmax(0,1fr); }
+.admin-content .btn { min-height:40px; }
+@media(max-width:560px) {
+  .admin-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #modalPanel:has(.admin-content) { width:98vw; max-height:96vh; }
+}
