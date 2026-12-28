@@ -28,6 +28,10 @@ jobs:
       - name: Install Neon CLI
         run: npm install --global neon@latest
 
+      - name: Install Forum API dependencies
+        working-directory: neon-functions/forumapi
+        run: npm install --omit=dev --no-audit --no-fund
+
       - name: Deploy AZ#1 Forum API
         run: |
           neon functions deploy forumapi \
