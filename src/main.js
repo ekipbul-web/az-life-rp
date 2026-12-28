@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { initMenu } from './menu.js';
 import './style.css';
 import * as THREE from 'three';
@@ -239,6 +240,11 @@ function signOut() {
 }
 
 async function boot() {
+  // Brauzerdə oyun oynanmasın; native Android APK-də oyun normal açılsın.
+  if (!Capacitor.isNativePlatform()) {
+    location.replace('/website/index%20(4).html');
+    return;
+  }
   setLocale(getServer()); observeLocale();
   $('btnServer').textContent = '🌐 ' + (getServer() === 'az1' ? 'AZ#1' : 'TR#1');
   initInput();
