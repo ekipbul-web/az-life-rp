@@ -21,8 +21,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: neon-functions/forumapi/package.json
       - name: Install production dependencies
         working-directory: neon-functions/forumapi
         run: npm install --omit=dev --no-audit --no-fund
