@@ -16,6 +16,9 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/health") return json({ ok:true, service:"AZ Life RP Realtime Gateway", runtime:"cloudflare-durable-objects" });
     if (url.pathname !== "/guest" && url.pathname !== "/ws") return json({ error:"Not found" },404);
+    const origin = request.headers.get("Origin") || "";
+    const allowedOrigins = ["https://azerplife.cc.cd","https://www.azerplife.cc.cd","https://forum.azerplife.cc.cd","capacitor://localhost"];
+    if (origin && !allowedOrigins.includes(origin)) return json({ error:"Origin is not allowed" },403);
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error:"WebSocket upgrade required" },426);
     const serverId = String(url.searchParams.get("server") || "az1").toLowerCase();
     if (!["az1","tr1"].includes(serverId)) return json({ error:"Server selection is invalid" },400);
