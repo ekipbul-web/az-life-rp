@@ -81,7 +81,13 @@ export class Multiplayer {
         break;
       }
       case 'emote': { const r = this.remote.get(msg.id); if (r && !r.vehicle) { if (msg.emote === 'wave') r.character.wave(); else r.character.setPose(msg.emote); } break; }
-      case 'admin': handleAdmin(g, msg).catch((e) => UI.toast(e.message, 'err')); break;
+      case 'admin':
+        if(msg.action==='freeze'){g.adminFrozen=true;UI.toast(msg.message||'Hərəkətin donduruldu.','err')}
+        else if(msg.action==='unfreeze'){g.adminFrozen=false;UI.toast(msg.message||'Hərəkət açıldı.','ok')}
+        else if(msg.action==='kick'){this.wantConnect=false;UI.toast(msg.message||'Serverdən çıxarıldın.','err')}
+        else UI.toast(msg.message||'Admin əməliyyatı tətbiq edildi.','err');
+        handleAdmin(g,msg).catch(()=>{});break;
+      case 'ban': window.dispatchEvent(new CustomEvent('rp:ban',{detail:msg.ban||{}}));break;
       case 'world': this.applyWorld(msg); break;
       case 'identity': this.applyIdentity(msg); break;
       case 'fuel_update': this.applyFuel(msg.fuel); break;
@@ -263,5 +269,6 @@ export class Multiplayer {
   closeVoicePeers() { for (const id of [...this.voicePeers.keys()]) this.closeVoicePeer(id); }
 
   setPose(name) { this.game.player.char.setPose(name); this.send({ type: 'emote', emote: name }); }
+  sendAdminAction(payload) { return this.send({ type:'admin_action', ...payload }); }
   sendChat(text) { const anim = String(text).match(/^\/anim\s+(\w+)/i); if (anim) return this.game.downed || this.game.player.car ? undefined : this.setPose(anim[1].toLowerCase()); if (!this.send({ type: 'chat', text })) UI.toast('Multiplayer serverə qoşulu deyilsən.', 'err'); }
 }
