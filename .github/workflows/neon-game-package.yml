@@ -1,4 +1,4 @@
-name: Build Neon Game API Package
+name: Build and Deploy Neon Game API
 
 on:
   push:
@@ -24,12 +24,70 @@ jobs:
       - name: Install production dependencies
         working-directory: neon-functions/gameapi
         run: npm install --omit=dev --no-audit --no-fund
-      - name: Package function with dependencies
+      - name: Install esbuild
         working-directory: neon-functions/gameapi
-        run: zip -qr ../../gameapi-function.zip index.mjs package.json node_modules
+        run: npm install --no-save --no-audit --no-fund esbuild@0.27.2
+      - name: Bundle Neon-compatible ESM function
+        working-directory: neon-functions/gameapi
+        run: |
+          mkdir -p dist
+          ./node_modules/.bin/esbuild index.mjs --bundle --platform=node --target=node24 --format=esm \
+            --banner:js='import{createRequire as ___cr}from"module";import{fileURLToPath as ___f}from"url";import{dirname as ___d}from"path";const require=___cr(import.meta.url);const __filename=___f(import.meta.url);const __dirname=___d(__filename);' \
+            --outfile=dist/index.mjs
+      - name: Create deployable ZIP
+        working-directory: neon-functions/gameapi
+        run: |
+          cd dist
+          zip -q ../gameapi-function.zip index.mjs
       - name: Upload deployable ZIP
         uses: actions/upload-artifact@v4
         with:
           name: neon-gameapi-function
-          path: gameapi-function.zip
+          path: neon-functions/gameapi/gameapi-function.zip
           retention-days: 7
+      - name: Deploy AZ#1 and TR#1 to Neon
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$NEON_API_KEY" ] || [ -z "$TURNSTILE_SECRET_KEY" ]; then
+            echo "::notice::Deployment skipped. Add NEON_API_KEY and TURNSTILE_SECRET_KEY in GitHub repository Actions secrets, then rerun this workflow."
+            exit 0
+          fi
+
+          deploy_function() {
+            local project_id="$1"
+            local branch_id="$2"
+            local label="$3"
+            local endpoint="https://console.neon.tech/api/v2/projects/$project_id/branches/$branch_id/functions/gameapi"
+            local environment
+            environment="$(jq -cn --arg secret "$TURNSTILE_SECRET_KEY" '{TURNSTILE_SECRET_KEY:$secret}')"
+
+            echo "Deploying $label..."
+            curl --fail-with-body --silent --show-error -X POST "$endpoint/deployments" \
+              -H "Authorization: Bearer $NEON_API_KEY" \
+              -F "zip=@neon-functions/gameapi/gameapi-function.zip;type=application/zip" \
+              -F "runtime=nodejs24" \
+              -F "environment=$environment"
+
+            for attempt in $(seq 1 36); do
+              state="$(curl --fail-with-body --silent --show-error "$endpoint" \
+                -H "Authorization: Bearer $NEON_API_KEY")"
+              status="$(echo "$state" | jq -r '.data.current_deployment.status // .current_deployment.status // "unknown"')"
+              echo "$label deployment status: $status"
+              if [ "$status" = "completed" ]; then
+                return 0
+              fi
+              if [ "$status" = "failed" ]; then
+                echo "$state" | jq .
+                return 1
+              fi
+              sleep 10
+            done
+            echo "Timed out waiting for $label deployment."
+            return 1
+          }
+
+          deploy_function "sparkling-firefly-11886960" "br-bitter-resonance-bh56txdp" "AZ#1"
+          deploy_function "sparkling-cherry-98606952" "br-snowy-mountain-bhzrf3ms" "TR#1"
