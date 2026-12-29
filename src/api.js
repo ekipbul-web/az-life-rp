@@ -4,6 +4,8 @@ const API_URLS = {
   tr1: String(import.meta.env.VITE_RP_API_TR1_URL || 'https://tr-api.azerplife.cc.cd').replace(/\/$/, '')
 };
 export const API_URL = API_URLS.az1;
+// WebSocket real-time service is separate from Neon HTTP Functions.
+export const WS_URL = String(import.meta.env.VITE_RP_WS_URL || 'wss://ws.azerplife.cc.cd/guest').replace(/\\/$/, '');
 export const getApiUrl = () => API_URLS[getServer()];
 
 const SERVER_KEY = 'azrp_selected_server';
