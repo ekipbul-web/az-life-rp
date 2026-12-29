@@ -590,9 +590,15 @@ async function route(request) {
     if(path==='/api/admin/moderate'&&method==='POST'){
       const body=await readBody(request),action=String(body.action||''),permission={mute:'admin.moderation.mute',kick:'admin.moderation.kick',freeze:'admin.moderation.freeze',unfreeze:'admin.moderation.freeze',ban:'admin.moderation.ban',unban:'admin.moderation.ban',announce:'admin.announce'}[action];
       if(!permission||!requirePerm(permission)||roleLevel(role)<=0)return json({error:'Bu əməliyyat üçün səlahiyyətin yoxdur.'},403);
+      if(action==='announce'){
+        const message=String(body.message||'').replace(/[<>]/g,'').trim().slice(0,180);
+        if(!message)return json({error:'Elan mətni boş ola bilməz.'},400);
+        await audit(null,'announce',{message});return json({ok:true,message:'Elan realtime serverə göndərilməyə hazırdır.'});
+      }
       const name=String(body.username||'').trim(),target=(await pool.query('SELECT id,username,role FROM players WHERE lower(username)=lower($1)',[name])).rows[0];
       if(!target)return json({error:'Oyunçu tapılmadı.'},404);if(String(target.id)===id)return json({error:'Öz hesabına bu əmri tətbiq edə bilməzsən.'},400);
       if(!canModerate(role,target.role))return json({error:'Bu rütbədəki adminə müdaxilə etmək səlahiyyətin yoxdur.'},403);
+      if(['kick','freeze','unfreeze'].includes(action)){await audit(target.id,action,{});return json({ok:true,message:`${target.username} üçün ${action} əmri realtime serverə göndərilməyə hazırdır.`});}
       if(action==='mute'){const mins=Math.max(1,Math.min(1440,Math.trunc(Number(body.minutes)||10)));await pool.query('UPDATE players SET muted_until=NOW()+make_interval(mins=>$2) WHERE id=$1',[target.id,mins]);await audit(target.id,'mute',{minutes:mins});return json({ok:true,message:`${target.username} ${mins} dəqiqəlik susduruldu.`});}
       if(action==='ban'){const days=Math.max(1,Math.min(30,Math.trunc(Number(body.days)||1))),reason=String(body.reason||'').replace(/[<>]/g,'').slice(0,180);await pool.query('UPDATE players SET banned_until=NOW()+make_interval(days=>$2),ban_reason=$3 WHERE id=$1',[target.id,days,reason||null]);await audit(target.id,'ban',{days,reason});const banPlayer=(await pool.query('SELECT id,username,banned_until,ban_reason FROM players WHERE id=$1',[target.id])).rows[0];return json({ok:true,message:`${target.username} ${days} günlük bloklandı.`,ban:await banDetails(banPlayer)});}
       if(action==='unban'){await pool.query('UPDATE players SET banned_until=NULL,ban_reason=NULL WHERE id=$1',[target.id]);await audit(target.id,'unban',{});return json({ok:true,message:`${target.username} blokdan çıxarıldı.`});}
