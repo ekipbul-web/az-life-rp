@@ -275,6 +275,185 @@ async function route(request) {
     return json({ error: 'Belə profil API ünvanı yoxdur.' }, 404);
   }
 
+
+  const gameFactions = {
+    police:{name:'LSPD · Bakı Polisi',job:'Polis',icon:'🚔',description:'Şəhər patrulu və ictimai təhlükəsizlik.'},
+    ems:{name:'EMS / Təcili yardım',job:'Həkim',icon:'🚑',description:'Tibbi yardım və xəstəxana çağırışları.'},
+    mechanic:{name:'Mexaniklər',job:'Mexanik',icon:'🔧',description:'Avtomobil texniki xidməti.'},
+    taxi:{name:'Taksi xidməti',job:'Taksi',icon:'🚕',description:'Sərnişin daşıma və şəhər xidməti.'},
+    courier:{name:'Kuryer xidməti',job:'Kuryer',icon:'📦',description:'Şəhər daxili çatdırılma.'},
+    news:{name:'News · Media',job:'Xəbər',icon:'📰',description:'Xəbərlər, reportajlar və media.'}
+  };
+  const uniformFactions=['police','ems','news'];
+  const adminRanks=['Project Management','Curator of the Project','Deputy Curator of the Project','Technical Administrator','Chief Administrator','Deputy Chief Administrator','Senior Administrator','Server Administrator','Junior Administrator','Admin Assistent'];
+  const adminPermissions={
+    'Project Management':['*'],
+    'Curator of the Project':['admin.users.view','admin.roles.assign','admin.reports.manage','admin.factions.manage','admin.moderation.*','admin.announce','admin.audit.view','admin.server.manage'],
+    'Deputy Curator of the Project':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.factions.manage','admin.moderation.*','admin.announce','admin.audit.view'],
+    'Technical Administrator':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.factions.manage','admin.moderation.*','admin.announce','admin.audit.view','admin.server.manage'],
+    'Chief Administrator':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.factions.manage','admin.moderation.*','admin.announce','admin.audit.view'],
+    'Deputy Chief Administrator':['admin.users.view','admin.roles.assign.lower','admin.reports.manage','admin.factions.manage','admin.moderation.*','admin.announce','admin.audit.view'],
+    'Senior Administrator':['admin.users.view','admin.reports.manage','admin.factions.manage','admin.moderation.mute','admin.moderation.kick','admin.moderation.freeze','admin.announce'],
+    'Server Administrator':['admin.users.view','admin.reports.manage','admin.factions.manage','admin.moderation.mute','admin.moderation.kick','admin.moderation.freeze'],
+    'Junior Administrator':['admin.users.view','admin.reports.manage','admin.moderation.mute'],
+    'Admin Assistent':['admin.users.view','admin.reports.manage']
+  };
+  const roleLevel=(r)=>adminRanks.indexOf(r)+1;
+  const hasPerm=(r,p)=>{const list=adminPermissions[r]||[];return list.includes('*')||list.includes(p)||list.includes(p.split('.').slice(0,2).join('.')+'.*');};
+  const canModerate=(actor,target)=>roleLevel(target)<=0||roleLevel(actor)<roleLevel(target);
+  const actorRole=async()=>{const q=await pool.query('SELECT role FROM players WHERE id=$1',[a.player.id]);return q.rows[0]?.role||'player';};
+  const audit=async(target,action,details={})=>pool.query('INSERT INTO admin_action_logs(actor_id,target_id,action,details,server_id) VALUES($1,$2,$3,$4::jsonb,$5)',[a.player.id,target,action,JSON.stringify(details),SERVER_ID]);
+  const missionRoutes={
+    'Polis':[[0,-49,'Qız Qalası meydanında patrul et'],[39,0,'Nərimanov prospektini yoxla'],[62,50,'Polis bölməsinə hesabat ver'],[0,-128,'Dənizkənarı Bulvarda patrul et'],[-39,39,'Azadlıq prospektində yol nəzarəti'],[62,50,'Polis bölməsinə qayıt'],[-39,-39,'Nizami küçəsində yol hərəkətinə nəzarət et'],[39,-117,'Avtosalon ətrafını yoxla'],[62,50,'Polis bölməsinə hesabat ver']],
+    'Həkim':[[-16,28,'Təcili yardım çağırışını qəbul et'],[0,-49,'Mərkəzi meydanda xəstəyə yardım göstər'],[-16,28,'Xəstəni xəstəxanaya çatdır'],[-16,28,'Çağırışı qəbul et'],[40,-128,'Bulvarda huşunu itirən şəxsə yardım et'],[-16,28,'Xəstəni xəstəxanaya çatdır'],[39,-117,'Avtosalon yaxınlığında çağırışa get'],[-94,-28,'Marketin qarşısında ilk yardım göstər'],[-16,28,'Xəstəxanaya qayıt']],
+    'Xəbər':[[94,50,'Kanaldan tapşırıq al'],[0,-49,'Qız Qalası önündə reportaj çək'],[94,50,'Studiyaya materialı çatdır'],[94,50,'Tapşırıq al'],[-40,-128,'Bulvarda canlı yayım hazırla'],[94,50,'Studiyaya qayıt'],[16,-28,'Bankın qarşısından reportaj hazırla'],[62,50,'Polis bölməsindən müsahibə al'],[94,50,'Studiyaya qayıt']]
+  };
+  if(path==='/api/work' && method==='POST'){
+    const body=await readBody(request),job=String(body.job||'');
+    const works={fishing:{x:-70,z:-136,pay:14,cooldown:12},mining:{x:-130,z:100,pay:18,cooldown:15},lumber:{x:130,z:100,pay:16,cooldown:14},farming:{x:0,z:125,pay:12,cooldown:10},truck:{pay:40,cooldown:8,stops:[[39,-117],[-39,39],[39,0]]},bus:{pay:25,cooldown:6,stops:[[-39,-39],[0,-49],[-40,-128],[40,-128]]},garbage:{pay:15,cooldown:5,stops:[[0,-128],[39,-117],[39,0],[0,-49]]}};
+    const spec=works[job];if(!spec)return json({error:'Belə peşə yoxdur.'},400);
+    await ensureProfile(id);
+    const q=await pool.query('SELECT cash,skills,game_state FROM player_profiles WHERE player_id=$1',[id]);
+    const row=q.rows[0],state=row.game_state||{},pos=state.pos;
+    if(!pos||!Number.isFinite(Number(pos.x))||!Number.isFinite(Number(pos.z)))return json({error:'Oyun mövqeyi tapılmadı. Oyuna daxil olub yenidən cəhd et.'},409);
+    if(Array.isArray(state.cars)&&state.cars.length)return json({error:'İş yerində piyada olmalısan.'},409);
+    const skills=row.skills||{},routeIndex=Number(skills.route?.[job]||0),spot=spec.stops?spec.stops[routeIndex%spec.stops.length]:[spec.x,spec.z];
+    if(Math.hypot(Number(pos.x)-spot[0],Number(pos.z)-spot[1])>6)return json({error:spec.stops?'Növbəti dayanacağa yaxınlaş.':'İş yerinə yaxınlaş.'},409);
+    const now=Date.now(),left=Math.ceil((spec.cooldown*1000-(now-Number(skills.lastAt||0)))/1000);
+    if(left>0)return json({error:`${left} saniyə gözlə.`},429);
+    const day=new Date(now).toISOString().slice(0,10),earned=skills.day===day?Number(skills.earned||0):0;
+    if(earned>=3000)return json({error:'Gündəlik qazanc limitinə çatdın.'},429);
+    const xp=Number(skills[job]||0)+10,level=Math.min(10,1+Math.floor(Math.sqrt(xp/50)));
+    const pay=Math.min(3000-earned,Math.round(spec.pay*(1+0.1*(level-1))));
+    const nextRoute={...(skills.route||{})};if(spec.stops)nextRoute[job]=(routeIndex+1)%spec.stops.length;
+    const nextSkills={...skills,...(spec.stops?{route:nextRoute}:{}),[job]:xp,lastAt:now,day,earned:earned+pay};
+    const updated=await pool.query('UPDATE player_profiles SET cash=cash+$2,skills=$3::jsonb,updated_at=NOW() WHERE player_id=$1 RETURNING '+PROFILE_COLS,[id,pay,JSON.stringify(nextSkills)]);
+    return json({pay,level,next:spec.stops?nextRoute[job]+1:null,profile:profilePayload(updated.rows[0])});
+  }
+  if(path==='/api/missions/current' && method==='GET'){
+    const q=await pool.query('SELECT job,mission_step FROM player_profiles WHERE player_id=$1',[id]);
+    const row=q.rows[0],route=missionRoutes[row?.job];if(!route)return json({mission:null,message:'Bu peşə üçün hazırda missiya yoxdur.'});
+    const index=Number(row.mission_step||0)%route.length,[x,z,title]=route[index];
+    return json({mission:{index:index+1,total:route.length,title,x,z,radius:10},job:row.job});
+  }
+  if(path==='/api/missions/complete' && method==='POST'){
+    const q=await pool.query('SELECT job,mission_step,game_state FROM player_profiles WHERE player_id=$1',[id]);
+    const row=q.rows[0],route=missionRoutes[row?.job];if(!route)return json({error:'Bu peşə üçün missiya yoxdur.'},409);
+    const state=row.game_state||{},pos=state.pos;if(!pos)return json({error:'Oyun mövqeyi tapılmadı.'},409);
+    const index=Number(row.mission_step||0)%route.length,[x,z,title]=route[index];
+    if(Math.hypot(Number(pos.x)-x,Number(pos.z)-z)>10)return json({error:'Missiya nöqtəsinə yaxınlaş.'},409);
+    const last=Number(state.missionLastAt||0),left=Math.ceil((35000-(Date.now()-last))/1000);if(left>0)return json({error:`${left} saniyə gözlə.`},429);
+    const payout=100+(index%3===2?150:0),next=(Number(row.mission_step||0)+1)%route.length;
+    const saved={...state,missionLastAt:Date.now()};
+    const updated=await pool.query('UPDATE player_profiles SET cash=cash+$2,mission_step=$3,mission_completed_count=mission_completed_count+1,game_state=$4::jsonb,updated_at=NOW() WHERE player_id=$1 RETURNING '+PROFILE_COLS,[id,payout,next,JSON.stringify(saved)]);
+    return json({ok:true,payout,nextStep:next+1,profile:profilePayload(updated.rows[0])});
+  }
+  if(path==='/api/factions' && method==='GET'){
+    const [m,ap]=await Promise.all([pool.query('SELECT faction_key,rank_key,joined_at,on_duty FROM faction_members WHERE player_id=$1',[id]),pool.query('SELECT faction_key,status,created_at FROM faction_applications WHERE player_id=$1 ORDER BY created_at DESC LIMIT 1',[id])]);
+    return json({factions:Object.entries(gameFactions).map(([key,v])=>({key,...v,uniform:uniformFactions.includes(key)})),membership:m.rows[0]||null,application:ap.rows[0]||null});
+  }
+  if(path==='/api/factions/apply' && method==='POST'){
+    const body=await readBody(request),key=String(body.faction||''),f=gameFactions[key];if(!f)return json({error:'Fraksiya seçimi düzgün deyil.'},400);
+    const note=String(body.note||'').replace(/[<>]/g,'').trim().slice(0,240);
+    const client=await pool.connect();try{await client.query('BEGIN');await client.query('INSERT INTO player_profiles(player_id) VALUES($1) ON CONFLICT DO NOTHING',[id]);await client.query('SELECT 1 FROM player_profiles WHERE player_id=$1 FOR UPDATE',[id]);
+      if((await client.query('SELECT 1 FROM faction_members WHERE player_id=$1',[id])).rowCount)return await (async()=>{throw Object.assign(new Error('Artıq bir fraksiyanın üzvüsən.'),{status:409})})();
+      if((await client.query("SELECT 1 FROM faction_applications WHERE player_id=$1 AND status='pending'",[id])).rowCount)throw Object.assign(new Error('Artıq baxılmamış müraciətin var.'),{status:409});
+      if(['taxi','courier','mechanic'].includes(key)){await client.query('INSERT INTO faction_members(player_id,faction_key,rank_key) VALUES($1,$2,$3)',[id,key,'worker']);await client.query('UPDATE player_profiles SET job=$2,task_progress=0,mission_step=0 WHERE player_id=$1',[id,f.job]);await client.query('COMMIT');return json({ok:true,joined:true,message:'Xidmətə qəbul olundun.'},201);}
+      await client.query('INSERT INTO faction_applications(player_id,faction_key,note) VALUES($1,$2,$3)',[id,key,note]);await client.query('COMMIT');return json({ok:true,joined:false,message:'Müraciətin rəhbərliyə göndərildi.'},201);
+    }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+  }
+  if(path==='/api/factions/leave' && method==='POST'){
+    const q=await pool.query('DELETE FROM faction_members WHERE player_id=$1 RETURNING faction_key',[id]);if(!q.rowCount)return json({error:'Heç bir fraksiyanın üzvü deyilsən.'},409);
+    await pool.query("UPDATE player_profiles SET job='İşsiz',task_progress=0,mission_step=0 WHERE player_id=$1",[id]);return json({ok:true});
+  }
+  if(path==='/api/factions/duty' && method==='POST'){
+    const body=await readBody(request),on=Boolean(body.on),m=(await pool.query('SELECT faction_key FROM faction_members WHERE player_id=$1',[id])).rows[0];
+    if(!m||!uniformFactions.includes(m.faction_key))return json({error:'Növbə yalnız Polis, EMS və News üzvləri üçündür.'},409);
+    if(on){const p=(await pool.query('SELECT game_state FROM player_profiles WHERE player_id=$1',[id])).rows[0]?.game_state?.pos;const bases={police:[62,50],ems:[-16,28],news:[94,50]},b=bases[m.faction_key];if(!p||Math.hypot(Number(p.x)-b[0],Number(p.z)-b[1])>10)return json({error:'Növbəyə başlamaq üçün fraksiyanın bazasında olmalısan.'},400);}
+    await pool.query('UPDATE faction_members SET on_duty=$2 WHERE player_id=$1',[id,on]);
+    return json({ok:true,onDuty:on,uniform:on?m.faction_key:null,faction:m.faction_key});
+  }
+  if(path==='/api/factions/applications' && method==='GET'){
+    const role=await actorRole(),perm=hasPerm(role,'admin.factions.manage');
+    const lead=(await pool.query("SELECT faction_key FROM faction_members WHERE player_id=$1 AND rank_key IN ('leader','deputy_leader')",[id])).rows[0];
+    if(!perm&&!lead)return json({error:'Fraksiya müraciətlərinə baxmaq səlahiyyətin yoxdur.'},403);
+    const q=await pool.query(`SELECT a.id,p.username,a.faction_key,a.note,a.created_at FROM faction_applications a JOIN players p ON p.id=a.player_id WHERE a.status='pending' AND ($1::text IS NULL OR a.faction_key=$1) ORDER BY a.created_at`,[perm?null:lead.faction_key]);
+    return json({applications:q.rows});
+  }
+  const reviewMatch=path.match(/^\/api\/factions\/applications\/(\d+)\/review$/);
+  if(reviewMatch&&method==='POST'){
+    const reviewId=Number(reviewMatch[1]),body=await readBody(request),decision=String(body.decision||''),role=await actorRole(),perm=hasPerm(role,'admin.factions.manage');
+    const lead=(await pool.query("SELECT faction_key FROM faction_members WHERE player_id=$1 AND rank_key IN ('leader','deputy_leader')",[id])).rows[0];
+    if(!perm&&!lead)return json({error:'Bu əməliyyat üçün səlahiyyətin yoxdur.'},403);
+    if(!['approve','reject'].includes(decision))return json({error:'Sorğu düzgün deyil.'},400);
+    const client=await pool.connect();let applicant;
+    try{await client.query('BEGIN');const q=await client.query("SELECT * FROM faction_applications WHERE id=$1 AND status='pending' FOR UPDATE",[reviewId]);if(!q.rowCount)throw Object.assign(new Error('Gözləyən müraciət tapılmadı.'),{status:404});const app=q.rows[0];
+      if(lead&&!perm&&lead.faction_key!==app.faction_key)throw Object.assign(new Error('Bu fraksiyanın müraciətini idarə edə bilməzsən.'),{status:403});
+      if(String(app.player_id)===id)throw Object.assign(new Error('Öz müraciətini təsdiq edə bilməzsən.'),{status:403});
+      if(decision==='approve'){if((await client.query('SELECT 1 FROM faction_members WHERE player_id=$1',[app.player_id])).rowCount)throw Object.assign(new Error('Oyunçu artıq başqa fraksiyadadır.'),{status:409});await client.query('INSERT INTO faction_members(player_id,faction_key,rank_key) VALUES($1,$2,$3)',[app.player_id,app.faction_key,'recruit']);await client.query('UPDATE player_profiles SET job=$2,task_progress=0,mission_step=0 WHERE player_id=$1',[app.player_id,gameFactions[app.faction_key].job]);}
+      await client.query('UPDATE faction_applications SET status=$2,reviewed_at=NOW(),reviewed_by=$3 WHERE id=$1',[reviewId,decision==='approve'?'approved':'rejected',id]);applicant=app.player_id;await client.query('COMMIT');
+    }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+    return json({ok:true,decision,applicantId:String(applicant)});
+  }
+  if(path.startsWith('/api/admin/')){
+    const role=await actorRole(),requirePerm=(p)=>hasPerm(role,p);
+    if(path==='/api/admin/me'&&method==='GET')return json({role,isAdmin:roleLevel(role)>0,permissions:adminPermissions[role]||[],ranks:adminRanks,organizationRoles:['LSPD Leader of the Organization','EMS Leader of the Organization','News Leader of the Organization','LSPD Deputy Leader of the Organization','EMS Deputy Leader of the Organization','News Deputy Leader of the Organization']});
+    if(path==='/api/admin/dashboard'&&method==='GET'){
+      if(!requirePerm('admin.users.view'))return json({error:'Səlahiyyət yoxdur.'},403);
+      const [u,r,ad]=await Promise.all([pool.query('SELECT COUNT(*)::int total FROM players'),pool.query("SELECT COUNT(*)::int open FROM player_reports WHERE status='open'"),pool.query("SELECT COUNT(*)::int total FROM players WHERE role<>'player'")]);
+      return json({server:SERVER_ID,online:null,totalUsers:u.rows[0].total,openReports:r.rows[0].open,admins:ad.rows[0].total,onlineCountAvailable:false});
+    }
+    if(path==='/api/admin/users'&&method==='GET'){
+      if(!requirePerm('admin.users.view'))return json({error:'Səlahiyyət yoxdur.'},403);
+      const q=await pool.query('SELECT p.id,p.username,p.role,p.created_at,p.banned_until,p.muted_until,f.faction_key,f.rank_key FROM players p LEFT JOIN faction_members f ON f.player_id=p.id ORDER BY p.id DESC LIMIT 100');return json({users:q.rows});
+    }
+    if(path==='/api/admin/reports'&&method==='GET'){
+      if(!requirePerm('admin.reports.manage'))return json({error:'Səlahiyyət yoxdur.'},403);
+      const q=await pool.query(`SELECT r.id,r.reason,r.status,r.created_at,a.username reporter,b.username reported FROM player_reports r LEFT JOIN players a ON a.id=r.reporter_id LEFT JOIN players b ON b.id=r.reported_id ORDER BY CASE r.status WHEN 'open' THEN 0 WHEN 'reviewed' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 100`);return json({reports:q.rows});
+    }
+    const reportMatch=path.match(/^\/api\/admin\/reports\/(\d+)$/);
+    if(reportMatch&&method==='PATCH'){
+      if(!requirePerm('admin.reports.manage'))return json({error:'Səlahiyyət yoxdur.'},403);
+      const body=await readBody(request),status=String(body.status||''),rid=Number(reportMatch[1]);if(!['open','reviewed','closed'].includes(status))return json({error:'Status düzgün deyil.'},400);
+      const q=await pool.query('UPDATE player_reports SET status=$2 WHERE id=$1 RETURNING id,status,reported_id',[rid,status]);if(!q.rowCount)return json({error:'Şikayət tapılmadı.'},404);await audit(q.rows[0].reported_id,'report_status',{reportId:rid,status});return json({report:q.rows[0]});
+    }
+    if(path==='/api/admin/roles/assign'&&method==='POST'){
+      if(!requirePerm('admin.roles.assign')&&!requirePerm('admin.roles.assign.lower'))return json({error:'Rütbə vermək səlahiyyətin yoxdur.'},403);
+      const body=await readBody(request),name=String(body.username||'').trim(),newRole=String(body.role||'player'),pm=role==='Project Management';
+      if(!name||(!adminRanks.includes(newRole)&&newRole!=='player'))return json({error:'İstifadəçi və ya rütbə düzgün deyil.'},400);
+      if(newRole!=='player'&&!pm&&roleLevel(newRole)<=roleLevel(role))return json({error:'Yalnız özündən aşağı admin rütbəsi verə bilərsən.'},403);
+      if(newRole==='Project Management'&&(!pm||name.toLowerCase()!==a.player.username.toLowerCase()))return json({error:'Project Management rütbəsi ötürülə bilməz.'},403);
+      const target=(await pool.query('SELECT id,role FROM players WHERE lower(username)=lower($1)',[name])).rows[0];if(!target)return json({error:'Oyunçu tapılmadı.'},404);
+      if(!pm&&!canModerate(role,target.role))return json({error:'Özünə bərabər və ya daha yüksək rütbəni dəyişə bilməzsən.'},403);
+      const q=await pool.query('UPDATE players SET role=$2 WHERE id=$1 RETURNING id,username,role',[target.id,newRole]);await audit(target.id,'role_assign',{role:newRole});return json({user:q.rows[0]});
+    }
+    if(path==='/api/admin/org-roles/assign'&&method==='POST'){
+      if(!requirePerm('admin.roles.assign')&&!requirePerm('admin.roles.assign.lower'))return json({error:'Təşkilat rütbəsi vermək səlahiyyətin yoxdur.'},403);
+      const body=await readBody(request),name=String(body.username||'').trim(),faction=String(body.faction||''),rank=String(body.rank||'');
+      if(!['police','ems','news'].includes(faction)||!['leader','deputy_leader','member'].includes(rank)||!name)return json({error:'Təşkilat və rütbə düzgün deyil.'},400);
+      const target=(await pool.query('SELECT id,role FROM players WHERE lower(username)=lower($1)',[name])).rows[0];if(!target)return json({error:'Oyunçu tapılmadı.'},404);
+      if(!canModerate(role,target.role))return json({error:'Bu oyunçuya rütbə vermək səlahiyyətin yoxdur.'},403);
+      await pool.query('INSERT INTO player_profiles(player_id) VALUES($1) ON CONFLICT DO NOTHING',[target.id]);
+      await pool.query(`INSERT INTO faction_members(player_id,faction_key,rank_key) VALUES($1,$2,$3) ON CONFLICT(player_id) DO UPDATE SET faction_key=EXCLUDED.faction_key,rank_key=EXCLUDED.rank_key,on_duty=CASE WHEN faction_members.faction_key=EXCLUDED.faction_key THEN faction_members.on_duty ELSE FALSE END`,[target.id,faction,rank]);
+      await pool.query('UPDATE player_profiles SET job=$2 WHERE player_id=$1',[target.id,gameFactions[faction].job]);await audit(target.id,'org_role_assign',{faction,rank});return json({ok:true,username:name,faction,rank});
+    }
+    if(path==='/api/admin/audit'&&method==='GET'){
+      if(!requirePerm('admin.audit.view'))return json({error:'Səlahiyyət yoxdur.'},403);
+      const q=await pool.query('SELECT l.id,a.username actor,t.username target,l.action,l.details,l.server_id,l.created_at FROM admin_action_logs l LEFT JOIN players a ON a.id=l.actor_id LEFT JOIN players t ON t.id=l.target_id ORDER BY l.id DESC LIMIT 100');return json({logs:q.rows});
+    }
+    if(path==='/api/admin/moderate'&&method==='POST'){
+      const body=await readBody(request),action=String(body.action||''),permission={mute:'admin.moderation.mute',kick:'admin.moderation.kick',freeze:'admin.moderation.freeze',unfreeze:'admin.moderation.freeze',ban:'admin.moderation.ban',unban:'admin.moderation.ban',announce:'admin.announce'}[action];
+      if(!permission||!requirePerm(permission)||roleLevel(role)<=0)return json({error:'Bu əməliyyat üçün səlahiyyətin yoxdur.'},403);
+      if(['kick','freeze','unfreeze','announce'].includes(action))return json({error:'Bu əmr üçün realtime gateway inteqrasiyası hələ tamamlanmayıb; əməliyyat icra edilmədi.'},501);
+      const name=String(body.username||'').trim(),target=(await pool.query('SELECT id,username,role FROM players WHERE lower(username)=lower($1)',[name])).rows[0];
+      if(!target)return json({error:'Oyunçu tapılmadı.'},404);if(String(target.id)===id)return json({error:'Öz hesabına bu əmri tətbiq edə bilməzsən.'},400);
+      if(!canModerate(role,target.role))return json({error:'Bu rütbədəki adminə müdaxilə etmək səlahiyyətin yoxdur.'},403);
+      if(action==='mute'){const mins=Math.max(1,Math.min(1440,Math.trunc(Number(body.minutes)||10)));await pool.query('UPDATE players SET muted_until=NOW()+make_interval(mins=>$2) WHERE id=$1',[target.id,mins]);await audit(target.id,'mute',{minutes:mins});return json({ok:true,message:`${target.username} ${mins} dəqiqəlik susduruldu.`});}
+      if(action==='ban'){const days=Math.max(1,Math.min(30,Math.trunc(Number(body.days)||1))),reason=String(body.reason||'').replace(/[<>]/g,'').slice(0,180);await pool.query('UPDATE players SET banned_until=NOW()+make_interval(days=>$2),ban_reason=$3 WHERE id=$1',[target.id,days,reason||null]);await audit(target.id,'ban',{days,reason});return json({ok:true,message:`${target.username} ${days} günlük bloklandı.`});}
+      if(action==='unban'){await pool.query('UPDATE players SET banned_until=NULL,ban_reason=NULL WHERE id=$1',[target.id]);await audit(target.id,'unban',{});return json({ok:true,message:`${target.username} blokdan çıxarıldı.`});}
+    }
+    return json({error:'Belə admin API ünvanı yoxdur.'},404);
+  }
   if (path === '/api/friends' || path.startsWith('/api/friends/')) {
     const a=await auth(request); if(a.error) return a.error;
     const id=a.player.id;
