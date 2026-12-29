@@ -135,7 +135,7 @@ function adminMenu(multiplayerClient) {
             if (selected === 'ban') { payload.days = Number(days.value); payload.reason = reason.value.trim(); }
           }
           let result;
-          if(['kick','freeze','unfreeze','announce'].includes(selected)){if(!multiplayerClient?.sendAdminAction(payload))throw new Error('Multiplayer serverə qoşulu deyilsən.');UI.toast('Əmr realtime serverə göndərildi.','ok');}
+          if(['kick','freeze','unfreeze','announce'].includes(selected)){result=await post('/api/admin/moderate',payload);if(!multiplayerClient?.sendAdminAction(payload))throw new Error('Əmr auditə yazıldı, amma multiplayer serverə qoşulu deyilsən.');UI.toast(result.message,'ok');}
           else{result=await post('/api/admin/moderate',payload);if(multiplayerClient?.connected)multiplayerClient.sendAdminAction({...payload,ban:result.ban||null});UI.toast(result.message,'ok');}
           await renderModeration();
         }), 'btn primary');
