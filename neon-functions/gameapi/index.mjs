@@ -225,6 +225,79 @@ async function route(request) {
       if (!q.rowCount) return json({ error: action === 'deposit' ? 'Nağd pulun kifayət etmir.' : 'Bank balansın kifayət etmir.' }, 409);
       return json({ profile: profilePayload(q.rows[0]) });
     }
+
+    if (path === '/api/profile/progress' && method === 'GET') {
+      await ensureProfile(id);
+      const [p, a] = await Promise.all([
+        pool.query('SELECT cash,bank,job,mission_completed_count,daily_streak,game_state FROM player_profiles WHERE player_id=$1', [id]),
+        pool.query('SELECT achievement_key,unlocked_at FROM player_achievements WHERE player_id=$1 ORDER BY unlocked_at', [id])
+      ]);
+      const row=p.rows[0], state=row.game_state || {};
+      return json({ stats:{ cash:Number(row.cash),bank:Number(row.bank),job:row.job,missions:Number(row.mission_completed_count||0),dailyStreak:Number(row.daily_streak||0),
+        health:Math.round(Number(state.health??100)),hunger:Math.round(Number(state.hunger??100)),thirst:Math.round(Number(state.thirst??100)),energy:Math.round(Number(state.energy??100)) },
+        achievements:a.rows.map(x=>({key:x.achievement_key,unlockedAt:x.unlocked_at})) });
+    }
+    if (path === '/api/profile/vehicle/buy' && method === 'POST') {
+      const body=await readBody(request), model=String(body.model||'modern');
+      const vehicles={modern:{name:'Modern Sedan',price:3500},wedge:{name:'Klassik Coupe',price:2800}};
+      const spec=vehicles[model]; if(!spec) return json({error:'Avtomobil modeli düzgün deyil.'},400);
+      await ensureProfile(id);
+      const q=await pool.query(`UPDATE player_profiles SET cash=cash-$2,
+        selected_vehicle=CASE WHEN cardinality(owned_vehicles)=0 THEN $3 ELSE selected_vehicle END,
+        owned_vehicles=array_append(owned_vehicles,$3),vehicle=COALESCE(vehicle,$4),updated_at=NOW()
+        WHERE player_id=$1 AND cash>=$2 AND NOT ($3=ANY(owned_vehicles)) RETURNING ${PROFILE_COLS}`,[id,spec.price,model,spec.name]);
+      if(!q.rowCount) {
+        const cur=await pool.query('SELECT cash,owned_vehicles FROM player_profiles WHERE player_id=$1',[id]);
+        if((cur.rows[0]?.owned_vehicles||[]).includes(model)) return json({error:'Bu avtomobilə artıq sahibsən.'},409);
+        return json({error:`${spec.name} üçün ${spec.price} ₼ lazımdır.`},409);
+      }
+      return json({profile:profilePayload(q.rows[0])});
+    }
+    if (path === '/api/profile/vehicle/select' && method === 'PATCH') {
+      const body=await readBody(request), selected=String(body.selectedVehicle||'');
+      if(!['modern','wedge'].includes(selected)) return json({error:'Avtomobil seçimi düzgün deyil.'},400);
+      await ensureProfile(id);
+      const q=await pool.query(`UPDATE player_profiles SET selected_vehicle=$2,updated_at=NOW()
+        WHERE player_id=$1 AND $2=ANY(owned_vehicles) RETURNING ${PROFILE_COLS}`,[id,selected]);
+      if(!q.rowCount) return json({error:'Bu avtomobilə sahib deyilsən.'},409);
+      return json({profile:profilePayload(q.rows[0])});
+    }
+    if (path === '/api/profile/home/rent' && method === 'POST') {
+      await ensureProfile(id);
+      const q=await pool.query(`UPDATE player_profiles SET cash=cash-1200,home='Mərkəz mənzili',updated_at=NOW()
+        WHERE player_id=$1 AND cash>=1200 AND home IS NULL RETURNING ${PROFILE_COLS}`,[id]);
+      if(!q.rowCount) {
+        const cur=await pool.query('SELECT home FROM player_profiles WHERE player_id=$1',[id]);
+        return json({error:cur.rows[0]?.home?'Artıq kirayə evin var.':'Kirayə üçün 1,200 ₼ lazımdır.'},409);
+      }
+      return json({profile:profilePayload(q.rows[0])});
+    }
+    if (path === '/api/friends' && method === 'GET') {
+      const [friends,incoming]=await Promise.all([
+        pool.query(`SELECT p.username FROM player_friends f JOIN players p ON p.id=CASE WHEN f.requester_id=$1 THEN f.addressee_id ELSE f.requester_id END
+          WHERE (f.requester_id=$1 OR f.addressee_id=$1) AND f.status='accepted' ORDER BY p.username`,[id]),
+        pool.query("SELECT p.username FROM player_friends f JOIN players p ON p.id=f.requester_id WHERE f.addressee_id=$1 AND f.status='pending' ORDER BY f.created_at DESC",[id])
+      ]);
+      return json({friends:friends.rows.map(x=>x.username),incoming:incoming.rows.map(x=>x.username)});
+    }
+    if (path === '/api/friends/request' && method === 'POST') {
+      const body=await readBody(request), username=String(body.username||'').trim();
+      if(!/^[A-Za-z0-9_]{3,24}$/.test(username)||username.toLowerCase()===String(a.player.username).toLowerCase()) return json({error:'Düzgün dost istifadəçi adı yazın.'},400);
+      const target=await pool.query('SELECT id FROM players WHERE lower(username)=lower($1)',[username]);
+      if(!target.rowCount) return json({error:'Bu oyunçu tapılmadı.'},404);
+      const tid=String(target.rows[0].id);
+      const exists=await pool.query('SELECT status FROM player_friends WHERE (requester_id=$1 AND addressee_id=$2) OR (requester_id=$2 AND addressee_id=$1)',[id,tid]);
+      if(exists.rowCount) return json({error:exists.rows[0].status==='accepted'?'Bu oyunçu artıq dostundur.':'Dostluq sorğusu artıq mövcuddur.'},409);
+      await pool.query('INSERT INTO player_friends(requester_id,addressee_id) VALUES($1,$2)',[id,tid]);
+      return json({ok:true,message:'Dostluq sorğusu göndərildi.'},201);
+    }
+    if (path === '/api/friends/accept' && method === 'POST') {
+      const body=await readBody(request), username=String(body.username||'').trim();
+      const q=await pool.query(`UPDATE player_friends f SET status='accepted' FROM players p
+        WHERE f.requester_id=p.id AND f.addressee_id=$1 AND lower(p.username)=lower($2) AND f.status='pending' RETURNING f.requester_id`,[id,username]);
+      if(!q.rowCount) return json({error:'Gözləyən dostluq sorğusu tapılmadı.'},404);
+      return json({ok:true,message:'Artıq dostsunuz.'});
+    }
     return json({ error: 'Belə profil API ünvanı yoxdur.' }, 404);
   }
   return json({ error: 'Belə API ünvanı yoxdur.' }, 404);
