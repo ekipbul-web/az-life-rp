@@ -103,7 +103,7 @@ function addVitalEffects(state,effects,now=Date.now()){
   const dt=Math.max(0,Math.min(300,(now-(Number(state.vitalsAt)||now))/1000));
   const v={...state,hunger:clampVital(state.hunger)-dt*.05,thirst:clampVital(state.thirst)-dt*.07,energy:clampVital(state.energy)-dt*.035};
   const starving=v.hunger<=0||v.thirst<=0||v.energy<=0, fed=v.hunger>50&&v.thirst>50&&v.energy>30;
-  v.health=clampVital(state.health)+dt*(starving?-.6:fed?.12:0);
+  v.health=clampVital(state.health)+dt*(starving ? -0.6 : fed ? 0.12 : 0);
   for(const [k,n] of Object.entries(effects||{})) if(['health','hunger','thirst','energy'].includes(k)) v[k]=clampVital(v[k]+Number(n||0));
   v.vitalsAt=now;
   if(state.downedAt&&v.health>0)v.downedAt=0;
@@ -303,9 +303,9 @@ async function route(request) {
         await client.query('BEGIN');
         const cur=(await client.query('SELECT '+PROFILE_COLS+',game_state FROM player_profiles WHERE player_id=$1 FOR UPDATE',[id])).rows[0];
         const state=cur.game_state||{};
-        if(state.downedAt)return json({error:'Huşsuz vəziyyətdə alış etmək olmaz.'},409);
-        if(key==='license'&&cur.has_license)return json({error:'Sürücülük vəsiqən artıq var.'},409);
-        if(Number(cur.cash)<item.price)return json({error:'Nağd balansın bu alış üçün kifayət etmir.'},409);
+        if(state.downedAt)throw Object.assign(new Error('Huşsuz vəziyyətdə alış etmək olmaz.'),{status:409});
+        if(key==='license'&&cur.has_license)throw Object.assign(new Error('Sürücülük vəsiqən artıq var.'),{status:409});
+        if(Number(cur.cash)<item.price)throw Object.assign(new Error('Nağd balansın bu alış üçün kifayət etmir.'),{status:409});
         const next=addVitalEffects(state,item.effects);
         const q=await client.query('UPDATE player_profiles SET cash=cash-$2,has_license=has_license OR $3,game_state=$4::jsonb,updated_at=NOW() WHERE player_id=$1 RETURNING '+PROFILE_COLS,[id,item.price,key==='license',JSON.stringify(next)]);
         await client.query('COMMIT');
@@ -319,7 +319,7 @@ async function route(request) {
         await client.query('BEGIN');
         const cur=(await client.query('SELECT game_state FROM player_profiles WHERE player_id=$1 FOR UPDATE',[id])).rows[0];
         const state=cur.game_state||{},now=Date.now();
-        if(now-(Number(state.sleptAt)||0)<600000)return json({error:'Yenicə yatmısan. Bir az sonra yenidən yoxla.'},429);
+        if(now-(Number(state.sleptAt)||0)<600000)throw Object.assign(new Error('Yenicə yatmısan. Bir az sonra yenidən yoxla.'),{status:429});
         const v=addVitalEffects(state,{},now);
         const next={...v,energy:100,hunger:Math.max(25,v.hunger-15),thirst:Math.max(25,v.thirst-15),sleptAt:now};
         await client.query('UPDATE player_profiles SET game_state=$2::jsonb,updated_at=NOW() WHERE player_id=$1',[id,JSON.stringify(next)]);
@@ -335,12 +335,12 @@ async function route(request) {
         const cur=(await client.query('SELECT '+PROFILE_COLS+',game_state FROM player_profiles WHERE player_id=$1 FOR UPDATE',[id])).rows[0];
         const pos=cur.game_state?.pos;
         if(!pos||Math.hypot(Number(pos.x)-GAME_POIS.gas.x,Number(pos.z)-GAME_POIS.gas.z)>GAME_POIS.gas.r)
-          return json({error:'Yanacaq doldurmaq üçün yanacaq məntəqəsinin yanında olmalısan.'},400);
-        if(!(cur.owned_vehicles||[]).length)return json({error:'Yanacaq doldurmaq üçün şəxsi avtomobilin olmalıdır.'},409);
+          throw Object.assign(new Error('Yanacaq doldurmaq üçün yanacaq məntəqəsinin yanında olmalısan.'),{status:400});
+        if(!(cur.owned_vehicles||[]).length)throw Object.assign(new Error('Yanacaq doldurmaq üçün şəxsi avtomobilin olmalıdır.'),{status:409});
         const fuel=Number(cur.fuel);
-        if(fuel>=100)return json({error:'Yanacaq çəni artıq doludur.'},409);
+        if(fuel>=100)throw Object.assign(new Error('Yanacaq çəni artıq doludur.'),{status:409});
         const cost=Math.ceil((100-fuel)*3);
-        if(Number(cur.cash)<cost)return json({error:`Yanacaq doldurmaq üçün ${cost} ₼ lazımdır.`},409);
+        if(Number(cur.cash)<cost)throw Object.assign(new Error(`Yanacaq doldurmaq üçün ${cost} ₼ lazımdır.`),{status:409});
         const state={...(cur.game_state||{}),fuelPct:100};
         const q=await client.query('UPDATE player_profiles SET cash=cash-$2,fuel=100,game_state=$3::jsonb,updated_at=NOW() WHERE player_id=$1 RETURNING '+PROFILE_COLS,[id,cost,JSON.stringify(state)]);
         await client.query('COMMIT');
