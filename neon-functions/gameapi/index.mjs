@@ -18,7 +18,8 @@ const SERVER_ID = String(process.env.SERVER_ID || 'az1').toLowerCase();
 const ALLOWED_ORIGINS = [...new Set([
   ...(process.env.ALLOWED_ORIGINS || 'https://azerplife.cc.cd,https://www.azerplife.cc.cd,https://forum.azerplife.cc.cd').split(',').map((x) => x.trim()).filter(Boolean),
   'capacitor://localhost',
-  'https://localhost'
+  'https://localhost',
+  'http://localhost'
 ])];
 const TURNSTILE_HOSTNAMES = (process.env.TURNSTILE_HOSTNAMES || 'azerplife.cc.cd,www.azerplife.cc.cd,forum.azerplife.cc.cd')
   .split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
@@ -70,7 +71,9 @@ async function auth(request) {
 }
 async function verifyTurnstile(request, body, action) {
   const origin = request.headers.get('origin') || '';
-  if (!origin) return null; // Native clients do not send Origin.
+  // Capacitor Android WebView uses localhost as its trusted app origin.
+  // Native app requests do not run the browser Turnstile challenge.
+  if (!origin || origin === 'capacitor://localhost' || origin === 'https://localhost' || origin === 'http://localhost') return null;
   let hostname;
   try { hostname = new URL(origin).hostname.toLowerCase(); } catch { return json({ error: 'Sorğunun mənbəyi etibarlı deyil.' }, 403); }
   if (!ALLOWED_ORIGINS.includes(origin) || !TURNSTILE_HOSTNAMES.includes(hostname)) return json({ error: 'Bu saytdan girişə icazə verilmir.' }, 403);
