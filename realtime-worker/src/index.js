@@ -196,6 +196,7 @@ export class Room {
       this.broadcast({type:"emote",id:p.id,emote:msg.emote});return;
     }
     if(msg.type==="voice_signal"){
+      if(Date.now()<Number(p.mutedUntil||0))return this.send(ws,{type:"error",message:"Səsli danışığın müvəqqəti məhdudlaşdırılıb."});
       const target=this.members().find(x=>x.p.id===String(msg.to || ""));
       if(!target||Math.hypot(target.p.x-p.x,target.p.z-p.z)>40)return;
       const signal=msg.signal;if(!signal||!["offer","answer","ice"].includes(signal.type)||JSON.stringify(signal).length>6000)return;
