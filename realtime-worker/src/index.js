@@ -15,6 +15,12 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/health") return json({ ok:true, service:"AZ Life RP Realtime Gateway", runtime:"cloudflare-durable-objects" });
+    if (url.pathname === "/stats") {
+      const serverId=String(url.searchParams.get("server")||"az1").toLowerCase();
+      if(!["az1","tr1"].includes(serverId)) return json({error:"Invalid server"},400);
+      const room=env.ROOM.get(env.ROOM.idFromName(serverId+":baku-1"));
+      return room.fetch(new Request("https://room.internal/stats"));
+    }
     if (url.pathname !== "/guest" && url.pathname !== "/ws") return json({ error:"Not found" },404);
     const origin = request.headers.get("Origin") || "";
     const allowedOrigins = ["https://azerplife.cc.cd","https://www.azerplife.cc.cd","https://forum.azerplife.cc.cd","capacitor://localhost"];
@@ -34,7 +40,11 @@ export default {
         fetch(apiBase + "/api/admin/me",{headers}),
         fetch(apiBase + "/api/profile/game-state",{headers})
       ]);
-      if (!p.ok) return json({ error:"Session is invalid or expired" },p.status === 403 ? 403 : 401);
+      if (!p.ok) {
+        const failure=await p.json().catch(()=>({}));
+        if(p.status===403 && failure.ban) return json({error:failure.error,ban:failure.ban},403);
+        return json({ error:"Session is invalid or expired" },p.status === 403 ? 403 : 401);
+      }
       profile = await p.json();
       admin = a.ok ? await a.json() : {isAdmin:false};
       game = g.ok ? await g.json() : {state:null};
@@ -47,6 +57,8 @@ export default {
     headers.set("x-rp-user-id",String(payload.sub));
     headers.set("x-rp-username",String(payload.username || ""));
     headers.set("x-rp-admin",admin.isAdmin ? "1" : "0");
+    headers.set("x-rp-permissions",JSON.stringify(admin.permissions || []));
+    headers.set("x-rp-token",token);
     headers.set("x-rp-profile",JSON.stringify(profile.profile || {}));
     headers.set("x-rp-identity",JSON.stringify(profile.identity || game.identity || {}));
     headers.set("x-rp-state",JSON.stringify(game.state || {}));
@@ -57,6 +69,8 @@ export default {
 export class Room {
   constructor(ctx,env) { this.ctx=ctx; this.env=env; }
   async fetch(request) {
+    const requestUrl=new URL(request.url);
+    if(requestUrl.pathname==="/stats") return json({server:request.headers.get("x-rp-server")||"az1",online:this.members().length,onlineCountAvailable:true});
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({error:"WebSocket upgrade required"},426);
     const sockets=this.ctx.getWebSockets();
     if (sockets.length>=MAX_PLAYERS) return json({error:"Server is full"},503);
@@ -71,7 +85,9 @@ export class Room {
     const p={id:crypto.randomUUID(),accountId,username,serverId:request.headers.get("x-rp-server") || "az1",
       name:username,x:clamp(pos.x,MAP.minX,MAP.maxX),z:clamp(pos.z,MAP.minZ,MAP.maxZ),h:clamp(pos.h,-12.57,12.57),
       car:null,look:saved.look || {},emote:null,joined:false,lastState:0,lastChat:0,
-      fuel:clamp(profile.fuel ?? saved.fuelPct ?? 100,0,100),identity,admin:request.headers.get("x-rp-admin")==="1"};
+      fuel:clamp(profile.fuel ?? saved.fuelPct ?? 100,0,100),identity,admin:request.headers.get("x-rp-admin")==="1",
+      permissions:JSON.parse(request.headers.get("x-rp-permissions")||"[]"),token:request.headers.get("x-rp-token")||"",lastAuthCheck:Date.now(),
+      frozen:false,mutedUntil:0};
     if(Array.isArray(saved.cars) && saved.cars[0]) p.car={...saved.cars[0],speed:0,owned:true};
     server.serializeAttachment(p);
     this.ctx.acceptWebSocket(server);
@@ -81,7 +97,7 @@ export class Room {
   members(){return this.peers().filter(x=>x.p.joined);}
   send(ws,data){try{ws.send(JSON.stringify(data));}catch{}}
   broadcast(data,except=null){for(const {ws} of this.peers())if(ws!==except)this.send(ws,data);}
-  webSocketMessage(ws,raw){
+  async webSocketMessage(ws,raw){
     const bytes=typeof raw==="string"?raw.length:raw.byteLength;
     if(bytes>8192)return ws.close(1009,"Message too large");
     let msg;try{msg=JSON.parse(typeof raw==="string"?raw:new TextDecoder().decode(raw));}catch{return;}
@@ -97,8 +113,30 @@ export class Room {
       this.broadcast({type:"join",player:publicPlayer(p)},ws);return;
     }
     if(!p.joined)return;
+    if(p.token && Date.now()-Number(p.lastAuthCheck||0)>12000){
+      p.lastAuthCheck=Date.now();ws.serializeAttachment(p);
+      const apiBase=p.serverId==="tr1"?this.env.TR_API_URL:this.env.AZ_API_URL;
+      try{const check=await fetch(apiBase+"/api/profile",{headers:{Authorization:"Bearer "+p.token,"X-Game-Server":p.serverId}});
+        if(check.status===403){const d=await check.json().catch(()=>({}));this.send(ws,{type:"ban",ban:d.ban||null});ws.close(4003,"Banned");return;}
+        if(!check.ok){ws.close(4003,"Session blocked");return;}
+      }catch{return;}
+    }
+    if(msg.type==="admin_action"){
+      if(!p.admin)return this.send(ws,{type:"error",message:"Admin icazəsi tələb olunur."});
+      const action=String(msg.action||""), permission={kick:"admin.moderation.kick",freeze:"admin.moderation.freeze",unfreeze:"admin.moderation.freeze",announce:"admin.announce",mute:"admin.moderation.mute",ban:"admin.moderation.ban",unban:"admin.moderation.ban"}[action];
+      if(!permission||!(p.permissions.includes("*")||p.permissions.includes(permission)||p.permissions.includes("admin.moderation.*")))return this.send(ws,{type:"error",message:"Bu əməliyyat üçün səlahiyyət yoxdur."});
+      if(action==="announce"){const announcement=clean(msg.message,180);if(!announcement)return;this.broadcast({type:"system",text:"📢 "+announcement});return;}
+      const targetName=clean(msg.username,24).toLowerCase(),target=this.members().find(x=>x.p.username.toLowerCase()===targetName);
+      if(!target)return this.send(ws,{type:"error",message:"Oyunçu hazırda serverdə deyil."});
+      if(target.p.accountId===p.accountId)return this.send(ws,{type:"error",message:"Özünə bu əmri tətbiq edə bilməzsən."});
+      if(action==="kick"){this.send(target.ws,{type:"admin",action:"kick",message:"Administrator tərəfindən serverdən çıxarıldın."});target.ws.close(4001,"Kicked");return;}
+      if(action==="freeze"||action==="unfreeze"){target.p.frozen=action==="freeze";target.ws.serializeAttachment(target.p);this.send(target.ws,{type:"admin",action,message:action==="freeze"?"Hərəkətin donduruldu.":"Hərəkət məhdudiyyəti götürüldü."});return;}
+      if(action==="mute"){target.p.mutedUntil=Date.now()+Math.max(1,Math.min(1440,Number(msg.minutes)||10))*60000;target.ws.serializeAttachment(target.p);this.send(target.ws,{type:"admin",action,message:"Səsli/çat yazışma məhdudiyyəti tətbiq edildi."});return;}
+      if(action==="ban"){this.send(target.ws,{type:"ban",ban:msg.ban||null});target.ws.close(4003,"Banned");return;}
+      if(action==="unban")return this.send(ws,{type:"system",text:"Ban ləğv edildi; oyunçu yenidən daxil ola bilər."});
+    }
     if(msg.type==="state"){
-      const now=Date.now();if(now-p.lastState<STATE_INTERVAL_MS)return;
+      const now=Date.now();if(p.frozen){this.send(ws,{type:"reset",x:p.x,z:p.z});return;}if(now-p.lastState<STATE_INTERVAL_MS)return;
       const x=Number(msg.x),z=Number(msg.z),h=Number(msg.h);
       if(!Number.isFinite(x)||!Number.isFinite(z)||!Number.isFinite(h)||x<MAP.minX||x>MAP.maxX||z<MAP.minZ||z>MAP.maxZ||Math.abs(h)>100)return;
       const moved=Math.hypot(x-p.x,z-p.z),dt=p.lastState?Math.max(.05,(now-p.lastState)/1000):0;
@@ -112,7 +150,8 @@ export class Room {
       const now=Date.now();if(now-p.lastChat<CHAT_INTERVAL_MS)return this.send(ws,{type:"error",message:"Çox sürətli yazırsan."});
       p.lastChat=now;ws.serializeAttachment(p);
       const text=clean(msg.text,160);if(!text)return;
-      if(text.startsWith("/"))return this.send(ws,{type:"error",message:"Bu komanda hələ realtime gateway-ə köçürülməyib."});
+      if(Date.now()<Number(p.mutedUntil||0))return this.send(ws,{type:"error",message:"Çat yazışman müvəqqəti məhdudlaşdırılıb."});
+      if(text.startsWith("/"))return this.send(ws,{type:"error",message:"Admin əmrləri paneldən icra edilir."});
       this.broadcast({type:"chat",id:p.id,name:p.name,text});return;
     }
     if(msg.type==="look"){
