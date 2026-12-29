@@ -89,6 +89,28 @@ function profilePayload(row) {
     vehicle: row.vehicle, selectedVehicle: row.selected_vehicle || 'modern', ownedVehicles: row.owned_vehicles || [],
     missionCount: Number(row.mission_completed_count || 0), fuel: Number(row.fuel), license: Boolean(row.has_license), hair: row.hair, outfit: row.outfit };
 }
+const RP_PURCHASES = {
+  water:{price:1,effects:{thirst:35}}, bread:{price:2,effects:{hunger:25}}, sandwich:{price:4,effects:{hunger:45}},
+  cola:{price:2,effects:{thirst:25,energy:6}}, chocolate:{price:2,effects:{hunger:10,energy:10}},
+  energy_drink:{price:3,effects:{energy:35,thirst:10}}, tea:{price:2,effects:{thirst:25,energy:12}},
+  shekerbura:{price:3,effects:{hunger:20,energy:8}}, dushbara:{price:8,effects:{hunger:60}},
+  plov:{price:9,effects:{hunger:75}}, kebab:{price:11,effects:{hunger:80,energy:5}},
+  apple:{price:1,effects:{hunger:12,thirst:8}}, ayran:{price:2,effects:{thirst:40}},
+  qutab:{price:4,effects:{hunger:40}}, treatment:{price:25,effects:{health:100}}, license:{price:60,effects:{}}
+};
+const clampVital = v => Math.max(0,Math.min(100,Number.isFinite(Number(v))?Number(v):100));
+function addVitalEffects(state,effects,now=Date.now()){
+  const dt=Math.max(0,Math.min(300,(now-(Number(state.vitalsAt)||now))/1000));
+  const v={...state,hunger:clampVital(state.hunger)-dt*.05,thirst:clampVital(state.thirst)-dt*.07,energy:clampVital(state.energy)-dt*.035};
+  const starving=v.hunger<=0||v.thirst<=0||v.energy<=0, fed=v.hunger>50&&v.thirst>50&&v.energy>30;
+  v.health=clampVital(state.health)+dt*(starving?-.6:fed?.12:0);
+  for(const [k,n] of Object.entries(effects||{})) if(['health','hunger','thirst','energy'].includes(k)) v[k]=clampVital(v[k]+Number(n||0));
+  v.vitalsAt=now;
+  if(state.downedAt&&v.health>0)v.downedAt=0;
+  return v;
+}
+const GAME_POIS={gas:{x:62,z:-12.8,r:10},police:{x:62,z:50,r:18}};
+
 async function ensureProfile(id) {
   await pool.query('INSERT INTO player_profiles(player_id) VALUES($1) ON CONFLICT(player_id) DO NOTHING', [id]);
 }
@@ -272,6 +294,59 @@ async function route(request) {
       }
       return json({profile:profilePayload(q.rows[0])});
     }
+    if (path === '/api/profile/purchase' && method === 'POST') {
+      const body=await readBody(request),key=String(body.item||''),item=RP_PURCHASES[key];
+      if(!item)return json({error:'Məhsul seçimi düzgün deyil.'},400);
+      await ensureProfile(id);
+      const client=await pool.connect();
+      try{
+        await client.query('BEGIN');
+        const cur=(await client.query('SELECT '+PROFILE_COLS+',game_state FROM player_profiles WHERE player_id=$1 FOR UPDATE',[id])).rows[0];
+        const state=cur.game_state||{};
+        if(state.downedAt)return json({error:'Huşsuz vəziyyətdə alış etmək olmaz.'},409);
+        if(key==='license'&&cur.has_license)return json({error:'Sürücülük vəsiqən artıq var.'},409);
+        if(Number(cur.cash)<item.price)return json({error:'Nağd balansın bu alış üçün kifayət etmir.'},409);
+        const next=addVitalEffects(state,item.effects);
+        const q=await client.query('UPDATE player_profiles SET cash=cash-$2,has_license=has_license OR $3,game_state=$4::jsonb,updated_at=NOW() WHERE player_id=$1 RETURNING '+PROFILE_COLS,[id,item.price,key==='license',JSON.stringify(next)]);
+        await client.query('COMMIT');
+        return json({purchased:true,item:key,price:item.price,effects:item.effects,profile:profilePayload(q.rows[0])});
+      }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+    }
+    if (path === '/api/profile/sleep' && method === 'POST') {
+      await ensureProfile(id);
+      const client=await pool.connect();
+      try{
+        await client.query('BEGIN');
+        const cur=(await client.query('SELECT game_state FROM player_profiles WHERE player_id=$1 FOR UPDATE',[id])).rows[0];
+        const state=cur.game_state||{},now=Date.now();
+        if(now-(Number(state.sleptAt)||0)<600000)return json({error:'Yenicə yatmısan. Bir az sonra yenidən yoxla.'},429);
+        const v=addVitalEffects(state,{},now);
+        const next={...v,energy:100,hunger:Math.max(25,v.hunger-15),thirst:Math.max(25,v.thirst-15),sleptAt:now};
+        await client.query('UPDATE player_profiles SET game_state=$2::jsonb,updated_at=NOW() WHERE player_id=$1',[id,JSON.stringify(next)]);
+        await client.query('COMMIT');
+        return json({vitals:next});
+      }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+    }
+    if (path === '/api/profile/fuel/refill' && method === 'POST') {
+      await ensureProfile(id);
+      const client=await pool.connect();
+      try{
+        await client.query('BEGIN');
+        const cur=(await client.query('SELECT '+PROFILE_COLS+',game_state FROM player_profiles WHERE player_id=$1 FOR UPDATE',[id])).rows[0];
+        const pos=cur.game_state?.pos;
+        if(!pos||Math.hypot(Number(pos.x)-GAME_POIS.gas.x,Number(pos.z)-GAME_POIS.gas.z)>GAME_POIS.gas.r)
+          return json({error:'Yanacaq doldurmaq üçün yanacaq məntəqəsinin yanında olmalısan.'},400);
+        if(!(cur.owned_vehicles||[]).length)return json({error:'Yanacaq doldurmaq üçün şəxsi avtomobilin olmalıdır.'},409);
+        const fuel=Number(cur.fuel);
+        if(fuel>=100)return json({error:'Yanacaq çəni artıq doludur.'},409);
+        const cost=Math.ceil((100-fuel)*3);
+        if(Number(cur.cash)<cost)return json({error:`Yanacaq doldurmaq üçün ${cost} ₼ lazımdır.`},409);
+        const state={...(cur.game_state||{}),fuelPct:100};
+        const q=await client.query('UPDATE player_profiles SET cash=cash-$2,fuel=100,game_state=$3::jsonb,updated_at=NOW() WHERE player_id=$1 RETURNING '+PROFILE_COLS,[id,cost,JSON.stringify(state)]);
+        await client.query('COMMIT');
+        return json({cost,profile:profilePayload(q.rows[0])});
+      }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+    }
     return json({ error: 'Belə profil API ünvanı yoxdur.' }, 404);
   }
 
@@ -366,6 +441,16 @@ async function route(request) {
   if(path==='/api/factions/leave' && method==='POST'){
     const q=await pool.query('DELETE FROM faction_members WHERE player_id=$1 RETURNING faction_key',[id]);if(!q.rowCount)return json({error:'Heç bir fraksiyanın üzvü deyilsən.'},409);
     await pool.query("UPDATE player_profiles SET job='İşsiz',task_progress=0,mission_step=0 WHERE player_id=$1",[id]);return json({ok:true});
+  }
+  if(path==='/api/factions/vehicle' && method==='POST'){
+    const body=await readBody(request),model=String(body.model||'');
+    if(!['police_lambo','police_shelby','police_gtr'].includes(model))return json({error:'Polis avtomobili seçimi düzgün deyil.'},400);
+    const m=(await pool.query('SELECT faction_key,on_duty FROM faction_members WHERE player_id=$1',[id])).rows[0];
+    if(!m||m.faction_key!=='police'||!m.on_duty)return json({error:'Polis avtomobili yalnız növbədə olan LSPD əməkdaşlarına verilir.'},403);
+    const pos=(await pool.query('SELECT game_state FROM player_profiles WHERE player_id=$1',[id])).rows[0]?.game_state?.pos;
+    if(!pos||Math.hypot(Number(pos.x)-GAME_POIS.police.x,Number(pos.z)-GAME_POIS.police.z)>GAME_POIS.police.r)
+      return json({error:'Patrul avtomobilini yalnız polis bazasında çağıra bilərsən.'},400);
+    return json({ok:true,model});
   }
   if(path==='/api/factions/duty' && method==='POST'){
     const body=await readBody(request),on=Boolean(body.on),m=(await pool.query('SELECT faction_key FROM faction_members WHERE player_id=$1',[id])).rows[0];
