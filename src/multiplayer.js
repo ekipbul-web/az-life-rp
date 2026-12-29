@@ -46,10 +46,15 @@ export class Multiplayer {
         this.connected = false; this.id = null; this.clearRemote(); this.closeVoicePeers();
         if (event.code === 4000) { UI.toast('Hesaba başqa yerdən daxil olundu.', 'err'); this.wantConnect = false; return; }
         if (event.code === 4001) { UI.toast('Administrator tərəfindən serverdən çıxarıldın.', 'err'); this.wantConnect = false; return; }
-        if (event.code === 4003) { UI.toast('Hesabın bloklanıb.', 'err'); this.wantConnect = false; return; }
+        if (event.code === 4003) { UI.toast('Hesabın bloklanıb və ya sessiya etibarsızdır (4003).', 'err'); this.wantConnect = false; return; }
+        const reason = String(event.reason || '').slice(0, 90);
+        UI.toast(`Multiplayer bağlantısı kəsildi (kod ${event.code || 1006})${reason ? ': ' + reason : '.'}`, 'err');
         this.retryTimer = Math.min(30, 3 * 2 ** Math.min(this.retries++, 4)); // eksponensial geri çəkilmə
       });
-      ws.addEventListener('error', () => { this.connected = false; });
+      ws.addEventListener('error', () => {
+        this.connected = false;
+        UI.toast('Multiplayer WebSocket bağlantısı qurula bilmədi. Yenidən yoxlanılır…', 'err');
+      });
     } catch (e) { console.warn('Multiplayer connection failed', e); this.retryTimer = 8; }
   }
 
