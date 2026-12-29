@@ -21,14 +21,15 @@ export default {
       const room=env.ROOM.get(env.ROOM.idFromName(serverId+":baku-1"));
       const headers=new Headers({"x-rp-server":serverId});
       const origin=request.headers.get("Origin")||"";
-      if(["https://azerplife.cc.cd","https://www.azerplife.cc.cd","https://forum.azerplife.cc.cd","capacitor://localhost"].includes(origin))headers.set("access-control-allow-origin",origin);
+      if(["https://azerplife.cc.cd","https://www.azerplife.cc.cd","https://forum.azerplife.cc.cd","capacitor://localhost","https://localhost","http://localhost"].includes(origin))headers.set("access-control-allow-origin",origin);
       const response=await room.fetch(new Request("https://room.internal/stats",{headers}));
       const out=new Headers(response.headers);out.set("access-control-allow-methods","GET,OPTIONS");out.set("vary","Origin");
       return new Response(response.body,{status:response.status,headers:out});
     }
     if (url.pathname !== "/guest" && url.pathname !== "/ws") return json({ error:"Not found" },404);
     const origin = request.headers.get("Origin") || "";
-    const allowedOrigins = ["https://azerplife.cc.cd","https://www.azerplife.cc.cd","https://forum.azerplife.cc.cd","capacitor://localhost"];
+    // Capacitor Android WebView uses https://localhost as its origin.
+    const allowedOrigins = ["https://azerplife.cc.cd","https://www.azerplife.cc.cd","https://forum.azerplife.cc.cd","capacitor://localhost","https://localhost","http://localhost"];
     if (origin && !allowedOrigins.includes(origin)) return json({ error:"Origin is not allowed" },403);
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error:"WebSocket upgrade required" },426);
     const serverId = String(url.searchParams.get("server") || "az1").toLowerCase();
