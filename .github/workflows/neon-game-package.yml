@@ -70,7 +70,7 @@ jobs:
             local config
             local state
             local jwt_secret=""
-            state="$(curl --fail-with-body --silent --show-error "$endpoint" -H "Authorization: Bearer $NEON_API_KEY")"
+            state="$(curl --connect-timeout 10 --max-time 30 --fail-with-body --silent --show-error "$endpoint" -H "Authorization: Bearer $NEON_API_KEY")"
             current_status="$(echo "$state" | jq -r '(.data.current_deployment.status // .current_deployment.status // "unknown")')"
             current_server="$(echo "$state" | jq -r '(.data.current_deployment.config.SERVER_ID // .current_deployment.config.SERVER_ID // "")')"
             if [ "$current_status" = "completed" ] && [ "$current_server" = "$server_id" ]; then
@@ -93,7 +93,7 @@ jobs:
               -F "config=$config"
 
             for attempt in $(seq 1 36); do
-              state="$(curl --fail-with-body --silent --show-error "$endpoint" \
+              state="$(curl --connect-timeout 10 --max-time 30 --fail-with-body --silent --show-error "$endpoint" \
                 -H "Authorization: Bearer $NEON_API_KEY")"
               status="$(echo "$state" | jq -r '.data.current_deployment.status // .current_deployment.status // "unknown"')"
               echo "$label deployment status: $status"
