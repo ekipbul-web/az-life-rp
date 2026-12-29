@@ -79,8 +79,10 @@ function adminMenu(multiplayerClient) {
       const renderDashboard = async () => {
         section('İdarəetmə paneli', 'Serverin cari vəziyyəti və əsas göstəricilər.');
         const d = await api('/api/admin/dashboard');
+        let online=d.online;
+        try{const endpoint=new URL(WS_URL);endpoint.protocol='https:';endpoint.pathname='/stats';endpoint.search='?server='+getServer();const live=await fetch(endpoint);if(live.ok)online=(await live.json()).online;}catch{}
         const grid = UI.h('div', 'admin-stats');
-        for (const [label, value] of [['Onlayn oyunçu', d.online], ['Ümumi hesab', d.totalUsers], ['Admin heyəti', d.admins], ['Açıq şikayət', d.openReports]]) {
+        for (const [label, value] of [['Onlayn oyunçu', online ?? '—'], ['Ümumi hesab', d.totalUsers], ['Admin heyəti', d.admins], ['Açıq şikayət', d.openReports]]) {
           const card = UI.h('div', 'card'); card.append(UI.txt('div', 'muted', label), UI.txt('strong', 'admin-stat-value', String(value))); grid.appendChild(card);
         }
         content.appendChild(grid);
