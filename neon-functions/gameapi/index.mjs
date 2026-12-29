@@ -58,7 +58,7 @@ async function auth(request) {
   try { payload = jwt.verify(token, JWT_SECRET, { issuer: 'az-life-rp', algorithms: ['HS256'] }); }
   catch { return { error: json({ error: 'Sessiya etibarsızdır. Yenidən daxil olun.' }, 401) }; }
   if (payload.serverId !== SERVER_ID) return { error: json({ error: 'Server seçimi yanlışdır.' }, 401) };
-  const q = await pool.query('SELECT id,username,role,banned_until,ban_reason FROM players WHERE id=$1', [payload.sub]);
+  const q = await pool.query('SELECT id,username,role,banned_until,ban_reason,muted_until FROM players WHERE id=$1', [payload.sub]);
   if (!q.rowCount) return { error: json({ error: 'Hesab tapılmadı.' }, 401) };
   const player = q.rows[0];
   if (player.banned_until && new Date(player.banned_until) > new Date()) return { error: json({ error: 'Hesabınız bloklanıb.', ban: await banDetails(player) }, 403) };
@@ -174,7 +174,7 @@ async function route(request) {
         pool.query('SELECT faction_key,rank_key,on_duty FROM faction_members WHERE player_id=$1', [id])
       ]);
       const f = m.rows[0];
-      return json({ profile: profilePayload(p.rows[0]), identity: { faction: f?.faction_key || null, rank: f?.rank_key || null, onDuty: Boolean(f?.on_duty), uniform: f?.on_duty && ['police','ems','news'].includes(f.faction_key) ? f.faction_key : null } });
+      return json({ profile: profilePayload(p.rows[0]), moderation:{mutedUntil:a.player.muted_until||null}, identity: { faction: f?.faction_key || null, rank: f?.rank_key || null, onDuty: Boolean(f?.on_duty), uniform: f?.on_duty && ['police','ems','news'].includes(f.faction_key) ? f.faction_key : null } });
     }
     if (path === '/api/profile/game-state' && method === 'GET') {
       await ensureProfile(id);
@@ -544,7 +544,7 @@ async function route(request) {
       if(!target)return json({error:'Oyunçu tapılmadı.'},404);if(String(target.id)===id)return json({error:'Öz hesabına bu əmri tətbiq edə bilməzsən.'},400);
       if(!canModerate(role,target.role))return json({error:'Bu rütbədəki adminə müdaxilə etmək səlahiyyətin yoxdur.'},403);
       if(action==='mute'){const mins=Math.max(1,Math.min(1440,Math.trunc(Number(body.minutes)||10)));await pool.query('UPDATE players SET muted_until=NOW()+make_interval(mins=>$2) WHERE id=$1',[target.id,mins]);await audit(target.id,'mute',{minutes:mins});return json({ok:true,message:`${target.username} ${mins} dəqiqəlik susduruldu.`});}
-      if(action==='ban'){const days=Math.max(1,Math.min(30,Math.trunc(Number(body.days)||1))),reason=String(body.reason||'').replace(/[<>]/g,'').slice(0,180);await pool.query('UPDATE players SET banned_until=NOW()+make_interval(days=>$2),ban_reason=$3 WHERE id=$1',[target.id,days,reason||null]);await audit(target.id,'ban',{days,reason});return json({ok:true,message:`${target.username} ${days} günlük bloklandı.`});}
+      if(action==='ban'){const days=Math.max(1,Math.min(30,Math.trunc(Number(body.days)||1))),reason=String(body.reason||'').replace(/[<>]/g,'').slice(0,180);await pool.query('UPDATE players SET banned_until=NOW()+make_interval(days=>$2),ban_reason=$3 WHERE id=$1',[target.id,days,reason||null]);await audit(target.id,'ban',{days,reason});const banPlayer=(await pool.query('SELECT id,username,banned_until,ban_reason FROM players WHERE id=$1',[target.id])).rows[0];return json({ok:true,message:`${target.username} ${days} günlük bloklandı.`,ban:await banDetails(banPlayer)});}
       if(action==='unban'){await pool.query('UPDATE players SET banned_until=NULL,ban_reason=NULL WHERE id=$1',[target.id]);await audit(target.id,'unban',{});return json({ok:true,message:`${target.username} blokdan çıxarıldı.`});}
       return json({error:'Bu əməliyyat realtime bağlantı tələb edir.'},400);
     }
