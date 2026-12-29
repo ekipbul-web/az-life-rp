@@ -240,7 +240,7 @@ function showBanScreen(ban = {}) {
   let screen=document.getElementById('banScreen');
   if(!screen){screen=document.createElement('section');screen.id='banScreen';screen.className='ban-screen';
     screen.innerHTML=`<div class="ban-shade"></div><div class="ban-content"><h1>Yasaklandınız</h1><div class="ban-grid">
-    <div><strong id="banAdmin">Admin</strong><span>Yetkili</span></div><div><strong id="banPlayer">Oyuncu</strong><span>Oyuncu</span></div>
+    <div><strong id="banAdmin">Admin</strong><span id="banAdminRole">Yetkili</span></div><div><strong id="banPlayer">Oyuncu</strong><span>Oyuncu</span></div>
     <div><strong id="banRemaining">—</strong><span>cezanın bitmesine kalan süre</span></div><div><strong id="banStarted">—</strong><span>yürürlüğe girdi</span></div></div>
     <div class="ban-reason"><strong id="banReason">—</strong><span>sebep</span></div><div class="ban-actions"><button id="banAppeal">Nasıl itiraz edilir? ↗</button><button id="banExit">Oyunu kapat</button></div></div>`;
     document.body.appendChild(screen);
@@ -250,7 +250,7 @@ function showBanScreen(ban = {}) {
   const set=(id,value)=>{const el=screen.querySelector('#'+id);if(el)el.textContent=String(value??'—')};
   const date=v=>v?new Date(v).toLocaleString('tr-TR'):'—',ms=Number(ban.remainingMs);
   const remaining=ban.permanent?'Süresiz':!Number.isFinite(ms)?'—':[Math.floor(ms/86400000)+' gün',Math.floor(ms%86400000/3600000)+' saat',Math.floor(ms%3600000/60000)+' dakika'].join(' ');
-  set('banAdmin',ban.adminName||'Admin heyəti');set('banPlayer',ban.username||'Oyuncu');set('banRemaining',remaining);set('banStarted',date(ban.startedAt));set('banReason',ban.reason||'Qayda pozuntusu');
+  set('banAdmin',ban.adminName||'Admin heyəti');set('banAdminRole',ban.adminRole||'Yetkili');set('banPlayer',ban.username||'Oyuncu');set('banRemaining',remaining);set('banStarted',date(ban.startedAt));set('banReason',ban.reason||'Qayda pozuntusu');
   screen.classList.add('active');multiplayer?.stop();UI.show('menu',false);UI.show('hud',false);UI.show('controls',false);
 }
 function accountMenu() {
@@ -365,7 +365,7 @@ async function boot() {
   $('btnBackMenu').onclick = () => { game.setMode('menu'); UI.show('btnContinue', Boolean(getToken())); };
   $('btnStart').onclick = async () => {
     if (!getToken()) { accountMenu(); return; }
-    if (game.finishCreator()) { await syncFromServer(game).catch((e) => UI.toast(e.message, 'err')); game.save(); multiplayer.start(); }
+    if (game.finishCreator()) { try { await syncFromServer(game); game.save(); multiplayer.start(); } catch(e) { if(e.data?.ban)showBanScreen(e.data.ban); else UI.toast(e.message,'err'); } }
   };
   $('inAge').oninput = (e) => { $('ageVal').textContent = e.target.value; };
   $('inJacket').onchange = (e) => { game.draft.look.jacket = e.target.checked; game.player.char.setLook(game.draft.look); };
