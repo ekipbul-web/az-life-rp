@@ -1,0 +1,133 @@
+const MAX_PLAYERS = 80;
+const STATE_INTERVAL_MS = 70;
+const CHAT_INTERVAL_MS = 900;
+const MAP = { minX: -140, maxX: 140, minZ: -152, maxZ: 140 };
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+const clamp = (v, min, max) => Math.max(min, Math.min(max, Number.isFinite(Number(v)) ? Number(v) : min));
+const clean = (v, max = 160) => String(v ?? "").replace(/[<>\u0000-\u001f]/g, "").trim().slice(0, max);
+const publicPlayer = p => ({ id:p.id, name:p.name, x:p.x, z:p.z, h:p.h, car:p.car, user:p.username, look:p.look, emote:p.emote });
+function claims(token) {
+  try { const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"); return JSON.parse(atob(part.padEnd(Math.ceil(part.length / 4) * 4, "="))); }
+  catch { return null; }
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === "/health") return json({ ok:true, service:"AZ Life RP Realtime Gateway", runtime:"cloudflare-durable-objects" });
+    if (url.pathname !== "/guest" && url.pathname !== "/ws") return json({ error:"Not found" },404);
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error:"WebSocket upgrade required" },426);
+    const serverId = String(url.searchParams.get("server") || "az1").toLowerCase();
+    if (!["az1","tr1"].includes(serverId)) return json({ error:"Server selection is invalid" },400);
+    const token = url.searchParams.get("token") || "";
+    if (!token || token.length > 4096) return json({ error:"Authentication required" },401);
+    const apiBase = serverId === "tr1" ? env.TR_API_URL : env.AZ_API_URL;
+    if (!apiBase) return json({ error:"Game API is not configured" },503);
+    let profile, admin, game;
+    try {
+      const headers = { Authorization:"Bearer " + token, "X-Game-Server":serverId };
+      const [p,a,g] = await Promise.all([
+        fetch(apiBase + "/api/profile",{headers}),
+        fetch(apiBase + "/api/admin/me",{headers}),
+        fetch(apiBase + "/api/profile/game-state",{headers})
+      ]);
+      if (!p.ok) return json({ error:"Session is invalid or expired" },p.status === 403 ? 403 : 401);
+      profile = await p.json();
+      admin = a.ok ? await a.json() : {isAdmin:false};
+      game = g.ok ? await g.json() : {state:null};
+    } catch { return json({ error:"Game API is temporarily unavailable" },503); }
+    const payload = claims(token);
+    if (!payload?.sub || payload.serverId !== serverId || payload.iss !== "az-life-rp") return json({error:"Invalid game session"},401);
+    const room = env.ROOM.get(env.ROOM.idFromName(serverId + ":baku-1"));
+    const headers = new Headers(request.headers);
+    headers.set("x-rp-server",serverId);
+    headers.set("x-rp-user-id",String(payload.sub));
+    headers.set("x-rp-username",String(payload.username || ""));
+    headers.set("x-rp-admin",admin.isAdmin ? "1" : "0");
+    headers.set("x-rp-profile",JSON.stringify(profile.profile || {}));
+    headers.set("x-rp-identity",JSON.stringify(profile.identity || game.identity || {}));
+    headers.set("x-rp-state",JSON.stringify(game.state || {}));
+    return room.fetch(new Request(request,{headers}));
+  }
+};
+
+export class Room {
+  constructor(ctx,env) { this.ctx=ctx; this.env=env; }
+  async fetch(request) {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({error:"WebSocket upgrade required"},426);
+    const sockets=this.ctx.getWebSockets();
+    if (sockets.length>=MAX_PLAYERS) return json({error:"Server is full"},503);
+    const accountId=request.headers.get("x-rp-user-id") || "", username=request.headers.get("x-rp-username") || "";
+    if (!accountId || !username) return json({error:"Authenticated player required"},401);
+    for (const socket of sockets) { const old=socket.deserializeAttachment() || {}; if(old.accountId===accountId) socket.close(4000,"Signed in elsewhere"); }
+    const pair=new WebSocketPair(), client=pair[0], server=pair[1];
+    const profile=JSON.parse(request.headers.get("x-rp-profile") || "{}");
+    const identity=JSON.parse(request.headers.get("x-rp-identity") || "{}");
+    const saved=JSON.parse(request.headers.get("x-rp-state") || "{}");
+    const pos=saved.pos || {};
+    const p={id:crypto.randomUUID(),accountId,username,serverId:request.headers.get("x-rp-server") || "az1",
+      name:username,x:clamp(pos.x,MAP.minX,MAP.maxX),z:clamp(pos.z,MAP.minZ,MAP.maxZ),h:clamp(pos.h,-12.57,12.57),
+      car:null,look:saved.look || {},emote:null,joined:false,lastState:0,lastChat:0,
+      fuel:clamp(profile.fuel ?? saved.fuelPct ?? 100,0,100),identity,admin:request.headers.get("x-rp-admin")==="1"};
+    if(Array.isArray(saved.cars) && saved.cars[0]) p.car={...saved.cars[0],speed:0,owned:true};
+    server.serializeAttachment(p);
+    this.ctx.acceptWebSocket(server);
+    return new Response(null,{status:101,webSocket:client});
+  }
+  peers(){return this.ctx.getWebSockets().map(ws=>({ws,p:ws.deserializeAttachment() || {}}));}
+  members(){return this.peers().filter(x=>x.p.joined);}
+  send(ws,data){try{ws.send(JSON.stringify(data));}catch{}}
+  broadcast(data,except=null){for(const {ws} of this.peers())if(ws!==except)this.send(ws,data);}
+  webSocketMessage(ws,raw){
+    const bytes=typeof raw==="string"?raw.length:raw.byteLength;
+    if(bytes>8192)return ws.close(1009,"Message too large");
+    let msg;try{msg=JSON.parse(typeof raw==="string"?raw:new TextDecoder().decode(raw));}catch{return;}
+    if(!msg || typeof msg.type!=="string")return;
+    const p=ws.deserializeAttachment() || {};
+    if(msg.type==="join"){
+      if(p.joined)return;
+      p.name=clean(msg.name,28)||p.username;
+      if(msg.look && typeof msg.look==="object")p.look=msg.look;
+      p.joined=true;ws.serializeAttachment(p);
+      this.send(ws,{type:"welcome",id:p.id,fuel:Math.round(p.fuel),identity:p.identity,admin:p.admin,world:null,
+        players:this.members().filter(x=>x.ws!==ws).map(x=>publicPlayer(x.p))});
+      this.broadcast({type:"join",player:publicPlayer(p)},ws);return;
+    }
+    if(!p.joined)return;
+    if(msg.type==="state"){
+      const now=Date.now();if(now-p.lastState<STATE_INTERVAL_MS)return;
+      const x=Number(msg.x),z=Number(msg.z),h=Number(msg.h);
+      if(!Number.isFinite(x)||!Number.isFinite(z)||!Number.isFinite(h)||x<MAP.minX||x>MAP.maxX||z<MAP.minZ||z>MAP.maxZ||Math.abs(h)>100)return;
+      const moved=Math.hypot(x-p.x,z-p.z),dt=p.lastState?Math.max(.05,(now-p.lastState)/1000):0;
+      const driving=msg.vehicle && ["modern","wedge","police_lambo","police_shelby","police_gtr"].includes(String(msg.vehicle.id));
+      if(dt && moved/dt>(driving?52:9)){this.send(ws,{type:"reset",x:p.x,z:p.z});return;}
+      p.x=x;p.z=z;p.h=h;p.lastState=now;
+      p.car=driving?{id:String(msg.vehicle.id),x,z,h,speed:clamp(msg.vehicle.speed,-12,45),owned:Boolean(msg.vehicle.owned)}:null;
+      ws.serializeAttachment(p);this.broadcast({type:"state",player:{id:p.id,x,z,h,car:p.car}},ws);return;
+    }
+    if(msg.type==="chat"){
+      const now=Date.now();if(now-p.lastChat<CHAT_INTERVAL_MS)return this.send(ws,{type:"error",message:"Çox sürətli yazırsan."});
+      p.lastChat=now;ws.serializeAttachment(p);
+      const text=clean(msg.text,160);if(!text)return;
+      if(text.startsWith("/"))return this.send(ws,{type:"error",message:"Bu komanda hələ realtime gateway-ə köçürülməyib."});
+      this.broadcast({type:"chat",id:p.id,name:p.name,text});return;
+    }
+    if(msg.type==="look"){
+      if(msg.look && typeof msg.look==="object")p.look=msg.look;ws.serializeAttachment(p);
+      this.broadcast({type:"look",id:p.id,look:p.look});return;
+    }
+    if(msg.type==="emote"){
+      if(!["wave","stop","sit","lie","hands","dance","smoke"].includes(msg.emote)||p.car)return;
+      p.emote=["wave","stop"].includes(msg.emote)?null:msg.emote;ws.serializeAttachment(p);
+      this.broadcast({type:"emote",id:p.id,emote:msg.emote});return;
+    }
+    if(msg.type==="voice_signal"){
+      const target=this.members().find(x=>x.p.id===String(msg.to || ""));
+      if(!target||Math.hypot(target.p.x-p.x,target.p.z-p.z)>40)return;
+      const signal=msg.signal;if(!signal||!["offer","answer","ice"].includes(signal.type)||JSON.stringify(signal).length>6000)return;
+      this.send(target.ws,{type:"voice_signal",from:p.id,signal});
+    }
+  }
+  webSocketClose(ws){const p=ws.deserializeAttachment() || {};if(p.joined)this.broadcast({type:"leave",id:p.id},ws);}
+  webSocketError(ws){try{ws.close(1011,"Socket error");}catch{}}
+}
