@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https: data:; connect-src 'self' https://api.azerplife.cc.cd https://tr-api.azerplife.cc.cd; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https: data:; connect-src 'self' https://forum-api.azerplife.cc.cd https://tr-forum-api.azerplife.cc.cd; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0a1220">
@@ -91,7 +91,7 @@ footer{border-top:1px solid var(--line);padding:32px 0;color:var(--muted)}.foot{
 async function status(id){
   const el=document.getElementById('st-'+id),name=id.toUpperCase().replace('1','#1');
   try{
-    const api=id==='tr1'?'https://tr-api.azerplife.cc.cd':'https://api.azerplife.cc.cd';
+    const api=id==='tr1'?'https://tr-forum-api.azerplife.cc.cd':'https://forum-api.azerplife.cc.cd';
     const r=await fetch(api+'/health',{headers:{'X-Game-Server':id},signal:AbortSignal.timeout(20000)});
     const d=await r.json();
     el.textContent=name+(d.ok?': 🟢 açık, '+d.online+' oyuncu çevrim içi':': 🔴 şu an kapalı');
@@ -109,7 +109,7 @@ async function load(server){
   for(const [id,path,key,empty] of [['ann','announcements','announcements','Henüz duyuru yok.'],['evt','events','events','Planlanmış etkinlik yok.']]){
     const box=document.getElementById(id);box.textContent='Yükleniyor…';
     try{
-      const r=await fetch((server==='tr1'?'https://tr-api.azerplife.cc.cd':'https://api.azerplife.cc.cd')+'/api/forum/'+path,{headers:{'X-Game-Server':server},signal:AbortSignal.timeout(20000)});
+      const r=await fetch((server==='tr1'?'https://tr-forum-api.azerplife.cc.cd':'https://forum-api.azerplife.cc.cd')+'/api/forum/'+path,{headers:{'X-Game-Server':server},signal:AbortSignal.timeout(20000)});
       if(!r.ok)throw new Error();
       const list=(await r.json())[key].slice(0,3);if(n!==seq)return;
       box.textContent=list.length?'':empty;
