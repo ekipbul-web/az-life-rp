@@ -60,16 +60,19 @@ jobs:
             local project_id="$1"
             local branch_id="$2"
             local label="$3"
+            local server_id="$4"
             local endpoint="https://console.neon.tech/api/v2/projects/$project_id/branches/$branch_id/functions/gameapi"
             local environment
             environment="$(jq -cn --arg secret "$TURNSTILE_SECRET_KEY" '{TURNSTILE_SECRET_KEY:$secret}')"
+            config="$(jq -cn --arg server_id "$server_id" '{SERVER_ID:$server_id}')"
 
             echo "Deploying $label..."
             curl --fail-with-body --silent --show-error -X POST "$endpoint/deployments" \
               -H "Authorization: Bearer $NEON_API_KEY" \
               -F "zip=@neon-functions/gameapi/gameapi-function.zip;type=application/zip" \
               -F "runtime=nodejs24" \
-              -F "environment=$environment"
+              -F "environment=$environment" \
+              -F "config=$config"
 
             for attempt in $(seq 1 36); do
               state="$(curl --fail-with-body --silent --show-error "$endpoint" \
@@ -89,5 +92,5 @@ jobs:
             return 1
           }
 
-          deploy_function "sparkling-firefly-11886960" "br-bitter-resonance-bh56txdp" "AZ#1"
-          deploy_function "sparkling-cherry-98606952" "br-snowy-mountain-bhzrf3ms" "TR#1"
+          deploy_function "sparkling-firefly-11886960" "br-bitter-resonance-bh56txdp" "AZ#1" "az1"
+          deploy_function "sparkling-cherry-98606952" "br-snowy-mountain-bhzrf3ms" "TR#1" "tr1"
