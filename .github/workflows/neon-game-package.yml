@@ -31,7 +31,7 @@ jobs:
         working-directory: neon-functions/gameapi
         run: |
           mkdir -p dist
-          ./node_modules/.bin/esbuild index.mjs --bundle --platform=node --target=node24 --format=esm \
+          ./node_modules/.bin/esbuild index.mjs --bundle --packages=bundle --platform=node --target=node24 --format=esm \
             --banner:js='import{createRequire as ___cr}from"module";import{fileURLToPath as ___f}from"url";import{dirname as ___d}from"path";const require=___cr(import.meta.url);const __filename=___f(import.meta.url);const __dirname=___d(__filename);' \
             --outfile=dist/index.mjs
       - name: Create deployable ZIP
