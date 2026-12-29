@@ -318,7 +318,6 @@ async function route(request) {
     const q=await pool.query('SELECT cash,skills,game_state FROM player_profiles WHERE player_id=$1',[id]);
     const row=q.rows[0],state=row.game_state||{},pos=state.pos;
     if(!pos||!Number.isFinite(Number(pos.x))||!Number.isFinite(Number(pos.z)))return json({error:'Oyun mövqeyi tapılmadı. Oyuna daxil olub yenidən cəhd et.'},409);
-    if(Array.isArray(state.cars)&&state.cars.length)return json({error:'İş yerində piyada olmalısan.'},409);
     const skills=row.skills||{},routeIndex=Number(skills.route?.[job]||0),spot=spec.stops?spec.stops[routeIndex%spec.stops.length]:[spec.x,spec.z];
     if(Math.hypot(Number(pos.x)-spot[0],Number(pos.z)-spot[1])>6)return json({error:spec.stops?'Növbəti dayanacağa yaxınlaş.':'İş yerinə yaxınlaş.'},409);
     const now=Date.now(),left=Math.ceil((spec.cooldown*1000-(now-Number(skills.lastAt||0)))/1000);
