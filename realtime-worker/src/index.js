@@ -171,7 +171,16 @@ export class Room {
       const text=clean(msg.text,160);if(!text)return;
       if(Date.now()<Number(p.mutedUntil||0))return this.send(ws,{type:"error",message:"Çat yazışman müvəqqəti məhdudlaşdırılıb."});
       if(text.startsWith("/")){
-        const [rawCommand,...args]=text.slice(1).split(/\\s+/),command=String(rawCommand||"").toLowerCase();
+        const [rawCommand,...args]=text.slice(1).trim().split(/\s+/),command=String(rawCommand||"").toLowerCase();
+        const rpText=clean(args.join(" "),140);
+        if(["me","do","try","b","s","low","ooc","roll"].includes(command)){
+          if(!rpText && command!=="roll")return this.send(ws,{type:"error",message:"RP əmri üçün mətn yaz."});
+          const kind=command==="me"?"me":command==="do"?"do":command==="try"?"try":command==="b"?"b":command==="s"?"s":command==="low"?"low":command==="ooc"?"ooc":"roll";
+          const ok=kind==="try"?Math.random()<0.5:undefined;
+          const roll=kind==="roll"?Math.floor(Math.random()*100)+1:undefined;
+          this.broadcast({type:"rp",id:p.id,name:p.name,kind,text:kind==="roll"?String(roll):rpText,ok,roll});
+          return;
+        }
         const actionMap={kick:"kick",freeze:"freeze",unfreeze:"unfreeze"};
         if(command==="announce"){
           if(!p.admin||!(p.permissions.includes("*")||p.permissions.includes("admin.announce")))return this.send(ws,{type:"error",message:"Elan vermək icazən yoxdur."});
