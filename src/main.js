@@ -156,6 +156,30 @@ function adminMenu() {
           await post('/api/admin/org-roles/assign',{username:username.value.trim(),faction:faction.value,rank:rank.value});
           UI.toast('Təşkilat təyinatı yeniləndi.','ok');
         }), 'btn primary'));
+        const applications=UI.h('div','admin-faction-applications');
+        applications.append(UI.txt('h3','','Gözləyən fraksiya müraciətləri'));
+        content.appendChild(applications);
+        const loadApplications=async()=>{
+          applications.innerHTML='';
+          try{
+            const data=await api('/api/factions/applications');
+            if(!data.applications?.length){applications.append(UI.txt('div','muted','Gözləyən müraciət yoxdur.'));return;}
+            for(const item of data.applications){
+              const card=UI.h('div','card admin-user-card');
+              card.append(UI.txt('b','',item.username+' · '+item.faction_key),UI.txt('div','muted',item.note||'Qeyd yoxdur.'));
+              card.append(button('Təsdiqlə',()=>run(async()=>{
+                await post('/api/factions/applications/'+item.id+'/review',{decision:'approve'});
+                UI.toast('Fraksiya müraciəti təsdiqləndi.','ok');await loadApplications();
+              }),'btn primary'));
+              card.append(button('Rədd et',()=>run(async()=>{
+                await post('/api/factions/applications/'+item.id+'/review',{decision:'reject'});
+                UI.toast('Fraksiya müraciəti rədd edildi.','ok');await loadApplications();
+              }),'btn'));
+              applications.appendChild(card);
+            }
+          }catch(error){applications.append(UI.txt('div','muted',error.message||'Müraciətlər yüklənmədi.'));}
+        };
+        await loadApplications();
       };
       const renderReports = async () => {
         section('Şikayətlər', 'Oyunçuların göndərdiyi şikayətləri nəzərdən keçir.');
