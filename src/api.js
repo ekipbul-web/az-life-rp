@@ -34,7 +34,7 @@ export async function api(path, options = {}) {
   } finally { clearTimeout(timer); }
   const data = await response.json().catch(() => ({}));
   if (response.status === 401 && token && onUnauthorized) onUnauthorized();
-  if (!response.ok) throw Object.assign(new Error(data.error || 'Server xətası: ' + response.status), { status: response.status });
+  if (!response.ok) throw Object.assign(new Error(data.error || 'Server xətası: ' + response.status), { status: response.status, data });
   return data;
 }
 export const post = (path, body = {}) => api(path, { method: 'POST', body: JSON.stringify(body) });
