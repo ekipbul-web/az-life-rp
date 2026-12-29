@@ -144,6 +144,55 @@ async function route(request) {
       const f = m.rows[0];
       return json({ profile: profilePayload(p.rows[0]), identity: { faction: f?.faction_key || null, rank: f?.rank_key || null, onDuty: Boolean(f?.on_duty), uniform: f?.on_duty && ['police','ems','news'].includes(f.faction_key) ? f.faction_key : null } });
     }
+    if (path === '/api/profile/game-state' && method === 'GET') {
+      await ensureProfile(id);
+      const [p, identityRows] = await Promise.all([
+        pool.query('SELECT game_state,' + PROFILE_COLS + ' FROM player_profiles WHERE player_id=$1', [id]),
+        pool.query('SELECT faction_key,rank_key,on_duty FROM faction_members WHERE player_id=$1', [id])
+      ]);
+      const row = p.rows[0], faction = identityRows.rows[0];
+      const profile = profilePayload(row);
+      const identity = { faction: faction?.faction_key || null, rank: faction?.rank_key || null, onDuty: Boolean(faction?.on_duty),
+        uniform: faction?.on_duty && ['police','ems','news'].includes(faction.faction_key) ? faction.faction_key : null };
+      const saved = row.game_state;
+      if (!saved) return json({ state: null, profile, identity });
+      const car = Array.isArray(saved.cars) ? saved.cars[0] : null;
+      const selected = profile.ownedVehicles.includes(profile.selectedVehicle) ? profile.selectedVehicle : profile.ownedVehicles[0];
+      return json({ state: { ...saved, cash: profile.cash, bank: profile.bank, job: profile.job, home: profile.home,
+        license: profile.license, ownedVehicles: profile.ownedVehicles, selectedVehicle: profile.selectedVehicle, fuelPct: profile.fuel,
+        look: { ...(saved.look || {}), uniform: identity.uniform },
+        cars: selected ? [{ id: selected, x: Number(car?.x) || 0, z: Number(car?.z) || 0, h: Number(car?.h) || 0, fuel: profile.fuel / 100 }] : [] },
+        profile, identity });
+    }
+    if (path === '/api/profile/game-state' && method === 'PATCH') {
+      const body = await readBody(request), state = body.state;
+      if (!state || typeof state !== 'object' || Array.isArray(state) || JSON.stringify(state).length > 24000)
+        return json({ error: 'Oyun yaddaşı düzgün deyil və ya çox böyükdür.' }, 400);
+      const ident = await pool.query('SELECT faction_key,on_duty FROM faction_members WHERE player_id=$1', [id]);
+      const fm = ident.rows[0], uniform = fm?.on_duty && ['police','ems','news'].includes(fm.faction_key) ? fm.faction_key : null;
+      const safeNum = (v, fallback, min, max) => Math.max(min, Math.min(max, Number.isFinite(Number(v)) ? Number(v) : fallback));
+      const pos = state.pos && typeof state.pos === 'object' ? { x:safeNum(state.pos.x,0,-140,140), z:safeNum(state.pos.z,0,-152,140), h:safeNum(state.pos.h,0,-12.57,12.57) } : null;
+      const rawCar = Array.isArray(state.cars) ? state.cars[0] : null;
+      const safe = {
+        name:String(state.name || '').replace(/[^\\p{L}\\p{M}\\s'-]/gu,'').trim().slice(0,30),
+        surname:String(state.surname || '').replace(/[^\\p{L}\\p{M}\\s'-]/gu,'').trim().slice(0,30),
+        age:Math.trunc(safeNum(state.age,25,18,65)),
+        look:{ gender:state.look?.gender === 'female' ? 'female':'male', skin:Math.trunc(safeNum(state.look?.skin,0,0,3)),
+          hair:Math.trunc(safeNum(state.look?.hair,0,0,3)), shirt:/^#[0-9a-f]{6}$/i.test(state.look?.shirt || '') ? state.look.shirt:'#1e3a8a',
+          pants:/^#[0-9a-f]{6}$/i.test(state.look?.pants || '') ? state.look.pants:'#1f2937', jacket:Boolean(state.look?.jacket),
+          uniform, hairStyle:['short','ponytail','bob','long','bun'].includes(state.look?.hairStyle) ? state.look.hairStyle:'short' },
+        hour:safeNum(state.hour,9,0,24),
+        stats:{ rides:Math.trunc(safeNum(state.stats?.rides,0,0,100000)), parcels:Math.trunc(safeNum(state.stats?.parcels,0,0,100000)), earned:safeNum(state.stats?.earned,0,0,100000000) },
+        fin:String(state.fin || '').replace(/[^A-Z0-9]/gi,'').slice(0,12), created:safeNum(state.created,Date.now(),0,Date.now()), pos,
+        cars:rawCar ? [{ id:String(rawCar.id || '').slice(0,24), x:safeNum(rawCar.x,0,-140,140), z:safeNum(rawCar.z,0,-152,140), h:safeNum(rawCar.h,0,-12.57,12.57) }] : []
+      };
+      const fuel = state.fuelPct === undefined ? null : Math.round(safeNum(state.fuelPct,100,0,100));
+      await ensureProfile(id);
+      const q = await pool.query(`UPDATE player_profiles SET game_state=$2::jsonb,
+        fuel=LEAST(fuel,COALESCE($3::int,fuel)),updated_at=NOW() WHERE player_id=$1 RETURNING ${PROFILE_COLS}`,
+        [id,JSON.stringify(safe),fuel]);
+      return json({ ok:true, savedAt:new Date().toISOString(), profile:profilePayload(q.rows[0]) });
+    }
     if (path === '/api/profile/daily-reward' && method === 'GET') {
       await ensureProfile(id);
       const q = await pool.query('SELECT daily_streak,(last_daily_claim_at::date=CURRENT_DATE) AS claimed_today,(last_daily_claim_at::date=CURRENT_DATE-1) AS can_continue FROM player_profiles WHERE player_id=$1', [id]);
