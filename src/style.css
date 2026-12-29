@@ -174,3 +174,28 @@ input, textarea { font:inherit; color:#fff; background:rgba(255,255,255,.08); bo
 .ban-actions{display:flex;justify-content:center;gap:12px;flex-wrap:wrap}.ban-actions button{touch-action:manipulation;border:0;border-radius:2px;padding:13px 26px;font-size:clamp(14px,2vw,19px);font-weight:500;min-width:190px;color:#171717;background:#f5f5f5}.ban-actions #banAppeal{background:#ffd45b}
 @media(max-width:560px){.ban-content{padding:18px 12px}.ban-grid{gap:24px 8px}.ban-actions button{min-width:145px;padding:12px 15px}.ban-content h1{margin-bottom:24px}}
 @media(max-height:520px){.ban-screen.active{align-items:flex-start}.ban-content h1{margin-bottom:16px}.ban-grid{gap:14px 8px}.ban-reason{margin:18px auto 20px}}
+
+
+/* Landscape launch layout: keep the progress and copy in normal flow. */
+@media (orientation:landscape) and (max-height:700px) {
+  .launch-screen { justify-content:center; gap:1.2vh; padding:2vh 4vw max(2vh,env(safe-area-inset-bottom)); }
+  .launch-halo { width:min(68vh,420px); }
+  .launch-screen .brand-emblem { width:min(38vw,320px); padding:.45em .65em .55em; border-radius:20px; }
+  .launch-screen .brand-crown { font-size:clamp(23px,5vh,38px); }
+  .launch-screen .brand-az { font-size:clamp(54px,17vh,112px); }
+  .launch-screen .brand-life { font-size:clamp(21px,5vh,37px); }
+  .launch-screen .brand-stripe { margin-top:6px; }
+  .launch-screen .launch-copy { margin:0; gap:3px; }
+  .launch-screen .launch-copy strong { font-size:clamp(11px,2.4vh,16px); letter-spacing:.14em; }
+  .launch-screen .launch-copy span { font-size:clamp(10px,2vh,13px); }
+  .launch-screen .launch-progress { position:relative; bottom:auto; width:min(56vw,520px); margin-top:.5vh; gap:6px; }
+  .launch-screen .launch-version { position:relative; bottom:auto; margin-top:.2vh; font-size:8px; }
+}
+@media (max-height:420px) {
+  .launch-screen { gap:.7vh; }
+  .launch-screen .brand-emblem { width:min(34vw,250px); padding:.3em .5em; }
+  .launch-screen .brand-az { font-size:clamp(46px,14vh,78px); }
+  .launch-screen .brand-crown { font-size:clamp(19px,4vh,29px); }
+  .launch-screen .brand-life { font-size:clamp(18px,4vh,28px); }
+  .launch-screen .launch-progress { margin-top:0; }
+}
