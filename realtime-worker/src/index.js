@@ -62,6 +62,7 @@ export default {
     headers.set("x-rp-user-id",String(payload.sub));
     headers.set("x-rp-username",String(payload.username || ""));
     headers.set("x-rp-admin",admin.isAdmin ? "1" : "0");
+    headers.set("x-rp-admin-role",String(admin.role||"player"));
     headers.set("x-rp-permissions",JSON.stringify(admin.permissions || []));
     headers.set("x-rp-token",token);
     headers.set("x-rp-profile",JSON.stringify(profile.profile || {}));
@@ -92,8 +93,9 @@ export class Room {
       car:null,look:saved.look || {},emote:null,joined:false,lastState:0,lastChat:0,
       fuel:clamp(profile.fuel ?? saved.fuelPct ?? 100,0,100),identity,admin:request.headers.get("x-rp-admin")==="1",
       mutedUntil:profile.moderation?.mutedUntil?new Date(profile.moderation.mutedUntil).getTime():0,
+      adminRole:request.headers.get("x-rp-admin-role")||"player",
       permissions:JSON.parse(request.headers.get("x-rp-permissions")||"[]"),token:request.headers.get("x-rp-token")||"",lastAuthCheck:Date.now(),
-      frozen:false,mutedUntil:0};
+      frozen:false};
     if(Array.isArray(saved.cars) && saved.cars[0]) p.car={...saved.cars[0],speed:0,owned:true};
     server.serializeAttachment(p);
     this.ctx.acceptWebSocket(server);
@@ -135,6 +137,9 @@ export class Room {
       const targetName=clean(msg.username,24).toLowerCase(),target=this.members().find(x=>x.p.username.toLowerCase()===targetName);
       if(!target)return this.send(ws,{type:"error",message:"Oyunçu hazırda serverdə deyil."});
       if(target.p.accountId===p.accountId)return this.send(ws,{type:"error",message:"Özünə bu əmri tətbiq edə bilməzsən."});
+      const ranks=["Project Management","Curator of the Project","Deputy Curator of the Project","Technical Administrator","Chief Administrator","Deputy Chief Administrator","Senior Administrator","Server Administrator","Junior Administrator","Admin Assistent"];
+      const actorRank=ranks.indexOf(p.adminRole),targetRank=ranks.indexOf(target.p.adminRole||"player");
+      if(targetRank>=0 && (actorRank<0 || actorRank>=targetRank))return this.send(ws,{type:"error",message:"Bu rütbədəki adminə müdaxilə edə bilməzsən."});
       if(action==="kick"){this.send(target.ws,{type:"admin",action:"kick",message:"Administrator tərəfindən serverdən çıxarıldın."});target.ws.close(4001,"Kicked");return;}
       if(action==="freeze"||action==="unfreeze"){target.p.frozen=action==="freeze";target.ws.serializeAttachment(target.p);this.send(target.ws,{type:"admin",action,message:action==="freeze"?"Hərəkətin donduruldu.":"Hərəkət məhdudiyyəti götürüldü."});return;}
       if(action==="mute"){target.p.mutedUntil=Date.now()+Math.max(1,Math.min(1440,Number(msg.minutes)||10))*60000;target.ws.serializeAttachment(target.p);this.send(target.ws,{type:"admin",action,message:"Səsli/çat yazışma məhdudiyyəti tətbiq edildi."});return;}
