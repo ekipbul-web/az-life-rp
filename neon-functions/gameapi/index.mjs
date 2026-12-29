@@ -94,7 +94,7 @@ async function ensureProfile(id) {
 }
 async function route(request) {
   const url = new URL(request.url);
-  const path = url.pathname.replace(/\\/+$/, '') || '/';
+  const path = url.pathname.replace(/\/+$/, '') || '/';
   const method = request.method.toUpperCase();
   if (method === 'GET' && path === '/health') {
     try {
