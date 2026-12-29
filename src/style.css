@@ -166,10 +166,11 @@ input, textarea { font:inherit; color:#fff; background:rgba(255,255,255,.08); bo
   #modalPanel:has(.admin-content) { width:98vw; max-height:96vh; }
 }
 
-.ban-screen{position:fixed;inset:0;z-index:99999;display:none;overflow:auto;color:#fff;background:linear-gradient(125deg,rgba(160,31,24,.96),rgba(104,16,20,.97))}
-.ban-screen.active{display:flex;align-items:center;justify-content:center}.ban-shade{position:absolute;inset:0;background:linear-gradient(58deg,transparent 0 28%,rgba(255,255,255,.055) 28% 43%,transparent 43% 66%,rgba(0,0,0,.08) 66%)}
-.ban-content{position:relative;width:min(900px,96vw);padding:18px 20px 22px;text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.2)}.ban-content h1{font-size:clamp(30px,5vw,54px);font-weight:400;margin:0 0 34px}
+.ban-screen{position:fixed;inset:0;z-index:99999;display:none;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;color:#fff;background:linear-gradient(125deg,rgba(160,31,24,.96),rgba(104,16,20,.97));padding: max(12px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
+.ban-screen.active{display:flex;align-items:center;justify-content:center}.ban-shade{position:fixed;inset:0;pointer-events:none;background:linear-gradient(58deg,transparent 0 28%,rgba(255,255,255,.055) 28% 43%,transparent 43% 66%,rgba(0,0,0,.08) 66%)}
+.ban-content{position:relative;flex:0 0 auto;width:min(900px,96vw);margin:auto;padding:18px 20px 22px;text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.2);touch-action:pan-y}.ban-content h1{font-size:clamp(30px,5vw,54px);font-weight:400;margin:0 0 34px}
 .ban-grid{display:grid;grid-template-columns:1fr 1fr;gap:38px 22px}.ban-grid>div,.ban-reason{display:flex;flex-direction:column;align-items:center;gap:5px}.ban-grid strong{font-size:clamp(21px,3vw,34px);font-weight:500}
 .ban-grid span,.ban-reason span{font-size:clamp(14px,2vw,20px);opacity:.72}.ban-reason{margin:34px auto 40px;max-width:620px}.ban-reason strong{font-size:clamp(19px,2.8vw,30px);font-weight:500;overflow-wrap:anywhere}
-.ban-actions{display:flex;justify-content:center;gap:12px;flex-wrap:wrap}.ban-actions button{border:0;border-radius:2px;padding:13px 26px;font-size:clamp(14px,2vw,19px);font-weight:500;min-width:190px;color:#171717;background:#f5f5f5}.ban-actions #banAppeal{background:#ffd45b}
+.ban-actions{display:flex;justify-content:center;gap:12px;flex-wrap:wrap}.ban-actions button{touch-action:manipulation;border:0;border-radius:2px;padding:13px 26px;font-size:clamp(14px,2vw,19px);font-weight:500;min-width:190px;color:#171717;background:#f5f5f5}.ban-actions #banAppeal{background:#ffd45b}
 @media(max-width:560px){.ban-content{padding:18px 12px}.ban-grid{gap:24px 8px}.ban-actions button{min-width:145px;padding:12px 15px}.ban-content h1{margin-bottom:24px}}
+@media(max-height:520px){.ban-screen.active{align-items:flex-start}.ban-content h1{margin-bottom:16px}.ban-grid{gap:14px 8px}.ban-reason{margin:18px auto 20px}}
