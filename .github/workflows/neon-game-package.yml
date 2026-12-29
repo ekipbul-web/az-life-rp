@@ -63,8 +63,16 @@ jobs:
             local server_id="$4"
             local endpoint="https://console.neon.tech/api/v2/projects/$project_id/branches/$branch_id/functions/gameapi"
             local environment
-            environment="$(jq -cn --arg secret "$TURNSTILE_SECRET_KEY" '{TURNSTILE_SECRET_KEY:$secret}')"
-            config="$(jq -cn --arg server_id "$server_id" '{SERVER_ID:$server_id}')"
+            local config
+            local state
+            local jwt_secret=""
+            state="$(curl --fail-with-body --silent --show-error "$endpoint" -H "Authorization: Bearer $NEON_API_KEY")"
+            if [ "$(echo "$state" | jq -r '(.data.current_deployment.status // .current_deployment.status // "unknown")')" != "completed" ] || [ "$(echo "$state" | jq -r '((.data.current_deployment.secrets // .current_deployment.secrets // []) | index("JWT_SECRET") != null)')" != "true" ]; then
+              jwt_secret="$(openssl rand -hex 48)"
+              echo "$label: initializing missing JWT_SECRET."
+            fi
+            environment="$(jq -cn --arg secret "$TURNSTILE_SECRET_KEY" --arg jwt "$jwt_secret" '{TURNSTILE_SECRET_KEY:$secret} + (if $jwt != "" then {JWT_SECRET:$jwt} else {} end)')"
+            config="$(jq -cn --arg server_id "$server_id" --arg origins "https://azerplife.cc.cd,https://www.azerplife.cc.cd,https://forum.azerplife.cc.cd,capacitor://localhost" '{SERVER_ID:$server_id,ALLOWED_ORIGINS:$origins}')"
 
             echo "Deploying $label..."
             curl --fail-with-body --silent --show-error -X POST "$endpoint/deployments" \
