@@ -76,10 +76,6 @@ jobs:
             current_status="$(echo "$deployment" | jq -r '.status // "unknown"')"
             current_server="$(echo "$deployment" | jq -r '.config.SERVER_ID // ""')"
             echo "$label current deployment status: $current_status"
-            if [ "$current_status" = "completed" ] && [ "$current_server" = "$server_id" ]; then
-              echo "$label already deployed and configured; skipping."
-              return 0
-            fi
             if [ "$current_status" != "completed" ] || [ "$(echo "$deployment" | jq -r '(.secrets // [] | index("JWT_SECRET") != null)')" != "true" ]; then
               jwt_secret="$(openssl rand -hex 48)"
               echo "$label: initializing missing JWT_SECRET."
@@ -114,5 +110,6 @@ jobs:
             return 1
           }
 
-          # AZ#1 is already live; deploy TR#1 only to avoid rotating AZ#1 sessions.
+          # Deploy both independent server functions. Existing JWT_SECRET is preserved when present.
+          deploy_function "sparkling-firefly-11886960" "br-bitter-resonance-bh56txdp" "AZ#1" "az1"
           deploy_function "sparkling-cherry-98606952" "br-snowy-mountain-bhzrf3ms" "TR#1" "tr1"
