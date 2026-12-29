@@ -272,7 +272,13 @@ async function route(request) {
       }
       return json({profile:profilePayload(q.rows[0])});
     }
-    if (path === '/api/friends' && method === 'GET') {
+    return json({ error: 'Belə profil API ünvanı yoxdur.' }, 404);
+  }
+
+  if (path === '/api/friends' || path.startsWith('/api/friends/')) {
+    const a=await auth(request); if(a.error) return a.error;
+    const id=a.player.id;
+    if(path==='/api/friends' && method==='GET') {
       const [friends,incoming]=await Promise.all([
         pool.query(`SELECT p.username FROM player_friends f JOIN players p ON p.id=CASE WHEN f.requester_id=$1 THEN f.addressee_id ELSE f.requester_id END
           WHERE (f.requester_id=$1 OR f.addressee_id=$1) AND f.status='accepted' ORDER BY p.username`,[id]),
@@ -280,7 +286,7 @@ async function route(request) {
       ]);
       return json({friends:friends.rows.map(x=>x.username),incoming:incoming.rows.map(x=>x.username)});
     }
-    if (path === '/api/friends/request' && method === 'POST') {
+    if(path==='/api/friends/request' && method==='POST') {
       const body=await readBody(request), username=String(body.username||'').trim();
       if(!/^[A-Za-z0-9_]{3,24}$/.test(username)||username.toLowerCase()===String(a.player.username).toLowerCase()) return json({error:'Düzgün dost istifadəçi adı yazın.'},400);
       const target=await pool.query('SELECT id FROM players WHERE lower(username)=lower($1)',[username]);
@@ -291,14 +297,14 @@ async function route(request) {
       await pool.query('INSERT INTO player_friends(requester_id,addressee_id) VALUES($1,$2)',[id,tid]);
       return json({ok:true,message:'Dostluq sorğusu göndərildi.'},201);
     }
-    if (path === '/api/friends/accept' && method === 'POST') {
+    if(path==='/api/friends/accept' && method==='POST') {
       const body=await readBody(request), username=String(body.username||'').trim();
       const q=await pool.query(`UPDATE player_friends f SET status='accepted' FROM players p
         WHERE f.requester_id=p.id AND f.addressee_id=$1 AND lower(p.username)=lower($2) AND f.status='pending' RETURNING f.requester_id`,[id,username]);
       if(!q.rowCount) return json({error:'Gözləyən dostluq sorğusu tapılmadı.'},404);
       return json({ok:true,message:'Artıq dostsunuz.'});
     }
-    return json({ error: 'Belə profil API ünvanı yoxdur.' }, 404);
+    return json({error:'Belə dost API ünvanı yoxdur.'},404);
   }
   return json({ error: 'Belə API ünvanı yoxdur.' }, 404);
 }
