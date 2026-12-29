@@ -85,7 +85,7 @@ jobs:
             config="$(jq -cn --arg server_id "$server_id" --arg origins "https://azerplife.cc.cd,https://www.azerplife.cc.cd,https://forum.azerplife.cc.cd,capacitor://localhost" '{SERVER_ID:$server_id,ALLOWED_ORIGINS:$origins}')"
 
             echo "Deploying $label..."
-            curl --connect-timeout 15 --max-time 240 --fail-with-body --silent --show-error -X POST "$endpoint/deployments" \
+            curl --connect-timeout 10 --max-time 60 --fail-with-body --silent --show-error -X POST "$endpoint/deployments" \
               -H "Authorization: Bearer $NEON_API_KEY" \
               -F "zip=@neon-functions/gameapi/gameapi-function.zip;type=application/zip" \
               -F "runtime=nodejs24" \
