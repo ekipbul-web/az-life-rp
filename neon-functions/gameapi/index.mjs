@@ -276,6 +276,8 @@ async function route(request) {
   }
 
 
+  const a = await auth(request); if (a.error) return a.error;
+  const id = a.player.id;
   const gameFactions = {
     police:{name:'LSPD · Bakı Polisi',job:'Polis',icon:'🚔',description:'Şəhər patrulu və ictimai təhlükəsizlik.'},
     ems:{name:'EMS / Təcili yardım',job:'Həkim',icon:'🚑',description:'Tibbi yardım və xəstəxana çağırışları.'},
