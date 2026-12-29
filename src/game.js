@@ -456,7 +456,7 @@ export class Game {
 
   playUpdate(dt) {
     const S = this.S, p = this.player, w = this.world;
-    const blocked = UI.modalOpen() || this.chatOpen;
+    const blocked = UI.modalOpen() || this.chatOpen || !!this.adminFrozen;
     // taps
     for (const k of ['interact', 'enter', 'emote', 'chat', 'phone', 'horn', 'back']) {
       if (!consume(k)) continue;
@@ -476,7 +476,11 @@ export class Game {
     this.cam.yaw -= input.look.dx * sens; this.cam.pitch = clamp(this.cam.pitch - input.look.dy * sens * 0.8, 0.05, 1.25);
     input.look.dx = input.look.dy = 0;
 
-    if (!p.car) this.updateFoot(dt, inp); else this.updateDriving(dt, inp);
+    if (this.adminFrozen) {
+      p.speed = 0;
+      if (p.car) { p.car.speed = 0; p.char.root.position.copy(p.car.pos); engine(true, 0, 0); }
+      else { p.char.locomote(0); p.char.update(dt); engine(false, 0, 0); }
+    } else if (!p.car) this.updateFoot(dt, inp); else this.updateDriving(dt, inp);
     this.updateNeeds(dt);
     this.updateMission(dt); this.updateFactionMission(dt);
     this.updateProximity();
