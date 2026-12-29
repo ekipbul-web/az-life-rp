@@ -14,8 +14,12 @@ pool.on('error', (error) => console.error('Postgres pool error:', error?.message
 
 const JWT_SECRET = process.env.JWT_SECRET || '';
 const SERVER_ID = String(process.env.SERVER_ID || 'az1').toLowerCase();
-const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://azerplife.cc.cd,https://www.azerplife.cc.cd,https://forum.azerplife.cc.cd,capacitor://localhost')
-  .split(',').map((x) => x.trim()).filter(Boolean);
+// Capacitor Android WebView normally sends Origin: https://localhost.
+const ALLOWED_ORIGINS = [...new Set([
+  ...(process.env.ALLOWED_ORIGINS || 'https://azerplife.cc.cd,https://www.azerplife.cc.cd,https://forum.azerplife.cc.cd').split(',').map((x) => x.trim()).filter(Boolean),
+  'capacitor://localhost',
+  'https://localhost'
+])];
 const TURNSTILE_HOSTNAMES = (process.env.TURNSTILE_HOSTNAMES || 'azerplife.cc.cd,www.azerplife.cc.cd,forum.azerplife.cc.cd')
   .split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
