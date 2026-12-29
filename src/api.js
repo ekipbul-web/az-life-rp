@@ -1,7 +1,10 @@
-// Bütün client ↔ server əlaqəsi bir yerdən keçir (əvvəl URL 3 faylda sərt yazılmışdı).
-const DEFAULT_API = 'https://az-life-rp-api.onrender.com';
-export const API_URL = String(import.meta.env.VITE_RP_API_URL || DEFAULT_API).replace(/\/$/, '');
-export const WS_URL = String(import.meta.env.VITE_RP_WS_URL || API_URL.replace(/^http/, 'ws') + '/guest');
+// Bütün HTTP API əlaqəsi seçilmiş oyun serverinə görə bu moduldan idarə olunur.
+const API_URLS = {
+  az1: String(import.meta.env.VITE_RP_API_AZ1_URL || 'https://api.azerplife.cc.cd').replace(/\\/$/, ''),
+  tr1: String(import.meta.env.VITE_RP_API_TR1_URL || 'https://tr-api.azerplife.cc.cd').replace(/\\/$/, '')
+};
+export const API_URL = API_URLS.az1;
+export const getApiUrl = () => API_URLS[getServer()];
 
 const SERVER_KEY = 'azrp_selected_server';
 export const getServer = () => (localStorage.getItem(SERVER_KEY) === 'tr1' ? 'tr1' : 'az1');
@@ -19,7 +22,7 @@ export async function api(path, options = {}) {
   const timer = setTimeout(() => controller.abort(), 20000);
   let response;
   try {
-    response = await fetch(API_URL + path, {
+    response = await fetch(getApiUrl() + path, {
       ...options, signal: controller.signal,
       headers: { 'Content-Type': 'application/json', 'X-Game-Server': getServer(), ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(options.headers || {}) }
     });
