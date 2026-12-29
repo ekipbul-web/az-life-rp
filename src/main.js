@@ -8,7 +8,7 @@ import { initAudio } from './audio.js';
 import { Game, defaultState } from './game.js';
 import * as UI from './ui.js';
 import { Multiplayer } from './multiplayer.js';
-import { api, post, getServer, setServer, getToken, setToken, setUnauthorizedHandler } from './api.js';
+import { api, post, getServer, setServer, getToken, setToken, setUnauthorizedHandler, WS_URL } from './api.js';
 import { applyProfile } from './rp.js';
 import { setLocale, observeLocale } from './locale.js';
 import { CAR_SPECS } from './vehicles.js';
@@ -42,7 +42,7 @@ async function refreshAdminButton() {
   catch { button.classList.add('hidden'); }
 }
 
-function adminMenu() {
+function adminMenu(multiplayerClient) {
   UI.openModal('🛡️ AZ LIFE RP · CONTROL CENTER', async (body) => {
     const status = UI.txt('div', 'muted', 'Admin hesabı və icazələr yoxlanılır…');
     body.appendChild(status);
@@ -132,8 +132,10 @@ function adminMenu() {
             if (selected === 'mute') payload.minutes = Number(minutes.value);
             if (selected === 'ban') { payload.days = Number(days.value); payload.reason = reason.value.trim(); }
           }
-          const result = await post('/api/admin/moderate', payload);
-          UI.toast(result.message, 'ok'); await renderModeration();
+          let result;
+          if(['kick','freeze','unfreeze','announce'].includes(selected)){if(!multiplayerClient?.sendAdminAction(payload))throw new Error('Multiplayer serverə qoşulu deyilsən.');UI.toast('Əmr realtime serverə göndərildi.','ok');}
+          else{result=await post('/api/admin/moderate',payload);if(multiplayerClient?.connected)multiplayerClient.sendAdminAction({...payload,ban:result.ban||null});UI.toast(result.message,'ok');}
+          await renderModeration();
         }), 'btn primary');
         action.onchange = () => {
           const needsTarget = action.value !== 'announce';
@@ -232,6 +234,23 @@ function serverMenu() {
   });
 }
 
+function showBanScreen(ban = {}) {
+  let screen=document.getElementById('banScreen');
+  if(!screen){screen=document.createElement('section');screen.id='banScreen';screen.className='ban-screen';
+    screen.innerHTML=`<div class="ban-shade"></div><div class="ban-content"><h1>Yasaklandınız</h1><div class="ban-grid">
+    <div><strong id="banAdmin">Admin</strong><span>Yetkili</span></div><div><strong id="banPlayer">Oyuncu</strong><span>Oyuncu</span></div>
+    <div><strong id="banRemaining">—</strong><span>cezanın bitmesine kalan süre</span></div><div><strong id="banStarted">—</strong><span>yürürlüğe girdi</span></div></div>
+    <div class="ban-reason"><strong id="banReason">—</strong><span>sebep</span></div><div class="ban-actions"><button id="banAppeal">Nasıl itiraz edilir? ↗</button><button id="banExit">Oyunu kapat</button></div></div>`;
+    document.body.appendChild(screen);
+    screen.querySelector('#banAppeal').onclick=()=>window.open('https://forum.azerplife.cc.cd/','_blank','noopener');
+    screen.querySelector('#banExit').onclick=()=>{try{window.Capacitor?.Plugins?.App?.exitApp?.()}catch{}window.close();setTimeout(()=>{location.href='about:blank'},250)};
+  }
+  const set=(id,value)=>{const el=screen.querySelector('#'+id);if(el)el.textContent=String(value??'—')};
+  const date=v=>v?new Date(v).toLocaleString('tr-TR'):'—',ms=Number(ban.remainingMs);
+  const remaining=ban.permanent?'Süresiz':!Number.isFinite(ms)?'—':[Math.floor(ms/86400000)+' gün',Math.floor(ms%86400000/3600000)+' saat',Math.floor(ms%3600000/60000)+' dakika'].join(' ');
+  set('banAdmin',ban.adminName||'Admin heyəti');set('banPlayer',ban.username||'Oyuncu');set('banRemaining',remaining);set('banStarted',date(ban.startedAt));set('banReason',ban.reason||'Qayda pozuntusu');
+  screen.classList.add('active');multiplayer?.stop();UI.show('menu',false);UI.show('hud',false);UI.show('controls',false);
+}
 function accountMenu() {
   UI.openModal('AZ Life RP hesabı', (body) => {
     body.appendChild(UI.h('div', 'muted', 'Hesab yarat və ya mövcud hesabına daxil ol.'));
@@ -244,7 +263,7 @@ function accountMenu() {
         const d = await post('/api/auth/' + mode, { username: username.value.trim(), password: password.value });
         setToken(d.token); UI.closeModal(); UI.toast('Hesaba uğurla daxil oldun: ' + d.player.username, 'ok');
         UI.show('btnContinue', true); UI.show('btnNew', true); refreshAdminButton();
-      } catch (e) { status.textContent = e.message; UI.toast(e.message, 'err'); } finally { button.disabled = false; }
+      } catch (e) { if(e.data?.ban) showBanScreen(e.data.ban); else {status.textContent=e.message;UI.toast(e.message,'err');} } finally { button.disabled = false; }
     };
     const login = UI.h('button', 'btn primary', 'Daxil ol'); login.onclick = () => run('login', login);
     const register = UI.h('button', 'btn', 'Qeydiyyat'); register.onclick = () => run('register', register);
@@ -318,10 +337,11 @@ async function boot() {
   $('loadBar').style.width = '100%';
 
   const goMenu = () => { UI.show('loading', false); game.setMode('menu'); UI.show('btnContinue', Boolean(getToken())); };
-  setTimeout(goMenu, 250);
+  if(getToken())api('/api/profile').then(()=>setTimeout(goMenu,250)).catch(e=>{if(e.data?.ban)showBanScreen(e.data.ban);else setTimeout(goMenu,250)});else setTimeout(goMenu,250);
+  window.addEventListener('rp:ban',e=>showBanScreen(e.detail||{}));
 
   $('btnAccount').onclick = accountMenu;
-  $('btnAdmin').onclick = adminMenu;
+  $('btnAdmin').onclick = () => adminMenu(multiplayer);
   refreshAdminButton();
   $('btnServer').onclick = serverMenu;
   $('btnServer').textContent = '🌐 ' + (getServer() === 'az1' ? 'AZ#1' : 'TR#1');
@@ -337,7 +357,7 @@ async function boot() {
       else { game.openCreator(); return; }
       await syncFromServer(game).catch((e) => UI.toast(e.message, 'err'));
       multiplayer.start();
-    } catch (e) { UI.toast(e.message, 'err'); } finally { button.disabled = false; }
+    } catch (e) { if(e.data?.ban)showBanScreen(e.data.ban);else UI.toast(e.message,'err'); } finally { button.disabled = false; }
   };
   $('btnNew').onclick = () => { if (!getToken()) { accountMenu(); return; } initAudio(); game.openCreator(); };
   $('btnBackMenu').onclick = () => { game.setMode('menu'); UI.show('btnContinue', Boolean(getToken())); };
