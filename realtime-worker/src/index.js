@@ -105,6 +105,14 @@ export class Room {
   members(){return this.peers().filter(x=>x.p.joined);}
   send(ws,data){try{ws.send(JSON.stringify(data));}catch{}}
   broadcast(data,except=null){for(const {ws} of this.peers())if(ws!==except)this.send(ws,data);}
+  async auditSlash(p,action,payload){
+    const base=p.serverId==="tr1"?this.env.TR_API_URL:this.env.AZ_API_URL;
+    try{
+      const response=await fetch(base+"/api/admin/moderate",{method:"POST",headers:{Authorization:"Bearer "+p.token,"Content-Type":"application/json","X-Game-Server":p.serverId},body:JSON.stringify({action,...payload})});
+      const data=await response.json().catch(()=>({}));
+      return response.ok?null:(data.error||"Admin əmri API tərəfindən rədd edildi.");
+    }catch{return "Admin audit serverinə qoşulmaq mümkün olmadı.";}
+  }
   async webSocketMessage(ws,raw){
     const bytes=typeof raw==="string"?raw.length:raw.byteLength;
     if(bytes>8192)return ws.close(1009,"Message too large");
@@ -168,6 +176,7 @@ export class Room {
         if(command==="announce"){
           if(!p.admin||!(p.permissions.includes("*")||p.permissions.includes("admin.announce")))return this.send(ws,{type:"error",message:"Elan vermək icazən yoxdur."});
           const announcement=clean(args.join(" "),180);if(!announcement)return this.send(ws,{type:"error",message:"Elan mətnini yaz."});
+          const auditError=await this.auditSlash(p,"announce",{message:announcement});if(auditError)return this.send(ws,{type:"error",message:auditError});
           this.broadcast({type:"system",text:"📢 "+announcement});return;
         }
         const action=actionMap[command];
@@ -180,6 +189,7 @@ export class Room {
         const ranks=["Project Management","Curator of the Project","Deputy Curator of the Project","Technical Administrator","Chief Administrator","Deputy Chief Administrator","Senior Administrator","Server Administrator","Junior Administrator","Admin Assistent"];
         const actorRank=ranks.indexOf(p.adminRole),targetRank=ranks.indexOf(target.p.adminRole||"player");
         if(targetRank>=0&&(actorRank<0||actorRank>=targetRank))return this.send(ws,{type:"error",message:"Bu rütbədəki adminə müdaxilə edə bilməzsən."});
+        const auditError=await this.auditSlash(p,action,{username:target.p.username});if(auditError)return this.send(ws,{type:"error",message:auditError});
         if(action==="kick"){this.send(target.ws,{type:"admin",action,message:"Administrator tərəfindən serverdən çıxarıldın."});target.ws.close(4001,"Kicked");return;}
         target.p.frozen=action==="freeze";target.ws.serializeAttachment(target.p);
         this.send(target.ws,{type:"admin",action,message:action==="freeze"?"Hərəkətin donduruldu.":"Hərəkət məhdudiyyəti götürüldü."});return;
