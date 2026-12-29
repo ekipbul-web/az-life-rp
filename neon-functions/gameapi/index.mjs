@@ -41,6 +41,16 @@ function signToken(player) {
   if (JWT_SECRET.length < 32) throw new Error('JWT_SECRET missing or too short');
   return jwt.sign({ sub: String(player.id), username: player.username, serverId: SERVER_ID }, JWT_SECRET, { expiresIn: '7d', issuer: 'az-life-rp', algorithm: 'HS256' });
 }
+async function banDetails(player) {
+  const log = await pool.query(`SELECT a.username AS admin_name,a.role AS admin_role,l.created_at
+    FROM admin_action_logs l LEFT JOIN players a ON a.id=l.actor_id
+    WHERE l.target_id=$1 AND l.action='ban' ORDER BY l.id DESC LIMIT 1`, [player.id]);
+  const row = log.rows[0] || {};
+  const until = player.banned_until ? new Date(player.banned_until) : null;
+  return { username: player.username, reason: player.ban_reason || 'Qayda pozuntusu', adminName: row.admin_name || 'Admin heyəti',
+    adminRole: row.admin_role || 'Yetkili', startedAt: row.created_at || null, expiresAt: until?.toISOString() || null,
+    permanent: !until, remainingMs: until ? Math.max(0, until.getTime()-Date.now()) : null };
+}
 async function auth(request) {
   const header = request.headers.get('authorization') || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : '';
@@ -51,7 +61,7 @@ async function auth(request) {
   const q = await pool.query('SELECT id,username,role,banned_until,ban_reason FROM players WHERE id=$1', [payload.sub]);
   if (!q.rowCount) return { error: json({ error: 'Hesab tapılmadı.' }, 401) };
   const player = q.rows[0];
-  if (player.banned_until && new Date(player.banned_until) > new Date()) return { error: json({ error: player.ban_reason ? 'Hesabın bloklanıb: ' + player.ban_reason : 'Hesabın müvəqqəti bloklanıb.' }, 403) };
+  if (player.banned_until && new Date(player.banned_until) > new Date()) return { error: json({ error: 'Hesabınız bloklanıb.', ban: await banDetails(player) }, 403) };
   return { player };
 }
 async function verifyTurnstile(request, body, action) {
@@ -151,7 +161,7 @@ async function route(request) {
     const player = q.rows[0];
     const ok = await bcrypt.compare(password, player?.password_hash || DUMMY_HASH);
     if (!player || !ok) return json({ error: 'İstifadəçi adı və ya şifrə yanlışdır.' }, 401);
-    if (player.banned_until && new Date(player.banned_until) > new Date()) return json({ error: player.ban_reason ? 'Hesabın bloklanıb: ' + player.ban_reason : 'Hesabın müvəqqəti bloklanıb.' }, 403);
+    if (player.banned_until && new Date(player.banned_until) > new Date()) return json({ error: 'Hesabınız bloklanıb.', ban: await banDetails(player) }, 403);
     return json({ token: signToken(player), player: { id: String(player.id), username: player.username } });
   }
   if (path === '/api/profile' || path.startsWith('/api/profile/')) {
@@ -530,13 +540,13 @@ async function route(request) {
     if(path==='/api/admin/moderate'&&method==='POST'){
       const body=await readBody(request),action=String(body.action||''),permission={mute:'admin.moderation.mute',kick:'admin.moderation.kick',freeze:'admin.moderation.freeze',unfreeze:'admin.moderation.freeze',ban:'admin.moderation.ban',unban:'admin.moderation.ban',announce:'admin.announce'}[action];
       if(!permission||!requirePerm(permission)||roleLevel(role)<=0)return json({error:'Bu əməliyyat üçün səlahiyyətin yoxdur.'},403);
-      if(['kick','freeze','unfreeze','announce'].includes(action))return json({error:'Bu əmr üçün realtime gateway inteqrasiyası hələ tamamlanmayıb; əməliyyat icra edilmədi.'},501);
       const name=String(body.username||'').trim(),target=(await pool.query('SELECT id,username,role FROM players WHERE lower(username)=lower($1)',[name])).rows[0];
       if(!target)return json({error:'Oyunçu tapılmadı.'},404);if(String(target.id)===id)return json({error:'Öz hesabına bu əmri tətbiq edə bilməzsən.'},400);
       if(!canModerate(role,target.role))return json({error:'Bu rütbədəki adminə müdaxilə etmək səlahiyyətin yoxdur.'},403);
       if(action==='mute'){const mins=Math.max(1,Math.min(1440,Math.trunc(Number(body.minutes)||10)));await pool.query('UPDATE players SET muted_until=NOW()+make_interval(mins=>$2) WHERE id=$1',[target.id,mins]);await audit(target.id,'mute',{minutes:mins});return json({ok:true,message:`${target.username} ${mins} dəqiqəlik susduruldu.`});}
       if(action==='ban'){const days=Math.max(1,Math.min(30,Math.trunc(Number(body.days)||1))),reason=String(body.reason||'').replace(/[<>]/g,'').slice(0,180);await pool.query('UPDATE players SET banned_until=NOW()+make_interval(days=>$2),ban_reason=$3 WHERE id=$1',[target.id,days,reason||null]);await audit(target.id,'ban',{days,reason});return json({ok:true,message:`${target.username} ${days} günlük bloklandı.`});}
       if(action==='unban'){await pool.query('UPDATE players SET banned_until=NULL,ban_reason=NULL WHERE id=$1',[target.id]);await audit(target.id,'unban',{});return json({ok:true,message:`${target.username} blokdan çıxarıldı.`});}
+      return json({error:'Bu əməliyyat realtime bağlantı tələb edir.'},400);
     }
     return json({error:'Belə admin API ünvanı yoxdur.'},404);
   }
