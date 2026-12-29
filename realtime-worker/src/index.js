@@ -19,7 +19,12 @@ export default {
       const serverId=String(url.searchParams.get("server")||"az1").toLowerCase();
       if(!["az1","tr1"].includes(serverId)) return json({error:"Invalid server"},400);
       const room=env.ROOM.get(env.ROOM.idFromName(serverId+":baku-1"));
-      return room.fetch(new Request("https://room.internal/stats"));
+      const headers=new Headers({"x-rp-server":serverId});
+      const origin=request.headers.get("Origin")||"";
+      if(["https://azerplife.cc.cd","https://www.azerplife.cc.cd","https://forum.azerplife.cc.cd","capacitor://localhost"].includes(origin))headers.set("access-control-allow-origin",origin);
+      const response=await room.fetch(new Request("https://room.internal/stats",{headers}));
+      const out=new Headers(response.headers);out.set("access-control-allow-methods","GET,OPTIONS");out.set("vary","Origin");
+      return new Response(response.body,{status:response.status,headers:out});
     }
     if (url.pathname !== "/guest" && url.pathname !== "/ws") return json({ error:"Not found" },404);
     const origin = request.headers.get("Origin") || "";
@@ -86,6 +91,7 @@ export class Room {
       name:username,x:clamp(pos.x,MAP.minX,MAP.maxX),z:clamp(pos.z,MAP.minZ,MAP.maxZ),h:clamp(pos.h,-12.57,12.57),
       car:null,look:saved.look || {},emote:null,joined:false,lastState:0,lastChat:0,
       fuel:clamp(profile.fuel ?? saved.fuelPct ?? 100,0,100),identity,admin:request.headers.get("x-rp-admin")==="1",
+      mutedUntil:profile.moderation?.mutedUntil?new Date(profile.moderation.mutedUntil).getTime():0,
       permissions:JSON.parse(request.headers.get("x-rp-permissions")||"[]"),token:request.headers.get("x-rp-token")||"",lastAuthCheck:Date.now(),
       frozen:false,mutedUntil:0};
     if(Array.isArray(saved.cars) && saved.cars[0]) p.car={...saved.cars[0],speed:0,owned:true};
