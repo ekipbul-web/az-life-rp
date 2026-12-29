@@ -357,6 +357,31 @@ async function route(request) {
         return json({cost,profile:profilePayload(q.rows[0])});
       }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
     }
+    if (path === '/api/profile/down' && method === 'POST') {
+      await ensureProfile(id);
+      const q=await pool.query('SELECT game_state FROM player_profiles WHERE player_id=$1',[id]);
+      const state=q.rows[0]?.game_state||{},downedAt=Number(state.downedAt)||Date.now();
+      const next={...state,health:0,downedAt,vitalsAt:Date.now()};
+      await pool.query('UPDATE player_profiles SET game_state=$2::jsonb,updated_at=NOW() WHERE player_id=$1',[id,JSON.stringify(next)]);
+      return json({wait:20,downedAt});
+    }
+    if (path === '/api/profile/respawn' && method === 'POST') {
+      await ensureProfile(id);
+      const client=await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const cur=(await client.query('SELECT '+PROFILE_COLS+',game_state FROM player_profiles WHERE player_id=$1 FOR UPDATE',[id])).rows[0];
+        const state=cur.game_state||{},downedAt=Number(state.downedAt)||0;
+        if(!downedAt)throw Object.assign(new Error('Huşsuz deyilsən.'),{status:409});
+        const left=Math.max(0,Math.ceil(20-(Date.now()-downedAt)/1000));
+        if(left)throw Object.assign(new Error(`Yenidən doğulmaq üçün ${left} saniyə gözlə.`),{status:425});
+        const v=addVitalEffects(state,{},Date.now());
+        const next={...v,health:55,hunger:Math.max(v.hunger,40),thirst:Math.max(v.thirst,40),energy:Math.max(v.energy,40),downedAt:0};
+        const q=await client.query('UPDATE player_profiles SET cash=cash-LEAST(cash,40),game_state=$2::jsonb,updated_at=NOW() WHERE player_id=$1 RETURNING '+PROFILE_COLS,[id,JSON.stringify(next)]);
+        await client.query('COMMIT');
+        return json({fee:40,profile:profilePayload(q.rows[0])});
+      } catch(e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+    }
     return json({ error: 'Belə profil API ünvanı yoxdur.' }, 404);
   }
 
@@ -415,6 +440,31 @@ async function route(request) {
     const nextSkills={...skills,...(spec.stops?{route:nextRoute}:{}),[job]:xp,lastAt:now,day,earned:earned+pay};
     const updated=await pool.query('UPDATE player_profiles SET cash=cash+$2,skills=$3::jsonb,updated_at=NOW() WHERE player_id=$1 RETURNING '+PROFILE_COLS,[id,pay,JSON.stringify(nextSkills)]);
     return json({pay,level,next:spec.stops?nextRoute[job]+1:null,profile:profilePayload(updated.rows[0])});
+  }
+  if(path==='/api/jobs/payout' && method==='POST'){
+    const body=await readBody(request),kind=String(body.kind||'');
+    const rules={taxi:{min:100,max:320,cooldown:20,cap:4000,base:7,rate:.11},route:{min:50,max:120,cooldown:4,cap:3000,base:10,rate:.15},courier:{min:8,max:300,cooldown:8,cap:3000,base:12,rate:.17}};
+    const rule=rules[kind],from=body.from,to=body.to;
+    if(!rule||!from||!to)return json({error:'İş növü və marşrut düzgün deyil.'},400);
+    const fx=Number(from.x),fz=Number(from.z),tx=Number(to.x),tz=Number(to.z),distance=Math.hypot(fx-tx,fz-tz);
+    if(![fx,fz,tx,tz,distance].every(Number.isFinite)||distance<rule.min||distance>rule.max)return json({error:'Marşrut məsafəsi düzgün deyil.'},400);
+    await ensureProfile(id);
+    const client=await pool.connect();
+    try{
+      await client.query('BEGIN');
+      const cur=(await client.query('SELECT '+PROFILE_COLS+',game_state,has_license,job_earned_day,job_earned_today,last_job_payout_at FROM player_profiles WHERE player_id=$1 FOR UPDATE',[id])).rows[0];
+      const pos=cur.game_state?.pos;
+      if(!pos||Math.hypot(Number(pos.x)-tx,Number(pos.z)-tz)>16)throw Object.assign(new Error('Gəlir almaq üçün təyinat nöqtəsində olmalısan.'),{status:409});
+      if(kind!=='courier'&&!cur.has_license)throw Object.assign(new Error('Bu iş üçün sürücülük vəsiqəsi lazımdır.'),{status:403});
+      const last=cur.last_job_payout_at?new Date(cur.last_job_payout_at).getTime():0,left=Math.ceil(rule.cooldown-(Date.now()-last)/1000);
+      if(left>0)throw Object.assign(new Error(`${left} saniyə gözlə.`),{status:429});
+      const today=new Date().toISOString().slice(0,10),earned=String(cur.job_earned_day||'').slice(0,10)===today?Number(cur.job_earned_today||0):0;
+      const fare=Math.round(rule.base+distance*rule.rate);
+      if(earned+fare>rule.cap)throw Object.assign(new Error('Gündəlik qazanc limitinə çatdın.'),{status:429});
+      const q=await client.query('UPDATE player_profiles SET cash=cash+$2,job_earned_day=CURRENT_DATE,job_earned_today=$3,last_job_payout_at=NOW(),updated_at=NOW() WHERE player_id=$1 RETURNING '+PROFILE_COLS,[id,fare,earned+fare]);
+      await client.query('COMMIT');
+      return json({fare,profile:profilePayload(q.rows[0])});
+    }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
   }
   if(path==='/api/missions/current' && method==='GET'){
     const q=await pool.query('SELECT job,mission_step FROM player_profiles WHERE player_id=$1',[id]);
