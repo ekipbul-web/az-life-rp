@@ -27,6 +27,8 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Update Render watched directory
         run: |
+          git fetch origin main
+          git reset --hard origin/main
           printf '%s\n' "$GITHUB_SHA" > web/deploy-trigger.txt
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
