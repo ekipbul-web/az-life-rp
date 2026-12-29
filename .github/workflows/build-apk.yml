@@ -56,6 +56,52 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
 
+      
+      - name: Configure release signing
+        if: ${{ secrets.AZRP_KEYSTORE_BASE64 != '' && secrets.AZRP_KEYSTORE_PASSWORD != '' && secrets.AZRP_KEY_ALIAS != '' && secrets.AZRP_KEY_PASSWORD != '' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.AZRP_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.AZRP_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.AZRP_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.AZRP_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/az-life-rp-release.jks
+          cat >> android/app/build.gradle <<'GRADLE'
+
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file("az-life-rp-release.jks")
+                      storePassword System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("KEY_ALIAS")
+                      keyPassword System.getenv("KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                  }
+              }
+          }
+          GRADLE
+
+      - name: Build signed release APK
+        if: ${{ secrets.AZRP_KEYSTORE_BASE64 != '' && secrets.AZRP_KEYSTORE_PASSWORD != '' && secrets.AZRP_KEY_ALIAS != '' && secrets.AZRP_KEY_PASSWORD != '' }}
+        working-directory: android
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.AZRP_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.AZRP_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.AZRP_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Upload signed release APK
+        if: ${{ secrets.AZRP_KEYSTORE_BASE64 != '' && secrets.AZRP_KEYSTORE_PASSWORD != '' && secrets.AZRP_KEY_ALIAS != '' && secrets.AZRP_KEY_PASSWORD != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: AzeRpLife-signed-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
