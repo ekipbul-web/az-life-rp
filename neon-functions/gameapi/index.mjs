@@ -174,8 +174,8 @@ async function route(request) {
       const pos = state.pos && typeof state.pos === 'object' ? { x:safeNum(state.pos.x,0,-140,140), z:safeNum(state.pos.z,0,-152,140), h:safeNum(state.pos.h,0,-12.57,12.57) } : null;
       const rawCar = Array.isArray(state.cars) ? state.cars[0] : null;
       const safe = {
-        name:String(state.name || '').replace(/[^\\p{L}\\p{M}\\s'-]/gu,'').trim().slice(0,30),
-        surname:String(state.surname || '').replace(/[^\\p{L}\\p{M}\\s'-]/gu,'').trim().slice(0,30),
+        name:String(state.name || '').replace(/[^\p{L}\p{M}\\s'-]/gu,'').trim().slice(0,30),
+        surname:String(state.surname || '').replace(/[^\p{L}\p{M}\\s'-]/gu,'').trim().slice(0,30),
         age:Math.trunc(safeNum(state.age,25,18,65)),
         look:{ gender:state.look?.gender === 'female' ? 'female':'male', skin:Math.trunc(safeNum(state.look?.skin,0,0,3)),
           hair:Math.trunc(safeNum(state.look?.hair,0,0,3)), shirt:/^#[0-9a-f]{6}$/i.test(state.look?.shirt || '') ? state.look.shirt:'#1e3a8a',
