@@ -62,6 +62,7 @@ jobs:
         run: ./gradlew assembleDebug --no-daemon
 
       
+      # Re-run signing validation on the next push after repository secrets are configured.
       - name: Configure release signing
         if: ${{ env.AZRP_KEYSTORE_BASE64 != '' && env.AZRP_KEYSTORE_PASSWORD != '' && env.AZRP_KEY_ALIAS != '' && env.AZRP_KEY_PASSWORD != '' }}
         env:
