@@ -162,7 +162,28 @@ export class Room {
       p.lastChat=now;ws.serializeAttachment(p);
       const text=clean(msg.text,160);if(!text)return;
       if(Date.now()<Number(p.mutedUntil||0))return this.send(ws,{type:"error",message:"Çat yazışman müvəqqəti məhdudlaşdırılıb."});
-      if(text.startsWith("/"))return this.send(ws,{type:"error",message:"Admin əmrləri paneldən icra edilir."});
+      if(text.startsWith("/")){
+        const [rawCommand,...args]=text.slice(1).split(/\\s+/),command=String(rawCommand||"").toLowerCase();
+        const actionMap={kick:"kick",freeze:"freeze",unfreeze:"unfreeze"};
+        if(command==="announce"){
+          if(!p.admin||!(p.permissions.includes("*")||p.permissions.includes("admin.announce")))return this.send(ws,{type:"error",message:"Elan vermək icazən yoxdur."});
+          const announcement=clean(args.join(" "),180);if(!announcement)return this.send(ws,{type:"error",message:"Elan mətnini yaz."});
+          this.broadcast({type:"system",text:"📢 "+announcement});return;
+        }
+        const action=actionMap[command];
+        if(!action)return this.send(ws,{type:"error",message:"Naməlum admin əmri."});
+        const permission="admin.moderation."+ (action==="unfreeze"?"freeze":action);
+        if(!p.admin||!(p.permissions.includes("*")||p.permissions.includes(permission)||p.permissions.includes("admin.moderation.*")))return this.send(ws,{type:"error",message:"Bu əmri icra etmək icazən yoxdur."});
+        const targetName=clean(args[0],24).toLowerCase(),target=this.members().find(x=>x.p.username.toLowerCase()===targetName);
+        if(!target)return this.send(ws,{type:"error",message:"Oyunçu hazırda serverdə deyil."});
+        if(target.p.accountId===p.accountId)return this.send(ws,{type:"error",message:"Özünə bu əmri tətbiq edə bilməzsən."});
+        const ranks=["Project Management","Curator of the Project","Deputy Curator of the Project","Technical Administrator","Chief Administrator","Deputy Chief Administrator","Senior Administrator","Server Administrator","Junior Administrator","Admin Assistent"];
+        const actorRank=ranks.indexOf(p.adminRole),targetRank=ranks.indexOf(target.p.adminRole||"player");
+        if(targetRank>=0&&(actorRank<0||actorRank>=targetRank))return this.send(ws,{type:"error",message:"Bu rütbədəki adminə müdaxilə edə bilməzsən."});
+        if(action==="kick"){this.send(target.ws,{type:"admin",action,message:"Administrator tərəfindən serverdən çıxarıldın."});target.ws.close(4001,"Kicked");return;}
+        target.p.frozen=action==="freeze";target.ws.serializeAttachment(target.p);
+        this.send(target.ws,{type:"admin",action,message:action==="freeze"?"Hərəkətin donduruldu.":"Hərəkət məhdudiyyəti götürüldü."});return;
+      }
       this.broadcast({type:"chat",id:p.id,name:p.name,text});return;
     }
     if(msg.type==="look"){
