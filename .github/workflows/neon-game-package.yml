@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: neon-gameapi-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   package:
     runs-on: ubuntu-latest
@@ -67,7 +71,13 @@ jobs:
             local state
             local jwt_secret=""
             state="$(curl --fail-with-body --silent --show-error "$endpoint" -H "Authorization: Bearer $NEON_API_KEY")"
-            if [ "$(echo "$state" | jq -r '(.data.current_deployment.status // .current_deployment.status // "unknown")')" != "completed" ] || [ "$(echo "$state" | jq -r '((.data.current_deployment.secrets // .current_deployment.secrets // []) | index("JWT_SECRET") != null)')" != "true" ]; then
+            current_status="$(echo "$state" | jq -r '(.data.current_deployment.status // .current_deployment.status // "unknown")')"
+            current_server="$(echo "$state" | jq -r '(.data.current_deployment.config.SERVER_ID // .current_deployment.config.SERVER_ID // "")')"
+            if [ "$current_status" = "completed" ] && [ "$current_server" = "$server_id" ]; then
+              echo "$label already deployed and configured; skipping."
+              return 0
+            fi
+            if [ "$current_status" != "completed" ] || [ "$(echo "$state" | jq -r '((.data.current_deployment.secrets // .current_deployment.secrets // []) | index("JWT_SECRET") != null)')" != "true" ]; then
               jwt_secret="$(openssl rand -hex 48)"
               echo "$label: initializing missing JWT_SECRET."
             fi
@@ -75,7 +85,7 @@ jobs:
             config="$(jq -cn --arg server_id "$server_id" --arg origins "https://azerplife.cc.cd,https://www.azerplife.cc.cd,https://forum.azerplife.cc.cd,capacitor://localhost" '{SERVER_ID:$server_id,ALLOWED_ORIGINS:$origins}')"
 
             echo "Deploying $label..."
-            curl --fail-with-body --silent --show-error -X POST "$endpoint/deployments" \
+            curl --connect-timeout 15 --max-time 240 --fail-with-body --silent --show-error -X POST "$endpoint/deployments" \
               -H "Authorization: Bearer $NEON_API_KEY" \
               -F "zip=@neon-functions/gameapi/gameapi-function.zip;type=application/zip" \
               -F "runtime=nodejs24" \
