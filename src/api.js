@@ -1,7 +1,7 @@
 // Bütün HTTP API əlaqəsi seçilmiş oyun serverinə görə bu moduldan idarə olunur.
 const API_URLS = {
-  az1: String(import.meta.env.VITE_RP_API_AZ1_URL || 'https://api.azerplife.cc.cd').replace(/\/$/, ''),
-  tr1: String(import.meta.env.VITE_RP_API_TR1_URL || 'https://tr-api.azerplife.cc.cd').replace(/\/$/, '')
+  az1: String(import.meta.env.VITE_RP_API_AZ1_URL || 'https://br-bitter-resonance-bh56txdp-gameapi.compute.c-10.eu-central-1.aws.neon.tech').replace(/\/$/, ''),
+  tr1: String(import.meta.env.VITE_RP_API_TR1_URL || 'https://br-snowy-mountain-bhzrf3ms-gameapi.compute.c-10.eu-central-1.aws.neon.tech').replace(/\/$/, '')
 };
 export const API_URL = API_URLS.az1;
 // WebSocket real-time service is separate from Neon HTTP Functions.
