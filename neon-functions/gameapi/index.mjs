@@ -1,6 +1,7 @@
 import pg from 'pg';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { createHash, randomBytes } from 'node:crypto';
 
 const { Pool } = pg;
 const pool = new Pool({
@@ -26,6 +27,44 @@ const TURNSTILE_HOSTNAMES = (process.env.TURNSTILE_HOSTNAMES || 'azerplife.cc.cd
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const hits = new Map();
 const DUMMY_HASH = bcrypt.hashSync('az-life-rp-dummy-password', 12);
+const EMAIL_SENDER = { name: 'AZ Life RP', email: 'info@azerplife.cc.cd' };
+const APP_ORIGIN = String(process.env.APP_ORIGIN || 'https://azerplife.cc.cd').replace(/\\/$/, '');
+const sha256 = (value) => createHash('sha256').update(value).digest('hex');
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function sendAccountEmail(to, subject, htmlContent) {
+  const key = process.env.BREVO_API_KEY || '';
+  if (!key) throw Object.assign(new Error('E-poçt göndərmə xidməti hələ konfiqurasiya edilməyib.'), { status: 503 });
+  const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'api-key': key, 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ sender: EMAIL_SENDER, to: [{ email: to }], subject, htmlContent }),
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    console.error('Brevo email rejected:', response.status, detail.slice(0, 300));
+    throw Object.assign(new Error('E-poçt göndərilmədi. Bir az sonra yenidən cəhd edin.'), { status: 502 });
+  }
+}
+async function createAccountToken(player, purpose) {
+  const raw = randomBytes(32).toString('base64url');
+  const hours = purpose === 'verify' ? 24 : 1;
+  await pool.query("UPDATE account_email_tokens SET used_at=NOW() WHERE player_id=$1 AND purpose=$2 AND used_at IS NULL", [player.id, purpose]);
+  await pool.query("INSERT INTO account_email_tokens(player_id,token_hash,purpose,expires_at) VALUES($1,$2,$3,NOW()+($4::int * INTERVAL '1 hour'))",
+    [player.id, sha256(raw), purpose, hours]);
+  const link = purpose === 'verify'
+    ? APP_ORIGIN + '/?verifyEmail=' + encodeURIComponent(raw)
+    : APP_ORIGIN + '/?resetPassword=' + encodeURIComponent(raw);
+  const safeName = escapeHtml(player.username);
+  const title = purpose === 'verify' ? 'E-poçt ünvanını təsdiqlə' : 'Şifrənı yenilə';
+  const action = purpose === 'verify' ? 'E-poçtu təsdiqlə' : 'Yeni şifrə təyin et';
+  const intro = purpose === 'verify'
+    ? 'AZ Life RP hesabını aktivləşdirmək üçün e-poçt ünvanını təsdiqlə.'
+    : 'AZ Life RP hesabın üçün şifrə yeniləmə sorğusu aldıq.';
+  await sendAccountEmail(player.email, 'AZ Life RP — ' + title,
+    '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:28px;background:#0b1220;color:#f8fafc;border-radius:16px"><h2>AZ LIFE RP</h2><p>Salam, <b>' + safeName + '</b>!</p><p>' + intro + '</p><p><a href="' + link + '" style="display:inline-block;padding:13px 20px;background:#2563eb;color:#fff;text-decoration:none;border-radius:9px">' + action + '</a></p><p style="color:#94a3b8;font-size:13px">Link ' + (purpose === 'verify' ? '24 saat' : '1 saat') + ' ərzində etibarlıdır. Sorğunu sən etməmisənsə, bu məktubu nəzərə alma.</p></div>');
+}
+
 
 function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...headers } });
@@ -142,21 +181,63 @@ async function route(request) {
     } catch (e) { console.error('health db:', e.message); return json({ ok: false, service: 'AZ Life RP Game API', database: 'disconnected' }, 503); }
   }
   if (method === 'GET' && path === '/') return json({ ok: true, service: 'AZ Life RP Game API', server: SERVER_ID });
+
   if (path === '/api/auth/register' && method === 'POST') {
     if (!limited('reg:' + (request.headers.get('cf-connecting-ip') || 'unknown'), 10, 3600000)) return json({ error: 'Bu şəbəkədən çox hesab yaradılıb. Sonra yenidən yoxlayın.' }, 429);
     const body = await readBody(request);
     const captcha = await verifyTurnstile(request, body, 'register'); if (captcha) return captcha;
-    const username = String(body.username || '').trim(); const password = String(body.password || '');
+    const username = String(body.username || '').trim();
+    const email = String(body.email || '').trim().toLowerCase();
+    const password = String(body.password || '');
     if (!/^[A-Za-z0-9_]{3,24}$/.test(username)) return json({ error: 'İstifadəçi adı 3-24 simvol olmalı, yalnız hərf, rəqəm və _ qəbul edilir.' }, 400);
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email) || email.length > 254) return json({ error: 'Düzgün e-poçt ünvanı daxil edin.' }, 400);
     if (password.length < 8 || password.length > 72) return json({ error: 'Şifrə 8-72 simvol olmalıdır.' }, 400);
     if (!limited('pair:' + username.toLowerCase(), 15, 900000)) return json({ error: 'Çox sayda cəhd edildi. Bir az sonra yenidən yoxlayın.' }, 429);
+    const hash = await bcrypt.hash(password, 12);
     try {
-      const hash = await bcrypt.hash(password, 12);
-      const q = await pool.query('INSERT INTO players(username,password_hash) VALUES($1,$2) RETURNING id,username', [username, hash]);
+      const q = await pool.query('INSERT INTO players(username,password_hash,email) VALUES($1,$2,$3) RETURNING id,username,email', [username, hash, email]);
       const player = q.rows[0];
       await ensureProfile(player.id);
-      return json({ token: signToken(player), player: { id: String(player.id), username: player.username } }, 201);
-    } catch (e) { if (e.code === '23505') return json({ error: 'Bu istifadəçi adı artıq mövcuddur.' }, 409); throw e; }
+      await createAccountToken(player, 'verify');
+      return json({ verificationRequired: true, message: 'Təsdiq linki e-poçt ünvanına göndərildi. Hesaba daxil olmaq üçün e-poçtunu təsdiqlə.' }, 201);
+    } catch (e) {
+      if (e.code === '23505') return json({ error: e.constraint?.includes('email') || String(e.detail || '').includes('email') ? 'Bu e-poçt ünvanı artıq istifadə olunur.' : 'Bu istifadəçi adı artıq mövcuddur.' }, 409);
+      throw e;
+    }
+  }
+  if (path === '/api/auth/verify-email' && method === 'POST') {
+    const body = await readBody(request), token = String(body.token || '');
+    if (token.length < 32 || token.length > 128) return json({ error: 'Təsdiq linki düzgün deyil.' }, 400);
+    const q = await pool.query("SELECT t.id,t.player_id FROM account_email_tokens t WHERE t.token_hash=$1 AND t.purpose='verify' AND t.used_at IS NULL AND t.expires_at>NOW() LIMIT 1", [sha256(token)]);
+    if (!q.rowCount) return json({ error: 'Təsdiq linkinin vaxtı bitib və ya link artıq istifadə olunub.' }, 400);
+    await pool.query('UPDATE players SET email_verified_at=NOW() WHERE id=$1 AND email IS NOT NULL', [q.rows[0].player_id]);
+    await pool.query('UPDATE account_email_tokens SET used_at=NOW() WHERE id=$1', [q.rows[0].id]);
+    return json({ ok: true, message: 'E-poçt ünvanı təsdiqləndi. İndi oyuna daxil ola bilərsən.' });
+  }
+  if (path === '/api/auth/resend-verification' && method === 'POST') {
+    const body = await readBody(request), email = String(body.email || '').trim().toLowerCase();
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email) || email.length > 254) return json({ error: 'Düzgün e-poçt ünvanı daxil edin.' }, 400);
+    const q = await pool.query('SELECT id,username,email,email_verified_at FROM players WHERE lower(email)=lower($1) LIMIT 1', [email]);
+    if (q.rowCount && !q.rows[0].email_verified_at) await createAccountToken(q.rows[0], 'verify');
+    return json({ ok: true, message: 'Əgər bu ünvana təsdiqlənməmiş hesab bağlıdırsa, yeni link göndərildi.' });
+  }
+  if (path === '/api/auth/forgot-password' && method === 'POST') {
+    const body = await readBody(request), email = String(body.email || '').trim().toLowerCase();
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email) || email.length > 254) return json({ error: 'Düzgün e-poçt ünvanı daxil edin.' }, 400);
+    const q = await pool.query('SELECT id,username,email,email_verified_at FROM players WHERE lower(email)=lower($1) LIMIT 1', [email]);
+    if (q.rowCount && q.rows[0].email_verified_at) await createAccountToken(q.rows[0], 'reset');
+    return json({ ok: true, message: 'Əgər təsdiqlənmiş hesab bu ünvana bağlıdırsa, şifrə yeniləmə linki göndərildi.' });
+  }
+  if (path === '/api/auth/reset-password' && method === 'POST') {
+    const body = await readBody(request), token = String(body.token || ''), password = String(body.password || '');
+    if (password.length < 8 || password.length > 72) return json({ error: 'Yeni şifrə 8-72 simvol olmalıdır.' }, 400);
+    if (token.length < 32 || token.length > 128) return json({ error: 'Şifrə yeniləmə linki düzgün deyil.' }, 400);
+    const q = await pool.query("SELECT id,player_id FROM account_email_tokens WHERE token_hash=$1 AND purpose='reset' AND used_at IS NULL AND expires_at>NOW() LIMIT 1", [sha256(token)]);
+    if (!q.rowCount) return json({ error: 'Şifrə yeniləmə linkinin vaxtı bitib və ya artıq istifadə olunub.' }, 400);
+    const hash = await bcrypt.hash(password, 12);
+    await pool.query('UPDATE players SET password_hash=$2 WHERE id=$1', [q.rows[0].player_id, hash]);
+    await pool.query("UPDATE account_email_tokens SET used_at=NOW() WHERE player_id=$1 AND purpose='reset' AND used_at IS NULL", [q.rows[0].player_id]);
+    return json({ ok: true, message: 'Şifrə uğurla yeniləndi. İndi yeni şifrə ilə daxil ol.' });
   }
   if (path === '/api/auth/login' && method === 'POST') {
     const body = await readBody(request);
@@ -164,10 +245,11 @@ async function route(request) {
     const username = String(body.username || '').trim(); const password = String(body.password || '');
     if (!username || password.length > 72) return json({ error: 'İstifadəçi adı və ya şifrə yanlışdır.' }, 401);
     if (!limited('login:' + username.toLowerCase(), 15, 900000)) return json({ error: 'Çox sayda cəhd edildi. 15 dəqiqə sonra yenidən yoxlayın.' }, 429);
-    const q = await pool.query('SELECT id,username,password_hash,banned_until,ban_reason FROM players WHERE lower(username)=lower($1) ORDER BY id ASC LIMIT 1', [username]);
+    const q = await pool.query('SELECT id,username,password_hash,email,email_verified_at,banned_until,ban_reason FROM players WHERE lower(username)=lower($1) ORDER BY id ASC LIMIT 1', [username]);
     const player = q.rows[0];
     const ok = await bcrypt.compare(password, player?.password_hash || DUMMY_HASH);
     if (!player || !ok) return json({ error: 'İstifadəçi adı və ya şifrə yanlışdır.' }, 401);
+    if (player.email && !player.email_verified_at) return json({ error: 'E-poçt ünvanını təsdiqləməlisən. Gələnlər və Spam qovluğunu yoxla.' }, 403);
     if (player.banned_until && new Date(player.banned_until) > new Date()) return json({ error: 'Hesabınız bloklanıb.', ban: await banDetails(player) }, 403);
     return json({ token: signToken(player), player: { id: String(player.id), username: player.username } });
   }
