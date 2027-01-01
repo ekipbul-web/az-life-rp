@@ -117,7 +117,7 @@ export function buildWorld(scene, env) {
     scaleFace(0, d / 14, h / 12.8); scaleFace(4, d / 14, h / 12.8); scaleFace(16, w / 14, h / 12.8); scaleFace(20, w / 14, h / 12.8);
     const m = new THREE.Mesh(g, mats);
     m.position.set(cx, SIDEWALK_H + h / 2, cz); m.castShadow = true; m.receiveShadow = true; scene.add(m);
-    addBox(cx, cz, w, d); world.rects.buildings.push({ cx, cz, w, d });
+    addBox(cx, cz, w, d); world.rects.buildings.push({ cx, cz, w, d, h, top: SIDEWALK_H + h });
     if (h > 14) { const hut = new THREE.Mesh(new THREE.BoxGeometry(5, 2.6, 4), roofMat); hut.position.set(cx + (rand() - 0.5) * (w - 8), SIDEWALK_H + h + 1.3, cz + (rand() - 0.5) * (d - 8)); hut.castShadow = true; scene.add(hut); }
     return m;
   }

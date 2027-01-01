@@ -30,9 +30,17 @@ export class Environment {
     // sky dome
     this.skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: new THREE.Color(0x4f94dd) }, bot: { value: new THREE.Color(0xcfe4f2) } },
-      vertexShader: 'varying float vH; void main(){ vH = normalize(position).y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);} ',
-      fragmentShader: 'uniform vec3 top; uniform vec3 bot; varying float vH; void main(){ float t = clamp(pow(max(vH,0.0),0.55),0.0,1.0); gl_FragColor = vec4(mix(bot,top,t),1.0);} '
+      uniforms: { top: { value: new THREE.Color(0x4f94dd) }, bot: { value: new THREE.Color(0xcfe4f2) }, time: { value: 0 }, cover: { value: 0.3 }, light: { value: 1 } },
+      vertexShader: 'varying float vH; varying vec3 vD; void main(){ vD = normalize(position); vH = vD.y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);} ',
+      fragmentShader: `uniform vec3 top; uniform vec3 bot; uniform float time; uniform float cover; uniform float light; varying float vH; varying vec3 vD;
+      float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+      float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+      void main(){ float t = clamp(pow(max(vH,0.0),0.55),0.0,1.0); vec3 c = mix(bot,top,t);
+        vec2 p = vD.xz/(max(vH,0.0)+0.15)*1.6 + time*0.012; float v=0.0, a=0.5;
+        for(int i=0;i<4;i++){ v+=a*n(p); p*=2.1; a*=0.5; }
+        float k = smoothstep(1.0-cover, 1.25-cover, v) * smoothstep(0.02,0.2,vH);
+        c = mix(c, mix(bot*1.15, vec3(1.0,0.98,0.95), light*(1.0-cover*0.5)), k*0.85);
+        gl_FragColor = vec4(c,1.0); }`
     });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(900, 24, 14), this.skyMat);
     this.sky.renderOrder = -10; this.sky.frustumCulled = false;

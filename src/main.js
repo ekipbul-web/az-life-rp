@@ -323,7 +323,7 @@ async function boot() {
     return;
   }
   setLocale(getServer()); observeLocale();
-  $('btnServer').textContent = '🌐 ' + (getServer() === 'az1' ? 'AZ#1' : 'TR#1');
+  $('btnServer').textContent = 'Server: ' + (getServer() === 'az1' ? 'AZ#1' : 'TR#1');
   initInput();
   try { await loadModels((p) => { $('loadBar').style.width = Math.round(p * 90) + '%'; }); }
   catch (e) { $('loadTxt').textContent = 'Model yüklənmədi: ' + e; return; }
@@ -378,7 +378,7 @@ async function boot() {
   $('btnAdmin').onclick = () => adminMenu(multiplayer);
   refreshAdminButton();
   $('btnServer').onclick = serverMenu;
-  $('btnServer').textContent = '🌐 ' + (getServer() === 'az1' ? 'AZ#1' : 'TR#1');
+  $('btnServer').textContent = 'Server: ' + (getServer() === 'az1' ? 'AZ#1' : 'TR#1');
 
   $('btnContinue').onclick = async () => {
     initAudio();

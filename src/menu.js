@@ -14,8 +14,8 @@ export function initMenu(send) {
   try { seen = localStorage.getItem('rpGuide') === '1'; } catch {}
   if (seen) return;
   const guide = el('div', 'position:fixed;left:50%;top:20%;transform:translateX(-50%);width:min(320px,85vw);z-index:60;background:#0d1320f5;color:#fff;padding:16px;border-radius:12px;white-space:pre-line');
-  guide.textContent = 'Xoş gəldin!\n1. Oyunçuya və ya qapıya yaxınlaş, əlaqə düyməsini bas. 🕺 animasiyalardır.\n2. Pul qazan: 🎣 ⛏ 🪓 🌾 işləri.\n3. Ac və susuz qalma, marketdən al.\n4. Huşunu itirsən, EMS gözlə.\n';
-  const ok = el('button', btn, 'Başa düşdüm');
+  guide.textContent = 'AZ Life RP-yə xoş gəldin\n\nQapıya və ya adama yaxınlaşıb əlaqə düyməsini bas.\nBalıq tut, mədəndə, meşədə və ya tarlada işləyib pul qazan.\nMarketdən yemək və su al.\nHuşunu itirsən, EMS-i gözlə.\n';
+  const ok = el('button', btn, 'Oyuna başla');
   ok.onclick = () => { guide.remove(); try { localStorage.setItem('rpGuide', '1'); } catch {} };
   guide.append(ok); document.body.append(guide);
 }
