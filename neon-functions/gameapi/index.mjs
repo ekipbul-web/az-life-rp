@@ -28,7 +28,7 @@ const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/sit
 const hits = new Map();
 const DUMMY_HASH = bcrypt.hashSync('az-life-rp-dummy-password', 12);
 const EMAIL_SENDER = { name: 'AZ Life RP', email: 'info@azerplife.cc.cd' };
-const APP_ORIGIN = String(process.env.APP_ORIGIN || 'https://azerplife.cc.cd').replace(/\\/$/, '');
+const APP_ORIGIN = String(process.env.APP_ORIGIN || 'https://azerplife.cc.cd').replace(/\/$/, '');
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function sendAccountEmail(to, subject, htmlContent) {
@@ -190,7 +190,7 @@ async function route(request) {
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
     if (!/^[A-Za-z0-9_]{3,24}$/.test(username)) return json({ error: 'İstifadəçi adı 3-24 simvol olmalı, yalnız hərf, rəqəm və _ qəbul edilir.' }, 400);
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email) || email.length > 254) return json({ error: 'Düzgün e-poçt ünvanı daxil edin.' }, 400);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 254) return json({ error: 'Düzgün e-poçt ünvanı daxil edin.' }, 400);
     if (password.length < 8 || password.length > 72) return json({ error: 'Şifrə 8-72 simvol olmalıdır.' }, 400);
     if (!limited('pair:' + username.toLowerCase(), 15, 900000)) return json({ error: 'Çox sayda cəhd edildi. Bir az sonra yenidən yoxlayın.' }, 429);
     const hash = await bcrypt.hash(password, 12);
@@ -216,14 +216,14 @@ async function route(request) {
   }
   if (path === '/api/auth/resend-verification' && method === 'POST') {
     const body = await readBody(request), email = String(body.email || '').trim().toLowerCase();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email) || email.length > 254) return json({ error: 'Düzgün e-poçt ünvanı daxil edin.' }, 400);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 254) return json({ error: 'Düzgün e-poçt ünvanı daxil edin.' }, 400);
     const q = await pool.query('SELECT id,username,email,email_verified_at FROM players WHERE lower(email)=lower($1) LIMIT 1', [email]);
     if (q.rowCount && !q.rows[0].email_verified_at) await createAccountToken(q.rows[0], 'verify');
     return json({ ok: true, message: 'Əgər bu ünvana təsdiqlənməmiş hesab bağlıdırsa, yeni link göndərildi.' });
   }
   if (path === '/api/auth/forgot-password' && method === 'POST') {
     const body = await readBody(request), email = String(body.email || '').trim().toLowerCase();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email) || email.length > 254) return json({ error: 'Düzgün e-poçt ünvanı daxil edin.' }, 400);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 254) return json({ error: 'Düzgün e-poçt ünvanı daxil edin.' }, 400);
     const q = await pool.query('SELECT id,username,email,email_verified_at FROM players WHERE lower(email)=lower($1) LIMIT 1', [email]);
     if (q.rowCount && q.rows[0].email_verified_at) await createAccountToken(q.rows[0], 'reset');
     return json({ ok: true, message: 'Əgər təsdiqlənmiş hesab bu ünvana bağlıdırsa, şifrə yeniləmə linki göndərildi.' });
@@ -295,8 +295,8 @@ async function route(request) {
       const pos = state.pos && typeof state.pos === 'object' ? { x:safeNum(state.pos.x,0,-140,140), z:safeNum(state.pos.z,0,-152,140), h:safeNum(state.pos.h,0,-12.57,12.57) } : null;
       const rawCar = Array.isArray(state.cars) ? state.cars[0] : null;
       const safe = {
-        name:String(state.name || '').replace(/[^\p{L}\p{M}\\s'-]/gu,'').trim().slice(0,30),
-        surname:String(state.surname || '').replace(/[^\p{L}\p{M}\\s'-]/gu,'').trim().slice(0,30),
+        name:String(state.name || '').replace(/[^\p{L}\p{M}\s'-]/gu,'').trim().slice(0,30),
+        surname:String(state.surname || '').replace(/[^\p{L}\p{M}\s'-]/gu,'').trim().slice(0,30),
         age:Math.trunc(safeNum(state.age,25,18,65)),
         look:{ gender:state.look?.gender === 'female' ? 'female':'male', skin:Math.trunc(safeNum(state.look?.skin,0,0,3)),
           hair:Math.trunc(safeNum(state.look?.hair,0,0,3)), shirt:/^#[0-9a-f]{6}$/i.test(state.look?.shirt || '') ? state.look.shirt:'#1e3a8a',

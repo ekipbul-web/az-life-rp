@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Graphics } from './graphics.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Environment } from './env.js';
 import { buildWorld, R } from './world.js';
@@ -54,6 +55,7 @@ export class Game {
     this.peds = spawnPeds(this.scene, this.world, this.settings.quality === 'low' ? 12 : 20);
     this.traffic = spawnTraffic(this.scene, this.world, this.settings.quality === 'low' ? 5 : 8);
     this.headlights = [0, 1].map(() => { const l = new THREE.SpotLight(0xfff0cc, 0, 55, 0.5, 0.55, 1.6); this.scene.add(l, l.target); return l; });
+    this.gfx = new Graphics(this.renderer, this.scene, this.camera, this.env, this.world, this.settings.quality);
     this.chatOpen = false;
     addEventListener('resize', () => this.resize()); this.resize();
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
@@ -70,10 +72,12 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(dpr, cap));
     this.renderer.setSize(innerWidth, innerHeight, false);
     this.env.setQuality(q);
+    this.gfx?.setQuality(q);
     this.saveSettings();
   }
   resize() {
     this.renderer.setSize(innerWidth, innerHeight, false);
+    this.gfx?.resize();
     this.camera.aspect = innerWidth / innerHeight; this.camera.updateProjectionMatrix();
   }
 
@@ -436,7 +440,7 @@ export class Game {
     // headlights
     const lit = p.car ? this.env.night : 0;
     this.headlights.forEach((l) => { l.intensity = lit > 0.35 ? 220 * lit : 0; });
-    this.renderer.render(this.scene, this.camera);
+    this.gfx.render(this.hour, Math.abs(p.car?.speed || 0));
   }
 
   menuCamera(dt) {
