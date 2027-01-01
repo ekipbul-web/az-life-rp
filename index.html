@@ -6,39 +6,42 @@
   <meta name="theme-color" content="#050914" />
   <meta name="description" content="AZ Life RP — Bakı şəhərində öz hekayəni yaşa." />
   <link rel="icon" type="image/svg+xml" href="./az-life-icon.svg" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,500;0,700;1,800&display=swap" />
   <title>AZ Life RP — Bakı Roleplay</title>
 </head>
 <body>
   <canvas id="gl"></canvas>
 
-  <div id="loading" class="screen launch-screen">
-    <div class="launch-halo"></div>
-    <div class="brand-emblem" aria-label="AZ Life RP">
-      <div class="brand-crown">♛</div>
-      <div class="brand-az"><span>A</span><b>Z</b></div>
-      <div class="brand-life">LIFE <i>RP</i></div>
-      <div class="brand-stripe"><i></i><i></i><i></i></div>
+  <div id="loading" class="screen">
+    <div class="ld-bg"></div>
+    <img class="ld-logo" src="./az-logo.jpg" alt="AZ Life RP" />
+    <div class="ld-foot">
+      <p id="ldTip">Bakıda hər kəsin bir hekayəsi var. Səninki indi başlayır.</p>
+      <div class="ld-row"><span id="loadTxt">Şəhər yüklənir</span><b id="ldPct">0%</b></div>
+      <div class="bar"><div id="loadBar"></div></div>
     </div>
-    <div class="launch-copy"><strong>BAKI SƏNİ GÖZLƏYİR</strong><span>Öz hekayəni yaz. Öz şəhərini yaşa.</span></div>
-    <div class="launch-progress"><div class="bar"><div id="loadBar"></div></div><div id="loadTxt" class="muted">Şəhər hazırlanır…</div></div>
-    <div class="launch-version">AZ LIFE ROLEPLAY <b>•</b> BAKU</div>
   </div>
+  <script>
+    (() => {
+      const tips = ['Bakıda hər kəsin bir hekayəsi var. Səninki indi başlayır.', 'Rolda qal: hərəkətlərini /me ilə təsvir et.', 'Aclığa və susuzluğa nəzarət et.', 'İşlə, qazan, öz maşınını al.'];
+      let i = 0; const tip = document.getElementById('ldTip'), bar = document.getElementById('loadBar'), pct = document.getElementById('ldPct');
+      const timer = setInterval(() => { if (document.getElementById('loading').classList.contains('hidden')) return clearInterval(timer); tip.textContent = tips[++i % tips.length]; }, 3500);
+      new MutationObserver(() => { pct.textContent = (parseInt(bar.style.width) || 0) + '%'; }).observe(bar, { attributes: true });
+    })();
+  </script>
 
-  <div id="menu" class="screen menu-screen hidden">
-    <div class="menu-brand">
-      <div class="brand-crown">♛</div><div class="brand-az"><span>A</span><b>Z</b></div>
-      <div class="brand-life">LIFE <i>RP</i></div><div class="brand-stripe"><i></i><i></i><i></i></div>
+  <div id="menu" class="screen hidden">
+    <div class="mn-col">
+      <img class="mn-logo" src="./az-logo.jpg" alt="AZ Life RP" />
+      <h1>Öz hekayəni yaşa</h1>
+      <div class="menuBtns">
+      <button id="btnContinue" class="btn primary">Davam et</button>
+      <button id="btnNew" class="btn">Yeni karakter</button>
+      <button id="btnServer" class="btn">Server: AZ#1</button>
+      <button id="btnAccount" class="btn">Hesab</button>
+      <button id="btnAdmin" class="btn hidden">İdarəetmə paneli</button>
+      </div>
     </div>
-    <div class="menu-tag">BAKI • OPEN WORLD ROLEPLAY</div>
-    <div class="menu-intro"><strong>Bu şəhərdə hekayə sənindir.</strong><span>Yaşa · İşlə · Sür · Kəşf et</span></div>
-    <div class="menuBtns">
-      <button id="btnServer" class="btn">🌐 AZ#1</button>
-      <button id="btnAccount" class="btn">👤 Hesab / Giriş</button>
-      <button id="btnAdmin" class="btn hidden">🛡️ İdarəetmə paneli</button>
-      <button id="btnContinue" class="btn primary">▶ Davam et</button>
-      <button id="btnNew" class="btn">✚ Yeni karakter</button>
-    </div>
-    <div class="menu-foot">AZ LIFE RP <i>•</i> BAKU CITY</div>
   </div>
 
   <div id="creator" class="hidden">
