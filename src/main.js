@@ -255,22 +255,54 @@ function showBanScreen(ban = {}) {
 }
 function accountMenu() {
   UI.openModal('AZ Life RP hesabı', (body) => {
-    body.appendChild(UI.h('div', 'muted', 'Hesab yarat və ya mövcud hesabına daxil ol.'));
+    body.appendChild(UI.h('div', 'muted', 'Hesabına daxil ol və ya e-poçtla yeni hesab yarat.'));
     const username = UI.h('input', 'field'); username.placeholder = 'İstifadəçi adı'; username.autocomplete = 'username'; username.maxLength = 24;
+    const email = UI.h('input', 'field'); email.placeholder = 'E-poçt ünvanı'; email.type = 'email'; email.autocomplete = 'email'; email.maxLength = 254;
     const password = UI.h('input', 'field'); password.placeholder = 'Şifrə (8-72 simvol)'; password.type = 'password'; password.autocomplete = 'current-password'; password.maxLength = 72;
     const status = UI.h('div', 'muted'); const row = UI.h('div', 'row');
     const run = async (mode, button) => {
       button.disabled = true;
       try {
-        const d = await post('/api/auth/' + mode, { username: username.value.trim(), password: password.value });
+        const payload = { username: username.value.trim(), password: password.value };
+        if (mode === 'register') payload.email = email.value.trim();
+        const d = await post('/api/auth/' + mode, payload);
+        if (mode === 'register') { status.textContent = d.message || 'Təsdiq linki e-poçtuna göndərildi. Gələnlər və Spam qovluğunu yoxla.'; UI.toast('E-poçt təsdiqi tələb olunur.', 'ok'); return; }
         setToken(d.token); UI.closeModal(); UI.toast('Hesaba uğurla daxil oldun: ' + d.player.username, 'ok');
         UI.show('btnContinue', true); UI.show('btnNew', true); refreshAdminButton();
       } catch (e) { if(e.data?.ban) showBanScreen(e.data.ban); else {status.textContent=e.message;UI.toast(e.message,'err');} } finally { button.disabled = false; }
     };
     const login = UI.h('button', 'btn primary', 'Daxil ol'); login.onclick = () => run('login', login);
     const register = UI.h('button', 'btn', 'Qeydiyyat'); register.onclick = () => run('register', register);
+    const forgot = UI.h('button', 'btn small', 'Şifrəni unutdum');
+    forgot.onclick = async () => {
+      if (!email.value.trim()) { status.textContent = 'Şifrəni yeniləmək üçün e-poçt ünvanını daxil et.'; email.focus(); return; }
+      forgot.disabled = true;
+      try { const d = await post('/api/auth/forgot-password', { email: email.value.trim() }); status.textContent = d.message; }
+      catch(e) { status.textContent = e.message; } finally { forgot.disabled = false; }
+    };
+    const resend = UI.h('button', 'btn small', 'Təsdiq məktubunu yenidən göndər');
+    resend.onclick = async () => {
+      if (!email.value.trim()) { status.textContent = 'E-poçt ünvanını daxil et.'; email.focus(); return; }
+      resend.disabled = true;
+      try { const d = await post('/api/auth/resend-verification', { email: email.value.trim() }); status.textContent = d.message; }
+      catch(e) { status.textContent = e.message; } finally { resend.disabled = false; }
+    };
     password.addEventListener('keydown', (e) => { if (e.key === 'Enter') login.click(); });
-    row.append(login, register); body.append(username, password, row, status);
+    row.append(login, register); body.append(username, email, password, row, forgot, resend, status);
+    const params = new URLSearchParams(location.search), verifyToken = params.get('verifyEmail'), resetToken = params.get('resetPassword');
+    if (verifyToken) {
+      params.delete('verifyEmail'); history.replaceState({}, '', location.pathname + (params.toString() ? '?' + params : '') + location.hash);
+      post('/api/auth/verify-email', { token: verifyToken }).then(d => { status.textContent = d.message; UI.toast(d.message, 'ok'); })
+        .catch(e => { status.textContent = e.message; UI.toast(e.message, 'err'); });
+    }
+    if (resetToken) {
+      params.delete('resetPassword'); history.replaceState({}, '', location.pathname + (params.toString() ? '?' + params : '') + location.hash);
+      const newPassword = UI.h('input', 'field'); newPassword.placeholder = 'Yeni şifrə (8-72 simvol)'; newPassword.type = 'password'; newPassword.maxLength = 72;
+      const reset = UI.h('button', 'btn primary', 'Yeni şifrəni yadda saxla');
+      reset.onclick = async () => { reset.disabled = true; try { const d = await post('/api/auth/reset-password', { token: resetToken, password: newPassword.value }); status.textContent = d.message; UI.toast(d.message, 'ok'); }
+        catch(e) { status.textContent = e.message; UI.toast(e.message, 'err'); } finally { reset.disabled = false; } };
+      body.insertBefore(newPassword, status); body.insertBefore(reset, status);
+    }
     if (getToken()) {
       const logout = UI.h('button', 'btn small', 'Hesabdan çıx');
       logout.onclick = () => { signOut(); UI.closeModal(); UI.toast('Hesabdan çıxıldı.'); };
@@ -412,4 +444,5 @@ async function boot() {
     multiplayer.update(dt);
   });
 }
+if (new URLSearchParams(location.search).has('verifyEmail') || new URLSearchParams(location.search).has('resetPassword')) accountMenu();
 boot();
