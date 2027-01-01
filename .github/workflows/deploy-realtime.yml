@@ -1,3 +1,4 @@
+# Realtime Gateway redeploy trigger: 2027-01-01
 name: Deploy AZ Life RP Realtime Gateway
 
 on:
